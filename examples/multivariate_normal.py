@@ -6,6 +6,8 @@ from autograd.scipy import stats as AutoStats
 
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.recycling.ess import ESSRecycling
+from pysmc.smc_sampler_rw import RWSMCSampler
+from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.integrator.leapfrog import LeapfrogIntegrator
@@ -33,7 +35,7 @@ def main():
     step_size = 0.2
 
     target = Target(
-        dim=5,
+        dim=dim,
         mean=np.array([-4, 2, 0, 2, 4]),
         cov=np.eye(5),
     )
@@ -44,6 +46,29 @@ def main():
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
+    forward_kernel = RandomWalkProposal(
+        target=target,
+        dim=target.dim,
+    )
+
+    rw_smcs = RWSMCSampler(
+        K=K,
+        N=N,
+        dim=target.dim,
+        target=target,
+        forward_kernel=forward_kernel,
+        sample_proposal=sample_proposal,
+        lkernel=None,
+        recycling=recycling,
+        verbose=False,
+        seed=0,
+    )
+
+    rw_smcs.sample()
+
+    print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
+    print("RW SD: ", rw_smcs.recycled_variance_estimate[-1])
+
     forward_kernel = HMCProposal(
         dim=target.dim,
         target=target,
@@ -52,7 +77,7 @@ def main():
         integrator=integrator,
     )
 
-    smcs = HMCSMCSampler(
+    hmc_smcs = HMCSMCSampler(
         K=K,
         N=N,
         dim=target.dim,
@@ -61,14 +86,14 @@ def main():
         sample_proposal=sample_proposal,
         lkernel=lkernel,
         recycling=recycling,
-        verbose=True,
+        verbose=False,
         seed=0,
     )
 
-    smcs.sample()
+    hmc_smcs.sample()
 
-    print("Mean: ", smcs.recycled_mean_estimate[-1])
-    print("SD: ", smcs.recycled_variance_estimate[-1])
+    print("HMC Mean: ", hmc_smcs.recycled_mean_estimate[-1])
+    print("HMC SD: ", hmc_smcs.recycled_variance_estimate[-1])
 
 if __name__ == "__main__":
     main()
