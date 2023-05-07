@@ -14,13 +14,14 @@ class RandomWalkProposal:
     """
 
     def __init__(
-        self, D: int, cov: float = 1.0,
+        self, target, dim: int, cov: float = 1.0,
     ):
-        self.D = D  # Dimensionality of the target
+        self.target = target  # Target distribution of interest
+        self.dim = dim  # Dimensionality of the target
         self.cov = cov  # Covariance of the Gaussian noise
 
-        cov_matrix = np.multiply(np.eye(self.D), self.cov)
-        self.dist = multivariate_normal(np.zeros(self.D), cov_matrix)
+        cov_matrix = np.multiply(np.eye(self.dim), self.cov)
+        self.dist = multivariate_normal(np.zeros(self.dim), cov_matrix)
 
     def rvs(self, x_cond, N: int):
         """
@@ -35,9 +36,24 @@ class RandomWalkProposal:
             x_prime: Updated particle positions.
         """
 
-        return x_cond + self.dist.rvs(N)
+        # Propose a new sample
+        x_proposed = x_cond + self.dist.rvs(N)
 
-    def lpdf(self, x, x_new):
+        # Calculate the acceptance ratio
+        log_acceptance_ratio = (
+            self.target.logpdf(x_proposed)
+            - self.target.logpdf(x_cond)
+            + self.logpdf(x_cond, x_proposed)
+            - self.logpdf(x_proposed, x_cond)
+        )
+
+        # Accept or reject the proposed sample
+        accepted = np.log(np.random.uniform()) < log_acceptance_ratio
+        x_proposed[~accepted] = x_cond[~accepted]
+    
+        return x_proposed
+
+    def logpdf(self, x, x_new):
         """
         Description:
             Calculate the log probability of the forward kernel.
@@ -50,4 +66,4 @@ class RandomWalkProposal:
             log_prob: Log probability of the forward kernel.
         """
 
-        return self.dist.lpdf(x_new - x)
+        return self.dist.logpdf(x_new - x)

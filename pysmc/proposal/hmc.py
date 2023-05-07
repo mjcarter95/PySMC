@@ -71,6 +71,21 @@ class HMCProposal:
                 x_prime, v_prime, grad_x_prime
             )
 
+        for i in range(len(x_prime)):
+            U = self.target.logpdf(x_prime[i]) - (0.5 * np.dot(v_prime[i], v_prime[i]))
+            K = self.target.logpdf(x_cond[i]) - (0.5 * np.dot(v_cond[i], v_cond[i]))
+            acceptance_ratio = np.exp(U - K)
+            acceptance_probability = min(1., acceptance_ratio)
+
+            if np.random.uniform() > acceptance_probability: # Rejected
+                x_prime[i] = x_cond[i]
+                v_prime[i] = v_cond[i]
+
+        # accepted = np.random.uniform() < acceptance_probability
+
+        # x_prime[~accepted] = x_cond[~accepted]
+        # v_prime[~accepted] = v_cond[~accepted]
+
         return x_prime, v_prime, T
 
     def logpdf(self, v):
