@@ -1,7 +1,7 @@
 import autograd.numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
-sns.set_style("whitegrid")
+import imageio
 
 from scipy.stats import multivariate_normal
 from autograd import elementwise_grad as egrad
@@ -14,6 +14,8 @@ from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.integrator.leapfrog import LeapfrogIntegrator
+
+sns.set_style("whitegrid")
 
 
 class Target():
@@ -46,9 +48,46 @@ class Target():
         grad = egrad(self.logpdf)
         return grad(x)
 
+def plot_samples_gif(samples, filename):
+    # Set up the figure and axis
+    fig, ax = plt.subplots()
+
+    # Create frames for GIF
+    frames = []
+
+    # Plot KDE for dimension 0 at each iteration
+    for i in range(samples.shape[0]):
+        # Clear the axis for each iteration
+        ax.clear()
+
+        # Create the KDE plot for the current iteration
+        plt.hist(samples[i, :, 0].flatten(), bins=50, density=True, color="green")
+        sns.kdeplot(samples[i, :, 0], color="blue", linewidth=2, label=f"Iteration {i+1}")
+
+        # Set plot labels and title
+        ax.set_xlabel('Value')
+        ax.set_ylabel('Density')
+        ax.set_title(f'Evolution of Dimension 0 - Iteration {i+1}')
+
+        # Set y and x axis limits
+        ax.set_ylim(0, 0.8)
+        ax.set_xlim(-12, 12)
+
+        # Convert the plot to a numpy array
+        fig.canvas.draw()
+        frame = np.array(fig.canvas.renderer.buffer_rgba())
+
+        # Append the current frame
+        frames.append(frame)
+
+    # Save the frames as a GIF
+    imageio.mimsave(f'{filename}.gif', frames, duration=10)
+
+    plt.close()
+
 
 def main():
-    N = 2000
+    N = 4000
     K = 100
     dim = 2
     num_steps = 5
@@ -56,12 +95,12 @@ def main():
     verbose = False
 
     target = Target(
-        mean1=np.array([-8, -8]),
+        mean1=np.array([-6, -6]),
         cov1=np.eye(dim),
-        alpha=0.4,
-        mean2=np.array([4, 4]),
+        alpha=0.5,
+        mean2=np.array([6, 6]),
         cov2=np.eye(dim),
-        beta=0.6,
+        beta=0.5,
     )
 
     sample_proposal = multivariate_normal(mean=np.ones(dim)*0, cov=np.eye(dim)*3)
@@ -91,15 +130,7 @@ def main():
 
     rw_smcs.sample(save_samples=True)
 
-    plt.hist(rw_smcs.x_saved[:, :, 0].flatten(), bins=50, density=True, color="green")
-    sns.kdeplot(rw_smcs.x_saved[:, :, 0].flatten(), color="blue", linewidth=2)
-    plt.savefig("rw_histogram.png")
-    plt.close()
-
-    plt.hist(rw_smcs.x_saved[:, :, 0].flatten(), bins=50, density=True, color="green")
-    sns.kdeplot(rw_smcs.x_saved[-1, :, 0], color="blue", linewidth=2)
-    plt.savefig("rw_histogram_last.png")
-    plt.close()
+    plot_samples_gif(rw_smcs.x_saved, "rw_samples")
 
     print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
     print("RW SD: ", rw_smcs.recycled_variance_estimate[-1])
@@ -126,19 +157,12 @@ def main():
     )
 
     hmc_smcs.sample(save_samples=True)
-    
-    plt.hist(hmc_smcs.x_saved[:, :, 0].flatten(), bins=50, density=True, color="green")
-    sns.kdeplot(hmc_smcs.x_saved[:, :, 0].flatten(), color="blue", linewidth=2)
-    plt.savefig("hmc_histogram.png")
-    plt.close()
 
-    plt.hist(hmc_smcs.x_saved[-1, :, 0], bins=50, density=True, color="green")
-    sns.kdeplot(hmc_smcs.x_saved[-1, :, 0], color="blue", linewidth=2)
-    plt.savefig("hmc_histogram_last.png")
-    plt.close()
+    plot_samples_gif(rw_smcs.x_saved, "hmc_samples")
 
     print("HMC Mean: ", hmc_smcs.recycled_mean_estimate[-1])
     print("HMC SD: ", hmc_smcs.recycled_variance_estimate[-1])
+
 
 if __name__ == "__main__":
     main()
