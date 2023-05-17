@@ -76,9 +76,6 @@ class RWSMCSampler(SMCBase):
 
         # Main sampling loop
         for k in tqdm(range(self.K)):
-            if self.verbose:
-                print(f"iter {k}")
-
             # Normalise importance weights and calculate the log likelihood
             wn, self.log_likelihood[k] = self.normalise_weights(logw)
 
@@ -92,6 +89,8 @@ class RWSMCSampler(SMCBase):
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
             if self.ess[k] < self.N / 2:
+                if self.verbose:
+                    print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 
             # Propogate particles through the forward kernel
