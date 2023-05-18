@@ -40,7 +40,7 @@ class HMCProposal:
 
         self.dist = multivariate_normal(np.zeros(self.dim), np.eye(self.dim))
 
-    def rvs(self, x_cond, v_cond, grad_x):
+    def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """
         Description:
             Propogate a set of samples using Hamiltonian Monte Carlo (HMC).
@@ -72,8 +72,8 @@ class HMCProposal:
             )
 
         for i in range(len(x_prime)):
-            U = self.target.logpdf(x_prime[i]) - (0.5 * np.dot(v_prime[i], v_prime[i]))
-            K = self.target.logpdf(x_cond[i]) - (0.5 * np.dot(v_cond[i], v_cond[i]))
+            U = self.target.logpdf(x_prime[i], phi=phi) - (0.5 * np.dot(v_prime[i], v_prime[i]))
+            K = self.target.logpdf(x_cond[i], phi=phi) - (0.5 * np.dot(v_cond[i], v_cond[i]))
             acceptance_ratio = np.exp(U - K)
             acceptance_probability = min(1., acceptance_ratio)
 
