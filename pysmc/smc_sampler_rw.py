@@ -4,6 +4,7 @@ import autograd.numpy as np
 
 from tqdm import tqdm
 from pysmc.smc_base import SMCBase
+from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
 
 class RWSMCSampler(SMCBase):
@@ -31,10 +32,11 @@ class RWSMCSampler(SMCBase):
         target,
         forward_kernel,
         sample_proposal,
-        lkernel: None,
-        recycling: None,
+        tempering=None,
+        lkernel=None,
+        recycling=None,
         verbose: bool = False,
-        seed: int = 0,
+        seed: int = None,
     ):
         SMCBase.__init__(
             self,
@@ -44,6 +46,7 @@ class RWSMCSampler(SMCBase):
             target,
             forward_kernel,
             sample_proposal,
+            tempering,
             lkernel,
             recycling,
             verbose,
@@ -60,8 +63,8 @@ class RWSMCSampler(SMCBase):
 
         # Tensors to hold samples drawn at each iteration
         if save_samples:
-            self.x_saved = np.zeros([self.K, self.N, self.dim])
-            self.logw_saved = np.zeros([self.K, self.N])
+            self.x_saved = np.zeros([self.K+1, self.N, self.dim])
+            self.logw_saved = np.zeros([self.K+1, self.N])
 
         # Draw initial samples from the sample proposal distribution
         x = self.sample_proposal.rvs(self.N)
@@ -74,8 +77,23 @@ class RWSMCSampler(SMCBase):
         q0_logpdf_x = self.sample_proposal.logpdf(x)
         logw = p_logpdf_x - q0_logpdf_x
 
+        # Save initial samples
+        self.x_saved[0] = x
+        self.logw_saved[0] = logw
+
+        # Calculate the initial temperature
+        phi_old, phi_new = 0.0, 1.0
+        if self.tempering:
+            if isinstance(self.tempering, AdaptiveTempering):
+                p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
+                args = [x, p_logpdf_x_phi, phi_old]
+                phi_new = self.tempering.calculate_phi(args)
+
         # Main sampling loop
         for k in tqdm(range(self.K)):
+            # Record new temperature
+            self.phi[k] = phi_new
+            
             # Normalise importance weights and calculate the log likelihood
             wn, self.log_likelihood[k] = self.normalise_weights(logw)
 
@@ -94,28 +112,45 @@ class RWSMCSampler(SMCBase):
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 
             # Propogate particles through the forward kernel
-            x_new = self.forward_kernel.rvs(x, self.N)
+            x_new = self.forward_kernel.rvs(x, self.N, phi=phi_new)
 
-            # Evaluate the target distribution, l kernel and forward kernel
-            p_logpdf_x = self.target.logpdf(x)
-            p_logpdf_xnew = self.target.logpdf(x_new)
-            if self.lkernel:
-                lkernel_logpdf = self.lkernel.calculate_rw(x, x_new)
-                q_logpdf = self.forward_kernel.logpdf(x, x_new)
+            # Calculate the new temperature
+            if self.tempering:
+                phi_old = phi_new
+                if isinstance(self.tempering, AdaptiveTempering):
+                    p_logpdf_x_phi = self.target.logpdf(x, phi=phi_new)
+                    args = [x, p_logpdf_x_phi, phi_new]
+                    phi_new = self.tempering.calculate_phi(args)
 
-            # Calculate new weights
-            if self.lkernel:
-                logw_new = logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
+            
+            if self.tempering:
+                # Evaluate the tempered target distribution
+                p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
+                p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
+
+                # Calculate new weights
+                logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
             else:
-                logw_new = logw + p_logpdf_xnew - p_logpdf_x
+                # Evaluate the target distribution, l kernel and forward kernel
+                p_logpdf_x = self.target.logpdf(x)
+                p_logpdf_xnew = self.target.logpdf(x_new)
+
+                # Calculate new weights
+                if self.lkernel:
+                    lkernel_logpdf = self.lkernel.calculate_rw(x, x_new)
+                    q_logpdf = self.forward_kernel.logpdf(x, x_new)
+
+                    logw_new = logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
+                else:
+                    logw_new = logw + p_logpdf_xnew - p_logpdf_x
 
             # Update x and logw
             x = x_new.copy()
             logw = logw_new.copy()
 
             if save_samples:
-                self.x_saved[k] = x_new.copy()
-                self.logw_saved[k] = logw_new.copy()
+                self.x_saved[k+1] = x_new.copy()
+                self.logw_saved[k+1] = logw_new.copy()
 
         if self.recycling:
             # Recycle the mean and variance estimates

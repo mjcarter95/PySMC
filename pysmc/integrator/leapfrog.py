@@ -18,7 +18,7 @@ class LeapfrogIntegrator:
         self.target = target
         self.step_size = step_size
 
-    def step(self, x_cond, v_cond, grad_x):
+    def step(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """
         Description:
             Perform a single Leapfrog step.
@@ -27,6 +27,7 @@ class LeapfrogIntegrator:
             x_cond: Current particle positions.
             v_cond: Current particle velocities.
             grad_x: Current particle gradients.
+            phi: Temperature of the target distribution.
 
         Returns:
             x_prime: Updated particle positions.
@@ -36,7 +37,7 @@ class LeapfrogIntegrator:
 
         v_prime = np.add(v_cond, (self.step_size / 2) * grad_x)
         x_prime = np.add(x_cond, self.step_size * v_prime)
-        grad_x = self.target.logpdfgrad(x_prime)
+        grad_x = phi * self.target.logpdfgrad(x_prime)
         v_prime = np.add(v_prime, (self.step_size / 2) * grad_x)
 
         return x_prime, v_prime, grad_x  # type: ignore

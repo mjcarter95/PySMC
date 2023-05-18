@@ -23,7 +23,7 @@ class RandomWalkProposal:
         cov_matrix = np.multiply(np.eye(self.dim), self.cov)
         self.dist = multivariate_normal(np.zeros(self.dim), cov_matrix)
 
-    def rvs(self, x_cond, N: int):
+    def rvs(self, x_cond, N: int, phi: float = 1.0):
         """
         Description:
             Propogate a set of samples using Gaussian random walk.
@@ -41,8 +41,8 @@ class RandomWalkProposal:
 
         # Calculate the acceptance ratio
         log_acceptance_ratio = (
-            self.target.logpdf(x_proposed)
-            - self.target.logpdf(x_cond)
+            self.target.logpdf(x_proposed, phi=phi)
+            - self.target.logpdf(x_cond, phi=phi)
             + self.logpdf(x_cond, x_proposed)
             - self.logpdf(x_proposed, x_cond)
         )
