@@ -40,6 +40,10 @@ class SMCBase:
         self.recycling_constant = np.zeros(self.K)
         self.phi = np.zeros(self.K)
 
+        # Set the seed
+        if self.seed:
+            np.random.seed(self.seed)
+
     def normalise_weights(self, logw):
         """
         Normalises the sample weights
@@ -90,8 +94,6 @@ class SMCBase:
 
         i = np.linspace(0, self.N-1, self.N, dtype=int)
         i_new = np.random.choice(i, self.N, p=wn)
-        wn_new = np.ones(self.N) / self.N
-
         x_new = x[i_new]
         logw_new = np.log(np.ones(self.N)) - self.N
 
