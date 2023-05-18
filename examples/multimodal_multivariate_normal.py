@@ -146,7 +146,7 @@ def main():
     ax.set_xlabel('x')
     ax.set_ylabel('y')
     ax.set_title('Target Distribution')
-    plt.savefig(f"target.png", dpi=300)
+    plt.savefig(f"multimodal_multivariate_normal.png", dpi=300)
     plt.close()
 
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.8)
