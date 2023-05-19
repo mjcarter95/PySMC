@@ -35,14 +35,12 @@ class SMCBase:
         self.recycled_mean_estimate = np.zeros([self.K, self.dim])
         self.variance_estimate = np.zeros([self.K, self.dim])
         self.recycled_variance_estimate = np.zeros([self.K, self.dim])
+        self.resampled = [False] * self.K
         self.ess = np.zeros(self.K)
         self.log_likelihood = np.zeros(self.K)
         self.recycling_constant = np.zeros(self.K)
         self.phi = np.zeros(self.K)
-
-        # Set the seed
-        if self.seed:
-            np.random.seed(self.seed)
+        self.acceptance_rate = np.zeros(self.K)
 
     def normalise_weights(self, logw):
         """

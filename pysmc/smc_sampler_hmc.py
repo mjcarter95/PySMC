@@ -53,6 +53,10 @@ class HMCSMCSampler(SMCBase):
             seed,
         )
 
+        # Set the seed
+        if self.seed:
+            np.random.seed(self.seed)
+
     def sample(self, prof=None, save_samples=False):
         """
         Sample from the target distribution using an SMC sampler.

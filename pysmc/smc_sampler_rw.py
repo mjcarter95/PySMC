@@ -53,6 +53,10 @@ class RWSMCSampler(SMCBase):
             seed,
         )
 
+        # Set the seed
+        if self.seed:
+            np.random.seed(self.seed)
+
     def sample(self, save_samples=False):
         """
         Sample from the target distribution using an SMC sampler.
@@ -109,10 +113,14 @@ class RWSMCSampler(SMCBase):
             if self.ess[k] < self.N / 2:
                 if self.verbose:
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
+                self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 
             # Propogate particles through the forward kernel
             x_new = self.forward_kernel.rvs(x, self.N, phi=phi_new)
+
+            # Calculate number of accepted particles
+            self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N
 
             # Calculate the new temperature
             if self.tempering:
@@ -122,7 +130,6 @@ class RWSMCSampler(SMCBase):
                     args = [x, p_logpdf_x_phi, phi_new]
                     phi_new = self.tempering.calculate_phi(args)
 
-            
             if self.tempering:
                 # Evaluate the tempered target distribution
                 p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
