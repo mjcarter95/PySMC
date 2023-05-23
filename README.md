@@ -1,4 +1,5 @@
-# Project name
+# PySMC
+### Sequential Monte Carlo Sampling in Python using Numpy and Scipy
 
 <!-- tempate https://github.com/scottydocs/README-template.md/blob/master/README.md -->
 ![GitHub repo size](https://img.shields.io/github/repo-size/mjcarter95/PySMC)
@@ -22,15 +23,39 @@ Before you begin, ensure you have met the following requirements:
 To install PySMC, follow these steps:
 
 ```
-<install_command>
+pip install pip@git+https://github.com/mjcarter95/PySMC.git
 ```
 
 ## Using PySMC
 
-To use <project_name>, follow these steps:
+A number of example problems are provided in the `examples` folder.
+
+A random walk SMC sampler can be applied to a user-defined target density as follows:
 
 ```
-<usage_example>
+    target = Target()
+
+    sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+    lkernel = ForwardLKernel(dim=target.dim)
+    recycling = ESSRecycling(K=K, dim=target.dim)
+    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+    integrator = LeapfrogIntegrator(target=target, step_size=step_size)
+    forward_kernel = RandomWalkProposal(target=target, dim=target.dim)
+
+    rw_smcs = RWSMCSampler(
+        K=K,
+        N=N,
+        dim=target.dim,
+        target=target,
+        forward_kernel=forward_kernel,
+        sample_proposal=sample_proposal,
+        lkernel=None,
+        recycling=recycling,
+        verbose=False,
+        seed=0,
+    )
+
+    rw_smcs.sample()
 ```
 
 Add run commands and examples you think users will find useful. Provide an options reference for bonus points!
