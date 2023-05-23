@@ -95,8 +95,8 @@ Carter, M. (2023). PySMC (1.0.0). https://pypi.org/project/pysmc
 Or use the following BibTeX entry:
 
 ```
-@misc{pystan,
-  title = {pysmc (1.0.0)},
+@misc{pysmc,
+  title = {PySMC (1.0.0)},
   author = {Carter, Matthew},
   year = {2023},
   month = may,
