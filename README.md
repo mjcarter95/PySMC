@@ -1,5 +1,5 @@
 # PySMC
-### Sequential Monte Carlo Sampling in Python using Numpy and Scipy
+### A modular SMC sampler in Python using Numpy and Scipy
 
 <!-- tempate https://github.com/scottydocs/README-template.md/blob/master/README.md -->
 ![GitHub repo size](https://img.shields.io/github/repo-size/mjcarter95/PySMC)
@@ -8,15 +8,15 @@
 ![GitHub forks](https://img.shields.io/github/forks/mjcarter95/PySMC?style=social)
 ![Twitter Follow](https://img.shields.io/twitter/follow/mjcarter955?style=social)
 
-PySMC allows users to sample from probability distributions of interest using a Sequential Monte Carlo samper.
+PySMC allows users to sample from probability distributions of interest using a Sequential Monte Carlo sampler.
 <!-- 
 ## Prerequisites
 
-Before you begin, ensure you have met the following requirements:
+Before you begin, ensure you have met the following requirements:-->
 <!--- These are just example requirements. Add, duplicate or remove as required --->
-* You have installed the latest version of `<coding_language/dependency/requirement_1>`
+<!-- * You have installed the latest version of `<coding_language/dependency/requirement_1>`
 * You have a `<Windows/Linux/Mac>` machine. State which OS is supported/which is not.
-* You have read `<guide/link/documentation_related_to_project>`. -->
+* You have read `<guide/link/documentation_related_to_project>`. --> 
 
 ## Installing PySMC
 
@@ -30,7 +30,7 @@ pip install pip@git+https://github.com/mjcarter95/PySMC.git
 
 A number of example problems are provided in the `examples` folder.
 
-A random walk SMC sampler can be applied to a user-defined target density as follows:
+Example: A random walk SMC sampler can be applied to a user-defined target density as follows
 
 ```
     target = Target()
@@ -71,15 +71,15 @@ To contribute to PySMC, follow these steps:
 5. Create the pull request.
 
 Alternatively see the GitHub documentation on [creating a pull request](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/creating-a-pull-request).
-<!-- 
+
 ## Contributors
 
 Thanks to the following people who have contributed to this project:
 
 * [@mjcarter95](https://github.com/mjcarter95) 📖
-* [@vberaud](https://github.com/vberaud) 🐛 -->
+<!-- * [@vberaud](https://github.com/vberaud) 🐛 -->
 
-You might want to consider using something like the [All Contributors](https://github.com/all-contributors/all-contributors) specification and its [emoji key](https://allcontributors.org/docs/en/emoji-key).
+<!-- You might want to consider using something like the [All Contributors](https://github.com/all-contributors/all-contributors) specification and its [emoji key](https://allcontributors.org/docs/en/emoji-key). -->
 
 ## Contact
 
