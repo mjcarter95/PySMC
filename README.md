@@ -58,8 +58,6 @@ Example: A random walk SMC sampler can be applied to a user-defined target densi
     rw_smcs.sample()
 ```
 
-Add run commands and examples you think users will find useful. Provide an options reference for bonus points!
-
 ## Contributing to PySMC
 <!--- If your README is long or you have some specific process or steps you want contributors to follow, consider creating a separate CONTRIBUTING.md file--->
 To contribute to PySMC, follow these steps:
