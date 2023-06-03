@@ -87,8 +87,9 @@ class HMCSMCSampler(SMCBase):
         logw = p_logpdf_x - q0_logpdf_x
 
         # Save initial samples
-        self.x_saved[0] = x
-        self.logw_saved[0] = logw
+        if save_samples:
+            self.x_saved[0] = x
+            self.logw_saved[0] = logw
 
         # Calculate the initial temperature
         phi_old, phi_new = 0.0, 1.0

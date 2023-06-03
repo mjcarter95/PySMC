@@ -82,8 +82,9 @@ class RWSMCSampler(SMCBase):
         logw = p_logpdf_x - q0_logpdf_x
 
         # Save initial samples
-        self.x_saved[0] = x
-        self.logw_saved[0] = logw
+        if save_samples:
+            self.x_saved[0] = x
+            self.logw_saved[0] = logw
 
         # Calculate the initial temperature
         phi_old, phi_new = 0.0, 1.0
@@ -91,7 +92,7 @@ class RWSMCSampler(SMCBase):
             if isinstance(self.tempering, AdaptiveTempering):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                 args = [x, p_logpdf_x_phi, phi_old]
-                phi_new = self.tempering.calculate_phi(args)
+            phi_new = self.tempering.calculate_phi(args)
 
         # Main sampling loop
         for k in tqdm(range(self.K)):
@@ -126,9 +127,9 @@ class RWSMCSampler(SMCBase):
             if self.tempering:
                 phi_old = phi_new
                 if isinstance(self.tempering, AdaptiveTempering):
-                    p_logpdf_x_phi = self.target.logpdf(x, phi=phi_new)
-                    args = [x, p_logpdf_x_phi, phi_new]
-                    phi_new = self.tempering.calculate_phi(args)
+                    p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
+                    args = [x, p_logpdf_x_phi, phi_old]
+                phi_new = self.tempering.calculate_phi(args)
 
             if self.tempering:
                 # Evaluate the tempered target distribution

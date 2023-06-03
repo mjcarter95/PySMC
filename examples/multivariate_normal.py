@@ -19,10 +19,10 @@ class Target():
         self.cov = cov
         self.dim = dim
 
-    def logpdf(self, x):
+    def logpdf(self, x, phi=1.0):
         return AutoStats.multivariate_normal.logpdf(x, mean=self.mean, cov=self.cov)
 
-    def logpdfgrad(self, x):
+    def logpdfgrad(self, x, phi=1.0):
         grad = egrad(self.logpdf)
         return grad(x)
 

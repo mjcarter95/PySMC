@@ -54,13 +54,13 @@ class SMCBase:
 
         """
 
-        log_likelihood = np.sum(np.exp(logw))
         indices = ~np.isneginf(logw)
         logw[indices] = logw[indices] - np.max(logw[indices])
         weights = np.exp(logw)
-        wn = weights / np.sum(weights)
+        likelihood = np.sum(weights)
+        wn = weights / likelihood
 
-        return wn, log_likelihood  # type: ignore
+        return wn, np.log(likelihood)  # type: ignore
 
     def calculate_ess(self, wn):
         """
@@ -93,7 +93,8 @@ class SMCBase:
         i = np.linspace(0, self.N-1, self.N, dtype=int)
         i_new = np.random.choice(i, self.N, p=wn)
         x_new = x[i_new]
-        logw_new = np.log(np.ones(self.N)) - self.N
+        # logw_new = np.log(np.ones(self.N)) - self.N
+        logw_new = (np.ones(self.N) * log_likelihood) - np.log(self.N)
 
         return x_new, logw_new
 
