@@ -36,16 +36,15 @@ Example: A random walk SMC sampler can be applied to a user-defined target densi
     target = Target()
 
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    lkernel = ForwardLKernel(dim=target.dim)
-    recycling = ESSRecycling(K=K, dim=target.dim)
+    lkernel = ForwardLKernel(target=target)
+    recycling = ESSRecycling(K=K, target=target)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
-    forward_kernel = RandomWalkProposal(target=target, dim=target.dim)
+    forward_kernel = RandomWalkProposal(target=target)
 
     rw_smcs = RWSMCSampler(
         K=K,
         N=N,
-        dim=target.dim,
         target=target,
         forward_kernel=forward_kernel,
         sample_proposal=sample_proposal,
