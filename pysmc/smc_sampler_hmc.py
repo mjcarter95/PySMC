@@ -141,13 +141,16 @@ class HMCSMCSampler(SMCBase):
                 if self.verbose:
                     print(f"Temperature: {phi_new}")
 
-            if self.tempering:
+            if self.tempering and self.lkernel == "asymptotic":
                 # Evaluate the tempered target distribution
                 p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
                 p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
 
                 # Calculate new weights
                 logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
+            elif self.lkernel == "asymptotic":
+                # Calculate new weights
+                logw_new = logw
             else:
                 # Evaluate the target distribution, l kernel and forward kernel
                 p_logpdf_x = self.target.logpdf(x)
