@@ -11,9 +11,9 @@ class ESSRecycling:
     SMC sampler estimate by recycling all past simulated samples.
     """
 
-    def __init__(self, K: int, dim: int):
+    def __init__(self, K: int, target):
         self.K = K
-        self.dim = dim
+        self.target = target
 
     def constant(self, logw, wn):
         """
@@ -41,8 +41,10 @@ class ESSRecycling:
         Returns:
             recycled_mean: Recycled mean estimates.
         """
-
-        recycled_estimates = np.zeros([self.K, self.dim])
+        if hasattr(self.target, "constrained_dim"):
+            recycled_estimates = np.zeros([self.K, self.target.constrained_dim])
+        else:
+            recycled_estimates = np.zeros([self.K, self.target.dim])
         for k in range(self.K):
             ld = np.zeros((k + 1,))
             _sum = np.sum(constants[: k + 1])
@@ -67,11 +69,17 @@ class ESSRecycling:
             recycled_var: Recycled variance estimates.
         """
 
-        recycled_estimates = np.zeros([self.K, self.dim])
+        if hasattr(self.target, "constrained_dim"):
+            recycled_estimates = np.zeros([self.K, self.target.constrained_dim])
+        else:
+            recycled_estimates = np.zeros([self.K, self.target.dim])
         for k in range(self.K):
             ld = np.zeros((k + 1,))
             _sum = np.sum(constants[: k + 1])
-            correction = np.zeros([self.K, self.dim])
+            if hasattr(self.target, "constrained_dim"):
+                correction = np.zeros([self.K, self.target.constrained_dim])
+            else:
+                correction = np.zeros([self.K, self.target.dim])
             for i in range(0, k + 1):
                 ld[i] = constants[i] / _sum
                 correction[i] = np.square(recycled_mean[k] - mean_estimates[i])

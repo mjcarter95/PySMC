@@ -20,7 +20,7 @@ class SMCBase:
     ):
         self.K = K  # Number of iterations
         self.N = N  # Number of particles
-        self.dim = dim  # Dimensionality of the target
+        self.constrained_dim = dim  # Dimensionality of the constrained target
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.sample_proposal = sample_proposal  # Initial sample proposal distribution
@@ -31,10 +31,16 @@ class SMCBase:
         self.seed = seed  # Random seed
 
         # Hold etimated quantities and diagnostic metrics
-        self.mean_estimate = np.zeros([self.K, self.dim])
-        self.recycled_mean_estimate = np.zeros([self.K, self.dim])
-        self.variance_estimate = np.zeros([self.K, self.dim])
-        self.recycled_variance_estimate = np.zeros([self.K, self.dim])
+        if hasattr(self.target, "constrained_dim"):
+            self.mean_estimate = np.zeros([self.K, self.target.constrained_dim])
+            self.recycled_mean_estimate = np.zeros([self.K, self.target.constrained_dim])
+            self.variance_estimate = np.zeros([self.K, self.target.constrained_dim])
+            self.recycled_variance_estimate = np.zeros([self.K, self.target.constrained_dim])
+        else:
+            self.mean_estimate = np.zeros([self.K, self.target.dim])
+            self.recycled_mean_estimate = np.zeros([self.K, self.target.dim])
+            self.variance_estimate = np.zeros([self.K, self.target.dim])
+            self.recycled_variance_estimate = np.zeros([self.K, self.target.dim])
         self.resampled = [False] * self.K
         self.ess = np.zeros(self.K)
         self.log_likelihood = np.zeros(self.K)
@@ -113,13 +119,20 @@ class SMCBase:
             variance_estimate: Estimated variance of the target distribution.
         """
 
-        mean = wn.T @ x
+        if hasattr(self.target, "constrained_dim"):
+            dim = self.target.constrained_dim
+            _x = self.target.constrain(x)
+        else:
+            dim = self.target.dim
+            _x = x.copy()
 
-        x_shift = x - mean
-        if self.dim == 1:
+        mean = wn.T @ _x
+
+        x_shift = _x - mean
+        if dim == 1:
             var = wn.T @ np.square(x_shift)
         else:
-            var = np.zeros((self.dim, self.dim))
+            var = np.zeros((dim, dim))
             for i in range(self.N):
                 xv = x_shift[i][None, :]
                 var += wn[i] * xv.T @ xv

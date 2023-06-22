@@ -67,16 +67,16 @@ class HMCSMCSampler(SMCBase):
 
         # Tensors to hold samples drawn at each iteration
         if save_samples:
-            self.x_saved = np.zeros([self.K+1, self.N, self.dim])
+            self.x_saved = np.zeros([self.K+1, self.N, self.target.dim])
             self.logw_saved = np.zeros([self.K+1, self.N])
 
         # Draw initial samples from the sample proposal distribution
         x = self.sample_proposal.rvs(self.N)
-        x_new = np.zeros([self.N, self.dim])
+        x_new = np.zeros([self.N, self.target.dim])
 
         # Tensors to hold velocities, gradients and number of leapfrog steps
-        v_new = np.zeros([self.N, self.dim])
-        grad_x = np.zeros([self.N, self.dim])
+        v_new = np.zeros([self.N, self.target.dim])
+        grad_x = np.zeros([self.N, self.target.dim])
         num_steps = np.zeros(self.N)
 
         # Calculate the initial weights
@@ -98,6 +98,9 @@ class HMCSMCSampler(SMCBase):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                 args = [x, p_logpdf_x_phi, phi_old]
                 phi_new = self.tempering.calculate_phi(args)
+
+            if self.verbose:
+                print(f"Initial temperature: {phi_new}")
 
         # Main sampling loop
         for k in tqdm(range(self.K)):
@@ -134,6 +137,9 @@ class HMCSMCSampler(SMCBase):
                     p_logpdf_x_phi = self.target.logpdf(x, phi=phi_new)
                     args = [x, p_logpdf_x_phi, phi_new]
                     phi_new = self.tempering.calculate_phi(args)
+                
+                if self.verbose:
+                    print(f"Temperature: {phi_new}")
 
             if self.tempering:
                 # Evaluate the tempered target distribution

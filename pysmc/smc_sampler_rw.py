@@ -67,12 +67,12 @@ class RWSMCSampler(SMCBase):
 
         # Tensors to hold samples drawn at each iteration
         if save_samples:
-            self.x_saved = np.zeros([self.K+1, self.N, self.dim])
+            self.x_saved = np.zeros([self.K+1, self.N, self.target.dim])
             self.logw_saved = np.zeros([self.K+1, self.N])
 
         # Draw initial samples from the sample proposal distribution
         x = self.sample_proposal.rvs(self.N)
-        x_new = np.zeros([self.N, self.dim])
+        x_new = np.zeros([self.N, self.target.dim])
 
         # Calculate the initial weights
         logw = np.zeros(self.N)
