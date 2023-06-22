@@ -8,7 +8,6 @@ class SMCBase:
         self,
         K: int,
         N: int,
-        dim: int,
         target,
         forward_kernel,
         sample_proposal,
@@ -20,7 +19,6 @@ class SMCBase:
     ):
         self.K = K  # Number of iterations
         self.N = N  # Number of particles
-        self.constrained_dim = dim  # Dimensionality of the constrained target
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.sample_proposal = sample_proposal  # Initial sample proposal distribution

@@ -24,21 +24,19 @@ class HMCProposal:
 
     def __init__(
         self,
-        dim: int,
         target,
         num_steps: int,
         momentum_proposal,
         integrator,
         random_num_steps: bool = False,
     ):
-        self.dim = dim
         self.target = target
         self.num_steps = num_steps
         self.momentum_proposal = momentum_proposal
         self.integrator = integrator
         self.random_num_steps = random_num_steps
 
-        self.dist = multivariate_normal(np.zeros(self.dim), np.eye(self.dim))
+        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
 
     def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """

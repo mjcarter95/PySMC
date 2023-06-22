@@ -34,17 +34,15 @@ class NUTSProposal:
 
     def __init__(
         self,
-        dim: int,
         target,
         momentum_proposal,
         integrator,
     ):
-        self.dim = dim
         self.target = target
         self.momentum_proposal = momentum_proposal
         self.integrator = integrator
 
-        self.dist = multivariate_normal(np.zeros(self.dim), np.eye(self.dim))
+        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
 
     def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """

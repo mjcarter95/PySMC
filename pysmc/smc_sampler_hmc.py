@@ -16,7 +16,6 @@ class HMCSMCSampler(SMCBase):
     Attributes:
         K: Number of iterations.
         N: Number of particles.
-        D: Dimensionality of the target distribution.
         target: Target distribution of interest.
         forward_kernel: Forward kernel used to propagate samples.
         sample_proposal: Distribution to draw the initial samples from (q0).
@@ -28,7 +27,6 @@ class HMCSMCSampler(SMCBase):
         self,
         K: int,
         N: int,
-        dim: int,
         target,
         forward_kernel,
         sample_proposal,
@@ -42,7 +40,6 @@ class HMCSMCSampler(SMCBase):
             self,
             K,
             N,
-            dim,
             target,
             forward_kernel,
             sample_proposal,

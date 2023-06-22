@@ -18,8 +18,8 @@ class ForwardLKernel:
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, dim: int):
-        self.dim = dim
+    def __init__(self, target: int):
+        self.target = target
 
     def calculate_rw(self, x, x_new):
         """
@@ -53,4 +53,4 @@ class ForwardLKernel:
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
-        return  AutoStats.multivariate_normal.logpdf(-v_new, mean=np.zeros(self.dim), cov=np.eye(self.dim))
+        return  AutoStats.multivariate_normal.logpdf(-v_new, mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim))
