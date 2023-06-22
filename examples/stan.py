@@ -24,6 +24,7 @@ sns.set_style("whitegrid")
 TEST_RW = True
 TEST_HMC = True
 TEST_NUTS = True
+RAND_SEED = 0
 
 
 class StanModel():
@@ -174,7 +175,7 @@ def main():
             lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
-            seed=0,
+            seed=RAND_SEED,
         )
 
         rw_smcs.sample()
@@ -190,7 +191,7 @@ def main():
             lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
-            seed=0,
+            seed=RAND_SEED,
         )
 
         tempered_rw_smcs.sample()
@@ -298,7 +299,7 @@ def main():
             lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
-            seed=0,
+            seed=RAND_SEED,
         )
         hmc_smcs.sample()
 
@@ -313,7 +314,7 @@ def main():
             lkernel=lkernel,
             recycling=recycling,
             verbose=False,
-            seed=0,
+            seed=RAND_SEED,
         )
         tempered_hmc_smcs.sample()
 
@@ -419,7 +420,7 @@ def main():
             lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
-            seed=0,
+            seed=RAND_SEED,
         )
 
         nuts_smcs.sample()
@@ -435,7 +436,7 @@ def main():
             lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
-            seed=0,
+            seed=RAND_SEED,
         )
 
         tempered_nuts_smcs.sample()
