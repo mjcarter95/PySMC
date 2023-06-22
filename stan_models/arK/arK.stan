@@ -20,6 +20,6 @@ model {
     for (k in 1 : K) 
       mu = mu + beta[k] * y[t - k];
     
-    y[t] ~ normal(mu, sigma);
+    target += phi * normal_lpdf(y[t] | mu, sigma);
   }
 }

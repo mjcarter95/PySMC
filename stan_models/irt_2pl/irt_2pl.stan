@@ -2,6 +2,7 @@ data {
   int<lower=0> I;
   int<lower=0> J;
   array[I, J] int<lower=0, upper=1> y;
+  real<lower=0, upper=1> phi;
 }
 parameters {
   real<lower=0> sigma_theta;
@@ -25,6 +26,9 @@ model {
   sigma_b ~ cauchy(0, 2);
   b ~ normal(mu_b, sigma_b);
   
-  for (i in 1 : I) 
-    y[i] ~ bernoulli_logit(a[i] * (theta - b[i]));
+  for (i in 1 : I) {
+    //    y[i] ~ bernoulli_logit(a[i] * (theta - b[i]));
+    target += phi * bernoulli_logit_lpmf(y[i] | a[i] * (theta - b[i]));
+  }
+  
 }

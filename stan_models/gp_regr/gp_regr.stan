@@ -2,6 +2,7 @@ data {
   int<lower=1> N;
   array[N] real x;
   vector[N] y;
+  real<lower=0, upper=1> phi;
 }
 parameters {
   real<lower=0> rho;
@@ -17,5 +18,6 @@ model {
   alpha ~ normal(0, 2);
   sigma ~ normal(0, 1);
   
-  y ~ multi_normal_cholesky(rep_vector(0, N), L_cov);
+//  y ~ multi_normal_cholesky(rep_vector(0, N), L_cov);
+  target += phi * multi_normal_cholesky_lpdf(y | rep_vector(0, N), L_cov);
 }

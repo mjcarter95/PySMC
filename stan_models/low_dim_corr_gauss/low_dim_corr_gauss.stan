@@ -1,3 +1,7 @@
+data {
+  real<lower=0, upper=1> phi;
+}
+
 transformed data {
   vector[2] mu;
   real sigma1;
@@ -24,7 +28,8 @@ parameters {
 }
 
 model {
-  z ~ multi_normal(mu, Sigma);
+//  z ~ multi_normal(mu, Sigma);
+  target += phi * multi_normal_lpdf(z | mu, Sigma);
 }
 
 generated quantities {

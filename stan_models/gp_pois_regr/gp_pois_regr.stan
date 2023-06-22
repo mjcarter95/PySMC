@@ -2,6 +2,7 @@ data {
   int<lower=1> N;
   array[N] real x;
   array[N] int k;
+  real<lower=0, upper=1> phi;
 }
 parameters {
   real<lower=0> rho;
@@ -22,5 +23,6 @@ model {
   alpha ~ normal(0, 2);
   f_tilde ~ normal(0, 1);
   
-  k ~ poisson_log(f);
+ // k ~ poisson_log(f);
+  target += phi * poisson_log_lpmf(k | f);
 }
