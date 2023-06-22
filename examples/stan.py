@@ -1,6 +1,7 @@
 import autograd.numpy as np
 import json
 import matplotlib.pyplot as plt
+import seaborn as sns
 from pathlib import Path
 from pybindstan.model import Model
 
@@ -18,9 +19,10 @@ from pysmc.proposal.nuts import NUTSProposal
 from pysmc.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
+sns.set_style("whitegrid")
 
-TEST_RW = False
-TEST_HMC = False
+TEST_RW = True
+TEST_HMC = True
 TEST_NUTS = True
 
 
@@ -82,7 +84,7 @@ def main():
     K = 50
 
     # Load Stan model
-    model_name = "normal_5d"
+    model_name = "arma"
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
     model_path = Path.joinpath(model_dir, f"{model_name}.stan")
     if model_path.exists():
@@ -109,29 +111,44 @@ def main():
             true_var.append(float(variance))
 
     # Load model config
-    model_config_path = Path.joinpath(model_dir, f"{model_name}_config.json")
+    model_config_path = Path.joinpath(model_dir, f"model_config.json")
     if model_config_path.exists():
         with open(model_config_path, "r") as f:
             model_config = json.load(f)
     else:
         model_config = None
 
-    num_steps = 5
-    step_size = 0.1
-    if model_config is not None:
+    if model_config is not None and "num_steps" in model_config.keys():
         num_steps = model_config["num_steps"]
+    else:
+        num_steps = 10
+    
+    if model_config is not None and "step_size" in model_config.keys():
         step_size = model_config["step_size"]
+    else:
+        step_size = 0.1
+
+    if model_config is not None and "rw_cov" in model_config.keys():
+        rw_cov = model_config["rw_cov"]
+    else:
+        rw_cov = 1.0
 
     # Load Stan model
     target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
 
+    print(f"K: {K}")
+    print(f"N: {N}")
+    print(f"num_steps: {num_steps}")
+    print(f"step_size: {step_size}")
+    print(f"rw_cov: {rw_cov}")
+
     # Summary plot details
     num_plots = target.dim
-    num_rows = (num_plots + 3) // 4  # Calculate the number of rows needed
-    num_cols = min(num_plots, 4)  # Calculate the number of columns needed
+    num_rows = (num_plots + 3) // 3  # Calculate the number of rows needed
+    num_cols = min(num_plots, 3)  # Calculate the number of columns needed
 
     # Initialize samplers
-    tempering = AdaptiveTempering(N=N, target=target, alpha=0.8)
+    tempering = AdaptiveTempering(N=N, target=target, alpha=0.5)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(dim=target.dim)
     recycling = ESSRecycling(K=K, target=target)
@@ -139,11 +156,12 @@ def main():
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
     if TEST_RW:
-        print("Testing RW")
+        print("\nTesting RW")
 
         forward_kernel = RandomWalkProposal(
             target=target,
             dim=target.dim,
+            cov=rw_cov,
         )
 
         rw_smcs = RWSMCSampler(
@@ -153,7 +171,7 @@ def main():
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            lkernel=None,
+            lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
             seed=0,
@@ -169,7 +187,7 @@ def main():
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
             tempering=tempering,
-            lkernel=None,
+            lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
             seed=0,
@@ -248,8 +266,19 @@ def main():
         plt.savefig(f"{model_name}_rw_ess.png")
         plt.show()
 
+        # Acceptance rate
+        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        ax.plot(rw_smcs.acceptance_rate, label="Untempered")
+        ax.plot(tempered_rw_smcs.acceptance_rate, linestyle="--", label="Tempered")
+        ax.set_xlabel("Iteration")
+        ax.set_ylabel("Acceptance Rate")
+        ax.legend()
+        plt.tight_layout()
+        plt.savefig(f"{model_name}_rw_acceptance_rate.png")
+        plt.show()
+
     if TEST_HMC:
-        print("Testing HMC")
+        print("\nTesting HMC")
 
         forward_kernel = HMCProposal(
             dim=target.dim,
@@ -266,7 +295,7 @@ def main():
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            lkernel=lkernel,
+            lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
             seed=0,
@@ -280,7 +309,7 @@ def main():
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            tempering=tempering,
+            tempering="asymptotic",
             lkernel=lkernel,
             recycling=recycling,
             verbose=False,
@@ -359,9 +388,19 @@ def main():
         plt.savefig(f"{model_name}_hmc_ess.png")
         plt.show()
 
+        # Plot acceptance rate
+        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        ax.plot(hmc_smcs.acceptance_rate, label="Untempered")
+        ax.plot(tempered_hmc_smcs.acceptance_rate, linestyle="--", label="Tempered")
+        ax.set_xlabel("Iteration")
+        ax.set_ylabel("Acceptance Rate")
+        ax.legend()
+        plt.tight_layout()
+        plt.savefig(f"{model_name}_hmc_acceptance_rate.png")
+        plt.show()
 
     if TEST_NUTS:
-        print("Testing NUTS")
+        print("\nTesting NUTS")
 
         forward_kernel = NUTSProposal(
             dim=target.dim,
@@ -377,7 +416,7 @@ def main():
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            lkernel=lkernel,
+            lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
             seed=0,
@@ -393,7 +432,7 @@ def main():
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
             tempering=tempering,
-            lkernel=lkernel,
+            lkernel="asymptotic",
             recycling=recycling,
             verbose=False,
             seed=0,
@@ -470,6 +509,17 @@ def main():
         ax.legend()
         plt.tight_layout()
         plt.savefig(f"{model_name}_nuts_ess.png")
+        plt.show()
+
+        # Plot acceptance rate
+        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        ax.plot(nuts_smcs.acceptance_rate, label="Untempered")
+        ax.plot(tempered_nuts_smcs.acceptance_rate, linestyle="--", label="Tempered")
+        ax.set_xlabel("Iteration")
+        ax.set_ylabel("Acceptance Rate")
+        ax.legend()
+        plt.tight_layout()
+        plt.savefig(f"{model_name}_nuts_acceptance_rate.png")
         plt.show()
 
 

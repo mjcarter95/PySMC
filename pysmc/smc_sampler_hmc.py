@@ -130,6 +130,9 @@ class HMCSMCSampler(SMCBase):
             grad_x = self.target.logpdfgrad(x, phi=phi_new)
             x_new, v_new, num_steps = self.forward_kernel.rvs(x, v, grad_x, phi=phi_new)
 
+            # Calculate number of accepted particles
+            self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N
+
             # Calculate the new temperature
             if self.tempering:
                 phi_old = phi_new
