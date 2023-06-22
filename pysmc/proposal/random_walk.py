@@ -14,10 +14,11 @@ class RandomWalkProposal:
     """
 
     def __init__(
-        self, target, cov: float = 1.0,
+        self, target, cov: float = 1.0, accept_reject: bool = False
     ):
         self.target = target  # Target distribution of interest
         self.cov = cov  # Covariance of the Gaussian noise
+        self.accept_reject = accept_reject  # Whether to accept or reject the proposed sample
 
         cov_matrix = np.multiply(np.eye(self.target.dim), self.cov)
         self.dist = multivariate_normal(np.zeros(self.target.dim), cov_matrix)
@@ -46,9 +47,10 @@ class RandomWalkProposal:
             - self.logpdf(x_proposed, x_cond)
         )
 
-        # Accept or reject the proposed sample
-        accepted = np.log(np.random.uniform()) < log_acceptance_ratio
-        x_proposed[~accepted] = x_cond[~accepted]
+        if self.accept_reject:
+            # Accept or reject the proposed sample
+            accepted = np.log(np.random.uniform()) < log_acceptance_ratio
+            x_proposed[~accepted] = x_cond[~accepted]
     
         return x_proposed
 

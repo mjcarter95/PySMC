@@ -37,10 +37,12 @@ class NUTSProposal:
         target,
         momentum_proposal,
         integrator,
+        accept_reject: bool = False,
     ):
         self.target = target
         self.momentum_proposal = momentum_proposal
         self.integrator = integrator
+        self.accept_reject = accept_reject
 
         self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
 
@@ -68,15 +70,16 @@ class NUTSProposal:
                 x_cond[i], v_cond[i], grad_x[i], phi=phi
             )
 
-        for i in range(len(x_prime)):
-            U = self.target.logpdf(x_prime[i], phi=phi) - (0.5 * np.dot(v_prime[i], v_prime[i]))
-            K = self.target.logpdf(x_cond[i], phi=phi) - (0.5 * np.dot(v_cond[i], v_cond[i]))
-            acceptance_ratio = np.exp(U - K)
-            acceptance_probability = min(1., acceptance_ratio)
+        if self.accept_reject:
+            for i in range(len(x_prime)):
+                U = self.target.logpdf(x_prime[i], phi=phi) - (0.5 * np.dot(v_prime[i], v_prime[i]))
+                K = self.target.logpdf(x_cond[i], phi=phi) - (0.5 * np.dot(v_cond[i], v_cond[i]))
+                acceptance_ratio = np.exp(U - K)
+                acceptance_probability = min(1., acceptance_ratio)
 
-            if np.random.uniform() > acceptance_probability: # Rejected
-                x_prime[i] = x_cond[i]
-                v_prime[i] = v_cond[i]
+                if np.random.uniform() > acceptance_probability: # Rejected
+                    x_prime[i] = x_cond[i]
+                    v_prime[i] = v_cond[i]
 
         # # accepted = np.random.uniform() < acceptance_probability
 
