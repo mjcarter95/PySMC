@@ -82,21 +82,19 @@ def main():
 
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.8)
     # tempering = None
-    lkernel = ForwardLKernel(dim=dim)
-    recycling = ESSRecycling(K=K, dim=dim)
+    lkernel = ForwardLKernel(target=target)
+    recycling = ESSRecycling(K=K, target=target)
     momentum_proposal = multivariate_normal(mean=np.zeros(dim), cov=np.eye(dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
     forward_kernel = RandomWalkProposal(
         target=target,
-        dim=dim,
         cov=1.0,
     )
 
     rw_smcs = RWSMCSampler(
         K=K,
         N=N,
-        dim=dim,
         target=target,
         forward_kernel=forward_kernel,
         sample_proposal=sample_proposal,
@@ -213,7 +211,6 @@ def main():
     print("RW SD: ", rw_smcs.recycled_variance_estimate[-1])
 
     forward_kernel = HMCProposal(
-        dim=dim,
         target=target,
         num_steps=num_steps,
         momentum_proposal=momentum_proposal,
@@ -223,7 +220,6 @@ def main():
     hmc_smcs = HMCSMCSampler(
         K=K,
         N=N,
-        dim=dim,
         target=target,
         forward_kernel=forward_kernel,
         sample_proposal=sample_proposal,

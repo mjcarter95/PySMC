@@ -41,20 +41,18 @@ def main():
     )
 
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    lkernel = ForwardLKernel(dim=target.dim)
-    recycling = ESSRecycling(K=K, dim=target.dim)
+    lkernel = ForwardLKernel(target=target)
+    recycling = ESSRecycling(K=K, target=target)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
     forward_kernel = RandomWalkProposal(
         target=target,
-        dim=target.dim,
     )
 
     rw_smcs = RWSMCSampler(
         K=K,
         N=N,
-        dim=target.dim,
         target=target,
         forward_kernel=forward_kernel,
         sample_proposal=sample_proposal,
@@ -70,7 +68,6 @@ def main():
     print("RW SD: ", rw_smcs.recycled_variance_estimate[-1])
 
     forward_kernel = HMCProposal(
-        dim=target.dim,
         target=target,
         num_steps=num_steps,
         momentum_proposal=momentum_proposal,
@@ -80,7 +77,6 @@ def main():
     hmc_smcs = HMCSMCSampler(
         K=K,
         N=N,
-        dim=target.dim,
         target=target,
         forward_kernel=forward_kernel,
         sample_proposal=sample_proposal,
