@@ -178,6 +178,12 @@ def main():
 
         rw_smcs.sample()
 
+        forward_kernel = RandomWalkProposal(
+            target=target,
+            cov=rw_cov,
+            accept_reject=True,
+        )
+
         tempered_rw_smcs = RWSMCSampler(
             K=K,
             N=N,
@@ -298,6 +304,14 @@ def main():
         )
         hmc_smcs.sample()
 
+        forward_kernel = HMCProposal(
+            target=target,
+            num_steps=num_steps,
+            momentum_proposal=momentum_proposal,
+            integrator=integrator,
+            accept_reject=True,
+        )
+
         tempered_hmc_smcs = HMCSMCSampler(
             K=K,
             N=N,
@@ -416,6 +430,13 @@ def main():
         )
 
         nuts_smcs.sample()
+
+        forward_kernel = NUTSProposal(
+            target=target,
+            momentum_proposal=momentum_proposal,
+            integrator=integrator,
+            accept_reject=True,
+        )
 
         tempered_nuts_smcs = HMCSMCSampler(
             K=K,
