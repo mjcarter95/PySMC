@@ -24,8 +24,8 @@ sns.set_style("whitegrid")
 TEST_RW = True
 TEST_HMC = True
 TEST_NUTS = True
-RAND_SEED = 0
-
+RAND_SEED = None
+VERBOSE = False
 
 class StanModel():
     def __init__(self, model_name, stan_code, data={}):
@@ -83,9 +83,11 @@ def main():
     # Sampler configuration
     N = 200
     K = 50
+    
+    # Specify model - CHANGE THIS TO CHANGE STAN MODEL
+    model_name = "arma"
 
     # Load Stan model
-    model_name = "arma"
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
     model_path = Path.joinpath(model_dir, f"{model_name}.stan")
     if model_path.exists():
@@ -172,7 +174,7 @@ def main():
             sample_proposal=sample_proposal,
             lkernel= None if isinstance(lkernel, ForwardLKernel) else lkernel,
             recycling=recycling,
-            verbose=False,
+            verbose=VERBOSE,
             seed=RAND_SEED,
         )
 
@@ -193,7 +195,7 @@ def main():
             tempering=tempering,
             lkernel="asymptotic",
             recycling=recycling,
-            verbose=False,
+            verbose=VERBOSE,
             seed=RAND_SEED,
         )
 
@@ -299,7 +301,7 @@ def main():
             sample_proposal=sample_proposal,
             lkernel=lkernel,
             recycling=recycling,
-            verbose=False,
+            verbose=VERBOSE,
             seed=RAND_SEED,
         )
         hmc_smcs.sample()
@@ -321,7 +323,7 @@ def main():
             tempering="asymptotic",
             lkernel=lkernel,
             recycling=recycling,
-            verbose=False,
+            verbose=VERBOSE,
             seed=RAND_SEED,
         )
         tempered_hmc_smcs.sample()
@@ -425,7 +427,7 @@ def main():
             sample_proposal=sample_proposal,
             lkernel=lkernel,
             recycling=recycling,
-            verbose=False,
+            verbose=VERBOSE,
             seed=RAND_SEED,
         )
 
@@ -447,7 +449,7 @@ def main():
             tempering=tempering,
             lkernel="asymptotic",
             recycling=recycling,
-            verbose=False,
+            verbose=VERBOSE,
             seed=RAND_SEED,
         )
 

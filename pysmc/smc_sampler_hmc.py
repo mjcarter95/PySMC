@@ -139,7 +139,7 @@ class HMCSMCSampler(SMCBase):
                     phi_new = self.tempering.calculate_phi(args)
                 
                 if self.verbose:
-                    print(f"Temperature: {phi_new}")
+                    print(f"Temperature at iteration {k}: {phi_new}")
 
             if self.tempering and self.lkernel == "asymptotic":
                 # Evaluate the tempered target distribution

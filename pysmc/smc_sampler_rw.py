@@ -90,6 +90,8 @@ class RWSMCSampler(SMCBase):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                 args = [x, p_logpdf_x_phi, phi_old]
             phi_new = self.tempering.calculate_phi(args)
+            if self.verbose:
+                print(f"Initial temperature: {phi_new}")
 
         # Main sampling loop
         for k in tqdm(range(self.K)):
@@ -127,6 +129,8 @@ class RWSMCSampler(SMCBase):
                     p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                     args = [x, p_logpdf_x_phi, phi_old]
                 phi_new = self.tempering.calculate_phi(args)
+                if self.verbose:
+                    print(f"Temperature at iteration {k}: {phi_new}")
 
             if self.tempering and self.lkernel == "asymptotic":
                 # Evaluate the tempered target distribution
