@@ -2,6 +2,7 @@ data {
   int<lower=0> K;
   int<lower=0> T;
   array[T] real y;
+  real<lower=0, upper=1> phi;
 }
 parameters {
   real alpha;
