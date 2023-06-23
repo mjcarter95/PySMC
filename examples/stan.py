@@ -10,6 +10,7 @@ from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.proposal.random_walk import RandomWalkProposal
@@ -85,7 +86,7 @@ def main():
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "arma"
+    model_name = "normal_5d"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -154,6 +155,7 @@ def main():
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.5)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
+    lkernel = GaussianApproxLKernel(N=N, target=target)
     recycling = ESSRecycling(K=K, target=target)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)

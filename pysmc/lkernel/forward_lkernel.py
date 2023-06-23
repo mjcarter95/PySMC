@@ -53,4 +53,5 @@ class ForwardLKernel:
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
-        return  AutoStats.multivariate_normal.logpdf(-v_new, mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim))
+
+        return AutoStats.multivariate_normal.logpdf(-v_new, mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim))
