@@ -102,14 +102,14 @@ We appreciate citations as they let us discover what people have been doing with
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, Lee. & Green, P. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, Lee., Green, P. & Varsi, A. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
 ```
 @misc{pysmc,
   title = {PySMC (1.0.0)},
-  author = {Carter, Matthew, Devlin, Lee and Green, Peter},
+  author = {Carter, Matthew and Devlin, Lee and Green, Peter and Varsi, Alessandro},
   year = {2023},
   month = May,
   howpublished = {GitHub},

@@ -139,7 +139,7 @@ def main():
         rw_cov = 1.0
 
     comm = MPI.COMM_WORLD
-    # comm = None
+    comm = None
 
     if comm is None or (comm is not None and comm.rank == 0):
         # Load Stan model
@@ -165,7 +165,7 @@ def main():
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
-    lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
+    # lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
     recycling = ESSRecycling(K=K, target=target, comm=comm)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
