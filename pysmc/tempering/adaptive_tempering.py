@@ -36,10 +36,15 @@ class AdaptiveTempering():
 
             # Normalise the weights
             indices = ~np.isneginf(logw)
+
             if self.comm is not None:
-                max_logw = self.comm.allreduce(np.max(logw[indices]), op=MPI.MAX)
+                max_logw_local = np.max(logw[indices])
+                max_logw = np.empty(1)
+                self.comm.Allreduce(max_logw_local, max_logw, op=MPI.MAX)
+                max_logw = max_logw[0]
             else:
                 max_logw = np.max(logw[indices])
+            logw[indices] = logw[indices] - max_logw
             weights = np.exp(logw)
             if self.comm is not None:
                 likelihood = self.comm.allreduce(np.sum(weights), op=MPI.SUM)
@@ -48,22 +53,19 @@ class AdaptiveTempering():
             wn = weights / likelihood
 
             # Calculate the ESS
-            ESS = 1 / np.sum(np.square(wn))
+            if self.comm is not None:
+                ESS = 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
+            else:
+                ESS = 1 / np.sum(np.square(wn))
             
             return ESS - self.N * self.alpha 
 
         if _ess(1.0) >= 0:
             return 1.0
 
-        # If running in parallel, rank 0 will find the optimal lambda
-        # and broadcast it to the other ranks
+        opt_lambda = bisect(_ess, old_phi, 1)
+
         if self.comm is not None:
-            if self.comm.rank == 0:
-                opt_lambda = bisect(_ess, old_phi, 1)
-            else:
-                opt_lambda = None
             opt_lambda = self.comm.bcast(opt_lambda, root=0)
-        else:
-            opt_lambda = bisect(_ess, old_phi, 1)
 
         return opt_lambda

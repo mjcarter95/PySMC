@@ -104,7 +104,6 @@ class SMCBase:
 
         if self.comm is not None:
             ess = 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
-
         else:
             ess = 1 / np.sum(np.square(wn))
 

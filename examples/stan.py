@@ -87,7 +87,7 @@ def main():
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "normal_5d"
+    model_name = "arma"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -139,16 +139,15 @@ def main():
         rw_cov = 1.0
 
     comm = MPI.COMM_WORLD
-    # comm = None
+    comm = None
 
-    if comm is None or comm.rank == 0:
+    if comm is None or (comm is not None and comm.rank == 0):
         # Load Stan model
         target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
 
-    comm.Barrier()
-    target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
-
-
+    if comm is not None:
+        comm.Barrier()
+        target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
 
     if comm is not None and comm.rank == 0:
         print(f"K: {K}")
@@ -167,7 +166,7 @@ def main():
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
     # lkernel = GaussianApproxLKernel(N=N, target=target)
-    recycling = ESSRecycling(K=K, target=target)
+    recycling = ESSRecycling(K=K, target=target, comm=comm)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
@@ -562,6 +561,8 @@ def main():
             plt.savefig(f"{model_name}_nuts_acceptance_rate.png")
             plt.show()
 
+    if comm is not None:
+        MPI.Finalize()
 
 if __name__ == "__main__":
     main()

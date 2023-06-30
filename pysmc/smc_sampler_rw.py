@@ -104,7 +104,7 @@ class RWSMCSampler(SMCBase):
         for k in range(self.K):
             # Record new temperature
             self.phi[k] = phi_new
-            
+
             # Normalise importance weights and calculate the log likelihood
             wn, self.log_likelihood[k] = self.normalise_weights(logw)
 
@@ -118,8 +118,6 @@ class RWSMCSampler(SMCBase):
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
             if self.ess[k] < self.N_local / 2:
-                if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
-                    print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 
