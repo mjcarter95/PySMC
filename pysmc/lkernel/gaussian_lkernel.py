@@ -20,9 +20,13 @@ class GaussianApproxLKernel:
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, N: int, target):
+    def __init__(self, N: int, target, comm=None):
         self.N = N
         self.D = target.dim
+        self.comm = comm
+
+        if self.comm:
+            raise NotImplementedError("Parallelization not implemented yet.")
 
     def calculate_rw(self, x, x_new):
         """
