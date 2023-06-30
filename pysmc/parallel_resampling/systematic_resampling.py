@@ -1,3 +1,4 @@
+import warnings
 import autograd.numpy as np
 from mpi4py import MPI
 
@@ -61,7 +62,7 @@ def get_ncopies(wn, N, N_local, comm):
     u = comm.bcast(u, root=0)
 
     cdf_of_i_minus_one = cdf - (wn * N)
-    ncopies = np.ceil(cdf - u) - np.ceil(cdf_of_i_minus_one - u)
+    ncopies = np.ceil(cdf - u) - np.ceil(cdf_of_i_minus_one - u).astype(int)
 
     return ncopies
 
@@ -105,7 +106,27 @@ def resample(x, wn, log_likelihood, N, N_local, comm):
 
     # Calculate the sum of ncopies across all ranks and ensure it equals N
     ncopies_sum = comm.allreduce(np.sum(ncopies), op=MPI.SUM)
-    assert ncopies_sum == N, "The sum of ncopies across all ranks does not equal N"
+
+    if ncopies_sum != N:
+        if comm.rank == 0:
+            warnings.warn(
+                f"Sum of ncopies ({ncopies_sum}) does not equal N ({N}), adjusting."
+            )
+
+        # From the `check_stability` of `smc_components/resampling.py` of the
+        # DiscreteSamplingFramework repository
+        idx = np.where(ncopies > 0)
+        idx = idx[0][-1] + comm.rank * N_local if len(idx[0]) > 0 else np.array([-1])
+        idx_MPI_dtype = MPI._typedict[idx.dtype.char]
+        max_idx = np.zeros(1, dtype=idx.dtype)
+        comm.Allreduce(sendbuf=[idx, idx_MPI_dtype], recvbuf=[max_idx, idx_MPI_dtype], op=MPI.MAX)
+
+        # Find the core which has that particle, and increase/decrease its ncopies[i] till sum_of_ncopies == N
+        if comm.rank * N_local <= max_idx <= (comm.rank + 1) * N_local - 1:
+            ncopies[max_idx - comm.rank * N_local] -= ncopies_sum - N
+
+        ncopies_sum = comm.allreduce(np.sum(ncopies), op=MPI.SUM)
+        assert ncopies_sum == N, f"Sum of ncopies ({ncopies_sum}) does not equal N ({N})"
 
     # Redistribute the samples
     x = redistribute_samples(x, ncopies, comm)
