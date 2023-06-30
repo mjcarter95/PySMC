@@ -80,18 +80,26 @@ class SMCBase:
 
         """
 
-        indices = ~np.isneginf(logw)
+        _logw = logw.copy()
+
+        indices = ~np.isneginf(_logw)
         if self.comm is not None:
-            max_logw = self.comm.allreduce(np.max(logw[indices]), op=MPI.MAX)
+            max_logw = self.comm.allreduce(np.max(_logw[indices]), op=MPI.MAX)
         else:
-            max_logw = np.max(logw[indices])
-        logw[indices] = logw[indices] - max_logw
-        weights = np.exp(logw)
+            max_logw = np.max(_logw[indices])
+        _logw[indices] = _logw[indices] - max_logw
+
+        weights = np.exp(_logw)
+
+        # Log-sum-exp trick to calculate the log-likehood using _logw
         if self.comm is not None:
-            likelihood = self.comm.allreduce(np.sum(weights), op=MPI.SUM)
+            likelihood = self.comm.allreduce(np.sum(np.exp(_logw[indices])), op=MPI.SUM) 
         else:
-            likelihood = np.sum(weights)
+            likelihood = np.sum(np.exp(_logw[indices]))
+
         wn = weights / likelihood
+
+        del _logw
 
         return wn, np.log(likelihood)  # type: ignore
 
