@@ -2,6 +2,7 @@ import autograd.numpy as np
 import json
 import matplotlib.pyplot as plt
 import seaborn as sns
+from mpi4py import MPI
 from pathlib import Path
 from pybindstan.model import Model
 
@@ -137,14 +138,23 @@ def main():
     else:
         rw_cov = 1.0
 
-    # Load Stan model
-    target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
+    comm = MPI.COMM_WORLD
+    # comm = None
 
-    print(f"K: {K}")
-    print(f"N: {N}")
-    print(f"num_steps: {num_steps}")
-    print(f"step_size: {step_size}")
-    print(f"rw_cov: {rw_cov}")
+    if comm is None or (comm is not None and comm.rank == 0):
+        # Load Stan model
+        target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
+
+    if comm is not None:
+        comm.Barrier()
+        target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
+
+    if comm is not None and comm.rank == 0:
+        print(f"K: {K}")
+        print(f"N: {N}")
+        print(f"num_steps: {num_steps}")
+        print(f"step_size: {step_size}")
+        print(f"rw_cov: {rw_cov}")
 
     # Summary plot details
     num_plots = target.dim
@@ -152,16 +162,17 @@ def main():
     num_cols = min(num_plots, 3)  # Calculate the number of columns needed
 
     # Initialize samplers
-    tempering = AdaptiveTempering(N=N, target=target, alpha=0.5)
+    tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
-    lkernel = GaussianApproxLKernel(N=N, target=target)
-    recycling = ESSRecycling(K=K, target=target)
+    lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
+    recycling = ESSRecycling(K=K, target=target, comm=comm)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
     if TEST_RW:
-        print("\nTesting RW")
+        if comm is None or (comm is not None and comm.rank == 0):
+            print("\nTesting RW")
 
         forward_kernel = RandomWalkProposal(
             target=target,
@@ -178,6 +189,7 @@ def main():
             recycling=recycling,
             verbose=VERBOSE,
             seed=RAND_SEED,
+            comm=comm,
         )
 
         rw_smcs.sample()
@@ -199,94 +211,97 @@ def main():
             recycling=recycling,
             verbose=VERBOSE,
             seed=RAND_SEED,
+            comm=comm,
         )
 
         tempered_rw_smcs.sample()
 
-        ## Create RW plots
-        # Plot mean estimates
-        fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-        ax = ax.flatten()
+        if (comm is not None and comm.rank == 0) or comm is None:
+            ## Create RW plots
+            # Plot mean estimates
+            fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+            ax = ax.flatten()
 
-        for i in range(num_plots):
-            ax[i].plot(rw_smcs.mean_estimate[:, i], label="Unrecycled")
-            ax[i].plot(rw_smcs.recycled_mean_estimate[:, i], label="Recycled")
-            ax[i].plot(tempered_rw_smcs.mean_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
-            ax[i].plot(tempered_rw_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Tempered, Recycled")
-            ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
-            ax[i].set_title(target.param_names[i])
-        
-        # Create a single legend for all
-        handles, labels = ax[0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
+            for i in range(num_plots):
+                ax[i].plot(rw_smcs.mean_estimate[:, i], label="Unrecycled")
+                ax[i].plot(rw_smcs.recycled_mean_estimate[:, i], label="Recycled")
+                ax[i].plot(tempered_rw_smcs.mean_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
+                ax[i].plot(tempered_rw_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Tempered, Recycled")
+                ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
+                ax[i].set_title(target.param_names[i])
+            
+            # Create a single legend for all
+            handles, labels = ax[0].get_legend_handles_labels()
+            fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
 
-        # Hide empty subplots
-        for i in range(num_plots, num_rows * num_cols):
-            ax[i].axis("off")
+            # Hide empty subplots
+            for i in range(num_plots, num_rows * num_cols):
+                ax[i].axis("off")
 
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_rw_mean_estimates.png")
-        plt.show()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_rw_mean_estimates.png")
+            plt.show()
 
-        # Plot variance estimates
-        fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-        ax = ax.flatten()
+            # Plot variance estimates
+            fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+            ax = ax.flatten()
 
-        for i in range(num_plots):
-            ax[i].plot(rw_smcs.variance_estimate[:, i], label="Unrecycled")
-            ax[i].plot(rw_smcs.recycled_variance_estimate[:, i], label="Recycled")
-            ax[i].plot(tempered_rw_smcs.variance_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
-            ax[i].plot(tempered_rw_smcs.recycled_variance_estimate[:, i], linestyle="--", label="Tempered, Recycled")
-            ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
-            ax[i].set_title(target.param_names[i])
+            for i in range(num_plots):
+                ax[i].plot(rw_smcs.variance_estimate[:, i], label="Unrecycled")
+                ax[i].plot(rw_smcs.recycled_variance_estimate[:, i], label="Recycled")
+                ax[i].plot(tempered_rw_smcs.variance_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
+                ax[i].plot(tempered_rw_smcs.recycled_variance_estimate[:, i], linestyle="--", label="Tempered, Recycled")
+                ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
+                ax[i].set_title(target.param_names[i])
 
-        # Create a single legend for all
-        handles, labels = ax[0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
+            # Create a single legend for all
+            handles, labels = ax[0].get_legend_handles_labels()
+            fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
 
-        # Hide empty subplots
-        for i in range(num_plots, num_rows * num_cols):
-            ax[i].axis("off")
+            # Hide empty subplots
+            for i in range(num_plots, num_rows * num_cols):
+                ax[i].axis("off")
 
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_rw_var_estimates.png")
-        plt.show()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_rw_var_estimates.png")
+            plt.show()
 
-        # Plot temperature schedule
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.plot(rw_smcs.phi, label="Untempered")
-        ax.plot(tempered_rw_smcs.phi, linestyle="--", label="Tempered")
-        ax.set_xlabel("Iteration")
-        ax.set_ylabel("Temperature")
-        ax.legend()
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_rw_phi.png")
-        plt.show()
+            # Plot temperature schedule
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(rw_smcs.phi, label="Untempered")
+            ax.plot(tempered_rw_smcs.phi, linestyle="--", label="Tempered")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("Temperature")
+            ax.legend()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_rw_phi.png")
+            plt.show()
 
-        # Plot ESS
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.plot(rw_smcs.ess, label="Untempered")
-        ax.plot(tempered_rw_smcs.ess, linestyle="--", label="Tempered")
-        ax.set_xlabel("Iteration")
-        ax.set_ylabel("ESS")
-        ax.legend()
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_rw_ess.png")
-        plt.show()
+            # Plot ESS
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(rw_smcs.ess, label="Untempered")
+            ax.plot(tempered_rw_smcs.ess, linestyle="--", label="Tempered")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("ESS")
+            ax.legend()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_rw_ess.png")
+            plt.show()
 
-        # Acceptance rate
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.plot(rw_smcs.acceptance_rate, label="Untempered")
-        ax.plot(tempered_rw_smcs.acceptance_rate, linestyle="--", label="Tempered")
-        ax.set_xlabel("Iteration")
-        ax.set_ylabel("Acceptance Rate")
-        ax.legend()
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_rw_acceptance_rate.png")
-        plt.show()
+            # Acceptance rate
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(rw_smcs.acceptance_rate, label="Untempered")
+            ax.plot(tempered_rw_smcs.acceptance_rate, linestyle="--", label="Tempered")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("Acceptance Rate")
+            ax.legend()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_rw_acceptance_rate.png")
+            plt.show()
 
     if TEST_HMC:
-        print("\nTesting HMC")
+        if comm is None or (comm is not None and comm.rank == 0):
+            print("\nTesting HMC")
 
         forward_kernel = HMCProposal(
             target=target,
@@ -305,6 +320,7 @@ def main():
             recycling=recycling,
             verbose=VERBOSE,
             seed=RAND_SEED,
+            comm=comm,
         )
         hmc_smcs.sample()
 
@@ -327,93 +343,96 @@ def main():
             recycling=recycling,
             verbose=VERBOSE,
             seed=RAND_SEED,
+            comm=comm,
         )
         tempered_hmc_smcs.sample()
 
-        ## Create HMC plots
-        # Plot mean estimates
-        fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-        ax = ax.flatten()
+        if (comm is not None and comm.rank == 0) or comm is None:
+            ## Create HMC plots
+            # Plot mean estimates
+            fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+            ax = ax.flatten()
 
-        for i in range(num_plots):
-            ax[i].plot(hmc_smcs.mean_estimate[:, i], label="Unrecycled")
-            ax[i].plot(hmc_smcs.recycled_mean_estimate[:, i], label="Recycled")
-            ax[i].plot(tempered_hmc_smcs.mean_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
-            ax[i].plot(tempered_hmc_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Tempered, Recycled")
-            ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
-            ax[i].set_title(target.param_names[i])
+            for i in range(num_plots):
+                ax[i].plot(hmc_smcs.mean_estimate[:, i], label="Unrecycled")
+                ax[i].plot(hmc_smcs.recycled_mean_estimate[:, i], label="Recycled")
+                ax[i].plot(tempered_hmc_smcs.mean_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
+                ax[i].plot(tempered_hmc_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Tempered, Recycled")
+                ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
+                ax[i].set_title(target.param_names[i])
 
-        # Create a single legend for all subplots
-        handles, labels = ax[0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc="upper right")
+            # Create a single legend for all subplots
+            handles, labels = ax[0].get_legend_handles_labels()
+            fig.legend(handles, labels, loc="upper right")
 
-        # Hide empty subplots
-        for i in range(num_plots, num_rows * num_cols):
-            ax[i].axis('off')
+            # Hide empty subplots
+            for i in range(num_plots, num_rows * num_cols):
+                ax[i].axis('off')
 
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_hmc_mean_estimates.png")
-        plt.show()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_hmc_mean_estimates.png")
+            plt.show()
 
-        # Plot standard deviation from variance estimates
-        fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-        ax = ax.flatten()
+            # Plot standard deviation from variance estimates
+            fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+            ax = ax.flatten()
 
-        for i in range(num_plots):
-            ax[i].plot(np.sqrt(hmc_smcs.variance_estimate[:, i]), label="Unrecycled")
-            ax[i].plot(np.sqrt(hmc_smcs.recycled_variance_estimate[:, i]), label="Recycled")
-            ax[i].plot(np.sqrt(tempered_hmc_smcs.variance_estimate[:, i]), linestyle="--", label="Tempered, Unrecycled")
-            ax[i].plot(np.sqrt(tempered_hmc_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Tempered, Recycled")
-            ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
-            ax[i].set_title(target.param_names[i])
+            for i in range(num_plots):
+                ax[i].plot(np.sqrt(hmc_smcs.variance_estimate[:, i]), label="Unrecycled")
+                ax[i].plot(np.sqrt(hmc_smcs.recycled_variance_estimate[:, i]), label="Recycled")
+                ax[i].plot(np.sqrt(tempered_hmc_smcs.variance_estimate[:, i]), linestyle="--", label="Tempered, Unrecycled")
+                ax[i].plot(np.sqrt(tempered_hmc_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Tempered, Recycled")
+                ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
+                ax[i].set_title(target.param_names[i])
 
-        # Create a single legend for all subplots
-        handles, labels = ax[0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc="upper right")
+            # Create a single legend for all subplots
+            handles, labels = ax[0].get_legend_handles_labels()
+            fig.legend(handles, labels, loc="upper right")
 
-        # Hide empty subplots
-        for i in range(num_plots, num_rows * num_cols):
-            ax[i].axis('off')
+            # Hide empty subplots
+            for i in range(num_plots, num_rows * num_cols):
+                ax[i].axis('off')
 
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_hmc_variance_estimates.png")
-        plt.show()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_hmc_variance_estimates.png")
+            plt.show()
 
-        # Plot temperature schedule
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.plot(hmc_smcs.phi, label="Untempered")
-        ax.plot(tempered_hmc_smcs.phi, linestyle="--", label="Tempered")
-        ax.set_xlabel("Iteration")
-        ax.set_ylabel("Temperature")
-        ax.legend()
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_hmc_phi.png")
-        plt.show()
+            # Plot temperature schedule
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(hmc_smcs.phi, label="Untempered")
+            ax.plot(tempered_hmc_smcs.phi, linestyle="--", label="Tempered")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("Temperature")
+            ax.legend()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_hmc_phi.png")
+            plt.show()
 
-        # Plot ESS
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.plot(hmc_smcs.ess, label="Untempered")
-        ax.plot(tempered_hmc_smcs.ess, linestyle="--", label="Tempered")
-        ax.set_xlabel("Iteration")
-        ax.set_ylabel("ESS")
-        ax.legend()
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_hmc_ess.png")
-        plt.show()
+            # Plot ESS
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(hmc_smcs.ess, label="Untempered")
+            ax.plot(tempered_hmc_smcs.ess, linestyle="--", label="Tempered")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("ESS")
+            ax.legend()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_hmc_ess.png")
+            plt.show()
 
-        # Plot acceptance rate
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.plot(hmc_smcs.acceptance_rate, label="Untempered")
-        ax.plot(tempered_hmc_smcs.acceptance_rate, linestyle="--", label="Tempered")
-        ax.set_xlabel("Iteration")
-        ax.set_ylabel("Acceptance Rate")
-        ax.legend()
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_hmc_acceptance_rate.png")
-        plt.show()
+            # Plot acceptance rate
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(hmc_smcs.acceptance_rate, label="Untempered")
+            ax.plot(tempered_hmc_smcs.acceptance_rate, linestyle="--", label="Tempered")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("Acceptance Rate")
+            ax.legend()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_hmc_acceptance_rate.png")
+            plt.show()
 
     if TEST_NUTS:
-        print("\nTesting NUTS")
+        if comm is None or (comm is not None and comm.rank == 0):
+            print("\nTesting NUTS")
 
         forward_kernel = NUTSProposal(
             target=target,
@@ -431,6 +450,7 @@ def main():
             recycling=recycling,
             verbose=VERBOSE,
             seed=RAND_SEED,
+            comm=comm,
         )
 
         nuts_smcs.sample()
@@ -453,92 +473,96 @@ def main():
             recycling=recycling,
             verbose=VERBOSE,
             seed=RAND_SEED,
+            comm=comm,
         )
 
         tempered_nuts_smcs.sample()
 
-        ## Create NUTS plots
-        # Plot mean estimates
-        fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-        ax = ax.flatten()
+        if (comm is not None and comm.rank == 0) or comm is None:
+            ## Create NUTS plots
+            # Plot mean estimates
+            fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+            ax = ax.flatten()
 
-        for i in range(num_plots):
-            ax[i].plot(nuts_smcs.mean_estimate[:, i], label="Unrecycled")
-            ax[i].plot(nuts_smcs.recycled_mean_estimate[:, i], label="Recycled")
-            ax[i].plot(tempered_nuts_smcs.mean_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
-            ax[i].plot(tempered_nuts_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Tempered, Recycled")
-            ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
-            ax[i].set_title(target.param_names[i])
+            for i in range(num_plots):
+                ax[i].plot(nuts_smcs.mean_estimate[:, i], label="Unrecycled")
+                ax[i].plot(nuts_smcs.recycled_mean_estimate[:, i], label="Recycled")
+                ax[i].plot(tempered_nuts_smcs.mean_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
+                ax[i].plot(tempered_nuts_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Tempered, Recycled")
+                ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
+                ax[i].set_title(target.param_names[i])
 
-        # Create a single legend for all subplots
-        handles, labels = ax[0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc="upper right")
+            # Create a single legend for all subplots
+            handles, labels = ax[0].get_legend_handles_labels()
+            fig.legend(handles, labels, loc="upper right")
 
-        # Hide empty subplots
-        for i in range(num_plots, num_rows * num_cols):
-            ax[i].axis('off')
+            # Hide empty subplots
+            for i in range(num_plots, num_rows * num_cols):
+                ax[i].axis('off')
 
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_nuts_mean_estimates.png")
-        plt.show()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_nuts_mean_estimates.png")
+            plt.show()
 
-        # Plot standard deviation from variance estimates
-        fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-        ax = ax.flatten()
+            # Plot standard deviation from variance estimates
+            fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+            ax = ax.flatten()
 
-        for i in range(num_plots):
-            ax[i].plot(np.sqrt(nuts_smcs.variance_estimate[:, i]), label="Unrecycled")
-            ax[i].plot(np.sqrt(nuts_smcs.recycled_variance_estimate[:, i]), label="Recycled")
-            ax[i].plot(np.sqrt(tempered_nuts_smcs.variance_estimate[:, i]), linestyle="--", label="Tempered, Unrecycled")
-            ax[i].plot(np.sqrt(tempered_nuts_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Tempered, Recycled")
-            ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
-            ax[i].set_title(target.param_names[i])
+            for i in range(num_plots):
+                ax[i].plot(np.sqrt(nuts_smcs.variance_estimate[:, i]), label="Unrecycled")
+                ax[i].plot(np.sqrt(nuts_smcs.recycled_variance_estimate[:, i]), label="Recycled")
+                ax[i].plot(np.sqrt(tempered_nuts_smcs.variance_estimate[:, i]), linestyle="--", label="Tempered, Unrecycled")
+                ax[i].plot(np.sqrt(tempered_nuts_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Tempered, Recycled")
+                ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
+                ax[i].set_title(target.param_names[i])
 
-        # Create a single legend for all subplots
-        handles, labels = ax[0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc="upper right")
+            # Create a single legend for all subplots
+            handles, labels = ax[0].get_legend_handles_labels()
+            fig.legend(handles, labels, loc="upper right")
 
-        # Hide empty subplots
-        for i in range(num_plots, num_rows * num_cols):
-            ax[i].axis('off')
+            # Hide empty subplots
+            for i in range(num_plots, num_rows * num_cols):
+                ax[i].axis('off')
 
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_nuts_variance_estimates.png")
-        plt.show()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_nuts_variance_estimates.png")
+            plt.show()
 
-        # Plot temperature schedule
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.plot(nuts_smcs.phi, label="Untempered")
-        ax.plot(tempered_nuts_smcs.phi, linestyle="--", label="Tempered")
-        ax.set_xlabel("Iteration")
-        ax.set_ylabel("Temperature")
-        ax.legend()
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_nuts_phi.png")
-        plt.show()
+            # Plot temperature schedule
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(nuts_smcs.phi, label="Untempered")
+            ax.plot(tempered_nuts_smcs.phi, linestyle="--", label="Tempered")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("Temperature")
+            ax.legend()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_nuts_phi.png")
+            plt.show()
 
-        # Plot ESS
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.plot(nuts_smcs.ess, label="Untempered")
-        ax.plot(tempered_nuts_smcs.ess, linestyle="--", label="Tempered")
-        ax.set_xlabel("Iteration")
-        ax.set_ylabel("ESS")
-        ax.legend()
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_nuts_ess.png")
-        plt.show()
+            # Plot ESS
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(nuts_smcs.ess, label="Untempered")
+            ax.plot(tempered_nuts_smcs.ess, linestyle="--", label="Tempered")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("ESS")
+            ax.legend()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_nuts_ess.png")
+            plt.show()
 
-        # Plot acceptance rate
-        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        ax.plot(nuts_smcs.acceptance_rate, label="Untempered")
-        ax.plot(tempered_nuts_smcs.acceptance_rate, linestyle="--", label="Tempered")
-        ax.set_xlabel("Iteration")
-        ax.set_ylabel("Acceptance Rate")
-        ax.legend()
-        plt.tight_layout()
-        plt.savefig(f"{model_name}_nuts_acceptance_rate.png")
-        plt.show()
+            # Plot acceptance rate
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(nuts_smcs.acceptance_rate, label="Untempered")
+            ax.plot(tempered_nuts_smcs.acceptance_rate, linestyle="--", label="Tempered")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("Acceptance Rate")
+            ax.legend()
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_nuts_acceptance_rate.png")
+            plt.show()
 
+    if comm is not None:
+        MPI.Finalize()
 
 if __name__ == "__main__":
     main()

@@ -1,4 +1,5 @@
 import autograd.numpy as np
+from mpi4py import MPI
 
 
 class ESSRecycling:
@@ -11,9 +12,10 @@ class ESSRecycling:
     SMC sampler estimate by recycling all past simulated samples.
     """
 
-    def __init__(self, K: int, target):
+    def __init__(self, K: int, target, comm=None):
         self.K = K
         self.target = target
+        self.comm = comm
 
     def constant(self, logw, wn):
         """
@@ -27,7 +29,10 @@ class ESSRecycling:
             ess_constant: Constant used in the ESS recycling scheme.
         """
 
-        return 1 / np.sum(np.square(wn))  # type: ignore
+        if self.comm is not None:
+            return 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
+        else:
+            return 1 / np.sum(np.square(wn))  # type: ignore
 
     def recycle_mean(self, mean_estimates, constants):
         """

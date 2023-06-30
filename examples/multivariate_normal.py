@@ -1,4 +1,5 @@
 import autograd.numpy as np
+from mpi4py import MPI
 
 from scipy.stats import multivariate_normal
 from autograd import elementwise_grad as egrad
@@ -29,7 +30,7 @@ class Target():
 
 
 def main():
-    N = 200
+    N = 5000
     K = 100
     dim = 5
     num_steps = 5
@@ -40,6 +41,9 @@ def main():
         mean=np.array([-4, 2, 0, 2, 4]),
         cov=np.eye(dim),
     )
+
+    comm = MPI.COMM_WORLD
+    # comm = None
 
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
@@ -61,12 +65,14 @@ def main():
         recycling=recycling,
         verbose=False,
         seed=0,
+        comm = comm,
     )
 
     rw_smcs.sample()
 
-    print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
-    print("RW SD: ", np.sqrt(rw_smcs.recycled_variance_estimate[-1]))
+    if (comm is not None and comm.rank == 0) or comm is None:
+            print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
+            print("RW SD: ", np.sqrt(rw_smcs.recycled_variance_estimate[-1]))
 
     forward_kernel = HMCProposal(
         target=target,
@@ -85,12 +91,15 @@ def main():
         recycling=recycling,
         verbose=False,
         seed=0,
+        comm = comm,
     )
 
     hmc_smcs.sample()
 
-    print("HMC Mean: ", hmc_smcs.recycled_mean_estimate[-1])
-    print("HMC SD: ", np.sqrt(hmc_smcs.recycled_variance_estimate[-1]))
+    if (comm is not None and comm.rank == 0) or comm is None:
+        print("HMC Mean: ", hmc_smcs.recycled_mean_estimate[-1])
+        print("HMC SD: ", np.sqrt(hmc_smcs.recycled_variance_estimate[-1]))
+
 
     forward_kernel = NUTSProposal(
         target=target,
@@ -108,12 +117,17 @@ def main():
         recycling=recycling,
         verbose=False,
         seed=0,
+        comm = comm,
     )
 
     nuts_smcs.sample()
 
-    print("NUTS Mean: ", nuts_smcs.recycled_mean_estimate[-1])
-    print("NUTS SD: ", np.sqrt(nuts_smcs.recycled_variance_estimate[-1]))
+    if (comm is not None and comm.rank == 0) or comm is None:
+        print("NUTS Mean: ", nuts_smcs.recycled_mean_estimate[-1])
+        print("NUTS SD: ", np.sqrt(nuts_smcs.recycled_variance_estimate[-1]))
+
+    if comm is not None:
+        MPI.Finalize()
 
 
 if __name__ == "__main__":
