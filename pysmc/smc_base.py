@@ -66,6 +66,7 @@ class SMCBase:
         self.recycling_constant = np.zeros(self.K)
         self.phi = np.zeros(self.K)
         self.acceptance_rate = np.zeros(self.K)
+        self.run_time = None
 
     def normalise_weights(self, logw):
         """

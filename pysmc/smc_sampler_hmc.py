@@ -199,5 +199,4 @@ class HMCSMCSampler(SMCBase):
             )
 
         if (self.comm and self.comm.rank == 0) or not self.comm:
-            time_taken = time() - start_time
-            print(f"Finished sampling in {time_taken:5f} seconds")
+            self.run_time = time() - start_time
