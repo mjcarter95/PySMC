@@ -1,6 +1,7 @@
-from typing import Tuple
-
 import autograd.numpy as np
+import warnings
+
+from mpi4py import MPI
 
 
 class SMCBase:
@@ -16,6 +17,8 @@ class SMCBase:
         recycling=None,
         verbose: bool = False,
         seed: int = None,
+        comm = None,
+
     ):
         self.K = K  # Number of iterations
         self.N = N  # Number of particles
@@ -27,6 +30,20 @@ class SMCBase:
         self.recycling = recycling  # Recycling scheme
         self.verbose = verbose  # Show stdout
         self.seed = seed  # Random seed
+        self.comm = comm  # MPI communicator
+    
+        if comm is not None:
+            self.rank = self.comm.Get_rank()
+            self.size = self.comm.Get_size()
+
+            self.N_rounded = 2 ** int(np.ceil(np.log2(N)))
+            if self.N_rounded != N:
+                if self.rank == 0:
+                    warnings.warn(f"Warning: Rounding N to the nearest power of two ({self.N_rounded}).")
+
+            self.N_local = self.N_rounded // self.size
+        else:
+            self.N_local = self.N
 
         # Hold etimated quantities and diagnostic metrics
         if hasattr(self.target, "constrained_dim"):
@@ -59,9 +76,16 @@ class SMCBase:
         """
 
         indices = ~np.isneginf(logw)
-        logw[indices] = logw[indices] - np.max(logw[indices])
+        if self.comm is not None:
+            max_logw = self.comm.allreduce(np.max(logw[indices]), op=MPI.MAX)
+        else:
+            max_logw = np.max(logw[indices])
+        logw[indices] = logw[indices] - max_logw
         weights = np.exp(logw)
-        likelihood = np.sum(weights)
+        if self.comm is not None:
+            likelihood = self.comm.allreduce(np.sum(weights), op=MPI.SUM)
+        else:
+            likelihood = np.sum(weights)
         wn = weights / likelihood
 
         return wn, np.log(likelihood)  # type: ignore
@@ -78,7 +102,13 @@ class SMCBase:
             The effective sample size
         """
 
-        return 1 / np.sum(np.square(wn))
+        if self.comm is not None:
+            ess = 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
+
+        else:
+            ess = 1 / np.sum(np.square(wn))
+
+        return ess
 
     def resample(self, x, wn, log_likelihood):
         """
@@ -94,11 +124,17 @@ class SMCBase:
             logw_new: A list of resampled weights
         """
 
-        i = np.linspace(0, self.N-1, self.N, dtype=int)
-        i_new = np.random.choice(i, self.N, p=wn)
-        x_new = x[i_new]
+        if self.comm is not None:
+            _wn = wn / np.sum(wn)
+            i = np.linspace(0, self.N_local-1, self.N_local, dtype=int)
+            i_new = np.random.choice(i, self.N_local, p=_wn)
+            x_new = x[i_new]
+        else:
+            i = np.linspace(0, self.N_local-1, self.N_local, dtype=int)
+            i_new = np.random.choice(i, self.N, p=wn)
+            x_new = x[i_new]
         # logw_new = np.log(np.ones(self.N)) - self.N
-        logw_new = (np.ones(self.N) * log_likelihood) - np.log(self.N)
+        logw_new = (np.ones(self.N_local) * log_likelihood) - np.log(self.N_local)
 
         return x_new, logw_new
 
@@ -124,16 +160,16 @@ class SMCBase:
             dim = self.target.dim
             _x = x.copy()
 
-        mean = wn.T @ _x
+        if self.comm is not None:
+            mean = self.comm.allreduce(wn.T @ _x, op=MPI.SUM)
+        else:
+            mean = wn.T @ _x
 
         x_shift = _x - mean
-        if dim == 1:
-            var = wn.T @ np.square(x_shift)
+
+        if self.comm is not None:
+            var = self.comm.allreduce(wn.T @ np.square(x_shift), op=MPI.SUM)
         else:
-            var = np.zeros((dim, dim))
-            for i in range(self.N):
-                xv = x_shift[i][None, :]
-                var += wn[i] * xv.T @ xv
-            var = np.diagonal(var)
+            var = wn.T @ np.square(x_shift)
 
         return mean, var

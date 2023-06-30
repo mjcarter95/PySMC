@@ -37,6 +37,7 @@ class RandomWalkProposal:
         """
 
         # Propose a new sample
+        N = len(x_cond)
         x_proposed = x_cond + self.dist.rvs(N)
 
         # Calculate the acceptance ratio

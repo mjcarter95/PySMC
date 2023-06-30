@@ -35,6 +35,7 @@ class RWSMCSampler(SMCBase):
         recycling=None,
         verbose: bool = False,
         seed: int = None,
+        comm = None,
     ):
         SMCBase.__init__(
             self,
@@ -48,6 +49,7 @@ class RWSMCSampler(SMCBase):
             recycling,
             verbose,
             seed,
+            comm,
         )
 
         # Set the seed
@@ -59,21 +61,22 @@ class RWSMCSampler(SMCBase):
         Sample from the target distribution using an SMC sampler.
         """
 
-        print(f"Propagating {self.N} samples for {self.K} iterations")
-        start_time = time()
+        if (self.comm and self.comm.rank == 0) or not self.comm:
+            print(f"Propagating {self.N} samples for {self.K} iterations")
+            start_time = time()
 
         # Tensors to hold samples drawn at each iteration
         if save_samples:
-            self.x_saved = np.zeros([self.K+1, self.N, self.target.dim])
-            self.logw_saved = np.zeros([self.K+1, self.N])
+            self.x_saved = np.zeros([self.K+1, self.N_local, self.target.dim])
+            self.logw_saved = np.zeros([self.K+1, self.N_local])
 
         # Draw initial samples from the sample proposal distribution
-        x = self.sample_proposal.rvs(self.N)
-        x_new = np.zeros([self.N, self.target.dim])
+        x = self.sample_proposal.rvs(self.N_local)
+        x_new = np.zeros([self.N_local, self.target.dim])
 
         # Calculate the initial weights
-        logw = np.zeros(self.N)
-        logw_new = np.zeros(self.N)
+        logw = np.zeros(self.N_local)
+        logw_new = np.zeros(self.N_local)
         p_logpdf_x = self.target.logpdf(x)
         q0_logpdf_x = self.sample_proposal.logpdf(x)
         logw = p_logpdf_x - q0_logpdf_x
@@ -90,11 +93,15 @@ class RWSMCSampler(SMCBase):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                 args = [x, p_logpdf_x_phi, phi_old]
             phi_new = self.tempering.calculate_phi(args)
-            if self.verbose:
+            if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
                 print(f"Initial temperature: {phi_new}")
 
+        # Only create the tqdm progress bar on rank zero
+        if not self.comm or (self.comm and self.rank == 0):
+            progress_bar = tqdm(total=self.K, desc=f"RW Sampling")
+
         # Main sampling loop
-        for k in tqdm(range(self.K)):
+        for k in range(self.K):
             # Record new temperature
             self.phi[k] = phi_new
             
@@ -110,17 +117,17 @@ class RWSMCSampler(SMCBase):
 
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
-            if self.ess[k] < self.N / 2:
-                if self.verbose:
+            if self.ess[k] < self.N_local / 2:
+                if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 
             # Propogate particles through the forward kernel
-            x_new = self.forward_kernel.rvs(x, self.N, phi=phi_new)
+            x_new = self.forward_kernel.rvs(x, self.N_local, phi=phi_new)
 
             # Calculate number of accepted particles
-            self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N
+            self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N_local
 
             # Calculate the new temperature
             if self.tempering:
@@ -129,7 +136,7 @@ class RWSMCSampler(SMCBase):
                     p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                     args = [x, p_logpdf_x_phi, phi_old]
                 phi_new = self.tempering.calculate_phi(args)
-                if self.verbose:
+                if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
                     print(f"Temperature at iteration {k}: {phi_new}")
 
             if self.tempering and self.lkernel == "asymptotic":
@@ -164,6 +171,12 @@ class RWSMCSampler(SMCBase):
                 self.x_saved[k+1] = x_new.copy()
                 self.logw_saved[k+1] = logw_new.copy()
 
+            if not self.comm or (self.comm and self.rank == 0):
+                progress_bar.update(1)
+
+        if not self.comm or (self.comm and self.rank == 0):
+            progress_bar.close()
+
         if self.recycling:
             # Recycle the mean and variance estimates
             self.recycled_mean_estimate = self.recycling.recycle_mean(
@@ -176,5 +189,6 @@ class RWSMCSampler(SMCBase):
                 self.recycling_constant,
             )
 
-        time_taken = time() - start_time
-        print(f"Finished sampling in {time_taken:5f} seconds")
+        if (self.comm and self.comm.rank == 0) or not self.comm:
+            time_taken = time() - start_time
+            print(f"Finished sampling in {time_taken:5f} seconds")
