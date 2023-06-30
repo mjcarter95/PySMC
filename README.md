@@ -57,6 +57,21 @@ Example: A random walk SMC sampler can be applied to a user-defined target densi
     rw_smcs.sample()
 ```
 
+Note, it is also possible to sample in parallel using MPI
+
+```
+    comm = MPI.COMM_WORLD
+
+    # instantiate required SMC components
+
+    rw_smcs = RWSMCSampler(
+        # add SMC arguments
+        comm=comm,
+    )
+
+    rw_smcs.sample()
+```
+
 ## Contributing to PySMC
 <!--- If your README is long or you have some specific process or steps you want contributors to follow, consider creating a separate CONTRIBUTING.md file--->
 To contribute to PySMC, follow these steps:
