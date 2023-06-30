@@ -87,7 +87,7 @@ def main():
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "normal_5d"
+    model_name = "arma"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -194,6 +194,9 @@ def main():
 
         rw_smcs.sample()
 
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
+
         forward_kernel = RandomWalkProposal(
             target=target,
             cov=rw_cov,
@@ -215,6 +218,9 @@ def main():
         )
 
         tempered_rw_smcs.sample()
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")
 
         if (comm is not None and comm.rank == 0) or comm is None:
             ## Create RW plots
@@ -301,7 +307,7 @@ def main():
 
     if TEST_HMC:
         if comm is None or (comm is not None and comm.rank == 0):
-            print("\nTesting HMC")
+            print("\n\nTesting HMC")
 
         forward_kernel = HMCProposal(
             target=target,
@@ -323,6 +329,9 @@ def main():
             comm=comm,
         )
         hmc_smcs.sample()
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
 
         forward_kernel = HMCProposal(
             target=target,
@@ -346,6 +355,9 @@ def main():
             comm=comm,
         )
         tempered_hmc_smcs.sample()
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {tempered_hmc_smcs.run_time} seconds")
 
         if (comm is not None and comm.rank == 0) or comm is None:
             ## Create HMC plots
@@ -432,7 +444,7 @@ def main():
 
     if TEST_NUTS:
         if comm is None or (comm is not None and comm.rank == 0):
-            print("\nTesting NUTS")
+            print("\n\nTesting NUTS")
 
         forward_kernel = NUTSProposal(
             target=target,
@@ -454,6 +466,9 @@ def main():
         )
 
         nuts_smcs.sample()
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
 
         forward_kernel = NUTSProposal(
             target=target,
@@ -477,6 +492,9 @@ def main():
         )
 
         tempered_nuts_smcs.sample()
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {tempered_nuts_smcs.run_time} seconds")
 
         if (comm is not None and comm.rank == 0) or comm is None:
             ## Create NUTS plots
