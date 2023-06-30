@@ -24,21 +24,21 @@ class HMCProposal:
 
     def __init__(
         self,
-        dim: int,
         target,
         num_steps: int,
         momentum_proposal,
         integrator,
         random_num_steps: bool = False,
+        accept_reject: bool = False,
     ):
-        self.dim = dim
         self.target = target
         self.num_steps = num_steps
         self.momentum_proposal = momentum_proposal
         self.integrator = integrator
         self.random_num_steps = random_num_steps
+        self.accept_reject = accept_reject
 
-        self.dist = multivariate_normal(np.zeros(self.dim), np.eye(self.dim))
+        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
 
     def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """
@@ -71,20 +71,21 @@ class HMCProposal:
                 x_prime, v_prime, grad_x_prime
             )
 
-        for i in range(len(x_prime)):
-            U = self.target.logpdf(x_prime[i], phi=phi) - (0.5 * np.dot(v_prime[i], v_prime[i]))
-            K = self.target.logpdf(x_cond[i], phi=phi) - (0.5 * np.dot(v_cond[i], v_cond[i]))
-            acceptance_ratio = np.exp(U - K)
-            acceptance_probability = min(1., acceptance_ratio)
+        if self.accept_reject:
+            for i in range(len(x_prime)):
+                U = self.target.logpdf(x_prime[i], phi=phi) - (0.5 * np.dot(v_prime[i], v_prime[i]))
+                K = self.target.logpdf(x_cond[i], phi=phi) - (0.5 * np.dot(v_cond[i], v_cond[i]))
+                acceptance_ratio = np.exp(U - K)
+                acceptance_probability = min(1., acceptance_ratio)
 
-            if np.random.uniform() > acceptance_probability: # Rejected
-                x_prime[i] = x_cond[i]
-                v_prime[i] = v_cond[i]
+                if np.random.uniform() > acceptance_probability: # Rejected
+                    x_prime[i] = x_cond[i]
+                    v_prime[i] = v_cond[i]
 
-        # accepted = np.random.uniform() < acceptance_probability
+            # accepted = np.random.uniform() < acceptance_probability
 
-        # x_prime[~accepted] = x_cond[~accepted]
-        # v_prime[~accepted] = v_cond[~accepted]
+            # x_prime[~accepted] = x_cond[~accepted]
+            # v_prime[~accepted] = v_cond[~accepted]
 
         return x_prime, v_prime, T
 

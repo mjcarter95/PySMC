@@ -16,7 +16,6 @@ class HMCSMCSampler(SMCBase):
     Attributes:
         K: Number of iterations.
         N: Number of particles.
-        D: Dimensionality of the target distribution.
         target: Target distribution of interest.
         forward_kernel: Forward kernel used to propagate samples.
         sample_proposal: Distribution to draw the initial samples from (q0).
@@ -28,7 +27,6 @@ class HMCSMCSampler(SMCBase):
         self,
         K: int,
         N: int,
-        dim: int,
         target,
         forward_kernel,
         sample_proposal,
@@ -42,7 +40,6 @@ class HMCSMCSampler(SMCBase):
             self,
             K,
             N,
-            dim,
             target,
             forward_kernel,
             sample_proposal,
@@ -52,6 +49,10 @@ class HMCSMCSampler(SMCBase):
             verbose,
             seed,
         )
+
+        # Set the seed
+        if self.seed:
+            np.random.seed(self.seed)
 
     def sample(self, prof=None, save_samples=False):
         """
@@ -63,16 +64,16 @@ class HMCSMCSampler(SMCBase):
 
         # Tensors to hold samples drawn at each iteration
         if save_samples:
-            self.x_saved = np.zeros([self.K+1, self.N, self.dim])
+            self.x_saved = np.zeros([self.K+1, self.N, self.target.dim])
             self.logw_saved = np.zeros([self.K+1, self.N])
 
         # Draw initial samples from the sample proposal distribution
         x = self.sample_proposal.rvs(self.N)
-        x_new = np.zeros([self.N, self.dim])
+        x_new = np.zeros([self.N, self.target.dim])
 
         # Tensors to hold velocities, gradients and number of leapfrog steps
-        v_new = np.zeros([self.N, self.dim])
-        grad_x = np.zeros([self.N, self.dim])
+        v_new = np.zeros([self.N, self.target.dim])
+        grad_x = np.zeros([self.N, self.target.dim])
         num_steps = np.zeros(self.N)
 
         # Calculate the initial weights
@@ -83,8 +84,9 @@ class HMCSMCSampler(SMCBase):
         logw = p_logpdf_x - q0_logpdf_x
 
         # Save initial samples
-        self.x_saved[0] = x
-        self.logw_saved[0] = logw
+        if save_samples:
+            self.x_saved[0] = x
+            self.logw_saved[0] = logw
 
         # Calculate the initial temperature
         phi_old, phi_new = 0.0, 1.0
@@ -93,6 +95,9 @@ class HMCSMCSampler(SMCBase):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                 args = [x, p_logpdf_x_phi, phi_old]
                 phi_new = self.tempering.calculate_phi(args)
+
+            if self.verbose:
+                print(f"Initial temperature: {phi_new}")
 
         # Main sampling loop
         for k in tqdm(range(self.K)):
@@ -122,6 +127,9 @@ class HMCSMCSampler(SMCBase):
             grad_x = self.target.logpdfgrad(x, phi=phi_new)
             x_new, v_new, num_steps = self.forward_kernel.rvs(x, v, grad_x, phi=phi_new)
 
+            # Calculate number of accepted particles
+            self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N
+
             # Calculate the new temperature
             if self.tempering:
                 phi_old = phi_new
@@ -129,14 +137,20 @@ class HMCSMCSampler(SMCBase):
                     p_logpdf_x_phi = self.target.logpdf(x, phi=phi_new)
                     args = [x, p_logpdf_x_phi, phi_new]
                     phi_new = self.tempering.calculate_phi(args)
+                
+                if self.verbose:
+                    print(f"Temperature at iteration {k}: {phi_new}")
 
-            if self.tempering:
+            if self.tempering and self.lkernel == "asymptotic":
                 # Evaluate the tempered target distribution
                 p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
                 p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
 
                 # Calculate new weights
                 logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
+            elif self.lkernel == "asymptotic":
+                # Calculate new weights
+                logw_new = logw
             else:
                 # Evaluate the target distribution, l kernel and forward kernel
                 p_logpdf_x = self.target.logpdf(x)
