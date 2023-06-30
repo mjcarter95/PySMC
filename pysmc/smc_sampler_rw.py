@@ -120,10 +120,6 @@ class RWSMCSampler(SMCBase):
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N_local / 2:
                 self.resampled[k] = True
-                print(x)
-                print(wn)
-                print(self.log_likelihood[k])
-                return
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 
             # Propogate particles through the forward kernel

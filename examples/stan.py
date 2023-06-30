@@ -24,8 +24,8 @@ from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 sns.set_style("whitegrid")
 
 TEST_RW = True
-TEST_HMC = True
-TEST_NUTS = True
+TEST_HMC = False
+TEST_NUTS = False
 RAND_SEED = None
 VERBOSE = False
 
@@ -83,7 +83,8 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 200
+    N = 2**4
+    print(N)
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
@@ -139,7 +140,7 @@ def main():
         rw_cov = 1.0
 
     comm = MPI.COMM_WORLD
-    # comm = None
+    comm = None
 
     if comm is None or (comm is not None and comm.rank == 0):
         # Load Stan model
