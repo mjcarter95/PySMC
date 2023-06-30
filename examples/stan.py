@@ -139,7 +139,7 @@ def main():
         rw_cov = 1.0
 
     comm = MPI.COMM_WORLD
-    comm = None
+    # comm = None
 
     if comm is None or (comm is not None and comm.rank == 0):
         # Load Stan model

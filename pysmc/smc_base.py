@@ -36,12 +36,16 @@ class SMCBase:
             self.rank = self.comm.Get_rank()
             self.size = self.comm.Get_size()
 
+            if not np.log2(self.size).is_integer():
+                raise ValueError("Number of processors must be a power of two.")
+
             self.N_rounded = 2 ** int(np.ceil(np.log2(N)))
             if self.N_rounded != N:
                 if self.rank == 0:
                     warnings.warn(f"Warning: Rounding N to the nearest power of two ({self.N_rounded}).")
 
             self.N_local = self.N_rounded // self.size
+            self.N = self.N_rounded
         else:
             self.N_local = self.N
 
@@ -111,7 +115,9 @@ class SMCBase:
 
     def resample(self, x, wn, log_likelihood):
         """
-        Resamples samples and their weights from the specified indexes
+        Resamples samples and their weights from the specified indexes. If running the SMC sampler
+        in parallel using MPI, we resample locally on rank zero and then scatter the resampled
+        samples to the other ranks.
 
         Args:
             x: A list of samples to resample
@@ -123,15 +129,33 @@ class SMCBase:
             logw_new: A list of resampled weights
         """
 
+        # Resample x
         if self.comm is not None:
-            _wn = wn / np.sum(wn)
-            i = np.linspace(0, self.N_local-1, self.N_local, dtype=int)
-            i_new = np.random.choice(i, self.N_local, p=_wn)
-            x_new = x[i_new]
+            _x = self.comm.gather(x, root=0)
+            _wn = self.comm.gather(wn, root=0)
+
+            if self.rank == 0:
+                if self.rank == 0:
+                    _x = np.vstack(_x)
+                    _wn = np.hstack(_wn)
+                    i = np.linspace(0, self.N - 1, self.N, dtype=int)
+                    i_new = np.random.choice(i, self.N, p=_wn)
+                    _x_new = _x[i_new]
+                else:
+                    _x_new = None
+
+                sendbuf = [_x_new[i:i+self.N_local] for i in range(0, self.N, self.N_local)]
+
+            else:
+                sendbuf = None
+
+            x_new = self.comm.scatter(sendbuf, root=0)
         else:
             i = np.linspace(0, self.N_local-1, self.N_local, dtype=int)
             i_new = np.random.choice(i, self.N, p=wn)
             x_new = x[i_new]
+
+        # Determine new weights
         # logw_new = np.log(np.ones(self.N)) - self.N
         logw_new = (np.ones(self.N_local) * log_likelihood) - np.log(self.N_local)
 
