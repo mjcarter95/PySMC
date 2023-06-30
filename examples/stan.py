@@ -27,7 +27,7 @@ TEST_RW = True
 TEST_HMC = False
 TEST_NUTS = False
 RAND_SEED = None
-VERBOSE = True
+VERBOSE = False
 
 
 class StanModel():
@@ -193,7 +193,7 @@ def main():
             comm=comm,
         )
 
-        rw_smcs.sample()
+        rw_smcs.sample(resample="centralised")
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
@@ -218,7 +218,7 @@ def main():
             comm=comm,
         )
 
-        tempered_rw_smcs.sample()
+        tempered_rw_smcs.sample(resample="centralised")
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")
@@ -329,6 +329,7 @@ def main():
             seed=RAND_SEED,
             comm=comm,
         )
+
         hmc_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
@@ -355,6 +356,7 @@ def main():
             seed=RAND_SEED,
             comm=comm,
         )
+
         tempered_hmc_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
