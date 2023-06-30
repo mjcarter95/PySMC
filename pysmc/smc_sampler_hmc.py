@@ -126,7 +126,11 @@ class HMCSMCSampler(SMCBase):
             if resample and self.ess[k] < self.N_local / 2:
                 if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
-                x, logw = self.resample(x, wn, self.log_likelihood[k])
+                self.resampled[k] = True
+                if self.comm and resample != "centralised":
+                    x, logw = systematic_resampling.resample(x, wn, self.log_likelihood[k], self.N, self.N_local, self.comm)
+                else:
+                    x, logw = self.resample(x, wn, self.log_likelihood[k])
 
             # Propogate particles through the forward kernel
             v = self.forward_kernel.momentum_proposal.rvs(self.N_local)
