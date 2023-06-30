@@ -84,7 +84,7 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 2**8
+    N = 2**5
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
@@ -193,7 +193,7 @@ def main():
             comm=comm,
         )
 
-        rw_smcs.sample(resample="centralised")
+        rw_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
@@ -218,7 +218,7 @@ def main():
             comm=comm,
         )
 
-        tempered_rw_smcs.sample(resample="centralised")
+        tempered_rw_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")

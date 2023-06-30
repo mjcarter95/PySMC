@@ -1,6 +1,7 @@
 import warnings
 import autograd.numpy as np
 from mpi4py import MPI
+from pysmc.utils import mpi_cumulative_sum
 
 """
 Parallel systematic resampling from [1].
@@ -9,38 +10,6 @@ Parallel systematic resampling from [1].
     on Distributed Memory Architectures (2021) Varsi, A., Maskell, S., & Spirakis, P.
     https://www.mdpi.com/1999-4893/14/12/342
 """
-
-
-def cumulative_sum(x, comm, include_zero=False):
-    """
-    Calculate the cumulative sum of x.
-
-    Args:
-        x: A list of numbers
-        comm: The MPI communicator
-    
-    Returns:
-        Cumulative sum of x for the current rank
-    """
-
-    # Calculate the ranks cumulative sum
-    csum = np.cumsum(x)
-
-    if include_zero and comm.rank == 0:
-        csum = np.insert(csum, 0, 0)
-
-    # Calculate the adjustment
-    adjustment = comm.scan(csum[-1], op=MPI.SUM)
-
-    # Adjust the cumulative sum
-    if comm.rank < comm.size - 1:
-        comm.send(adjustment, dest=comm.rank + 1)
-
-    if comm.rank > 0:
-        adjustment = comm.recv(source=comm.rank - 1)
-        csum += adjustment
-
-    return csum
 
 
 def get_ncopies(wn, N, N_local, comm):
@@ -56,18 +25,19 @@ def get_ncopies(wn, N, N_local, comm):
     """
 
     # Calculate the cdf of wn
-    cdf = cumulative_sum(wn, comm, include_zero=False)
+    cdf = mpi_cumulative_sum(wn, comm, include_zero=False)
 
     u = np.random.uniform()
     u = comm.bcast(u, root=0)
 
     cdf_of_i_minus_one = cdf - (wn * N)
-    ncopies = np.ceil(cdf - u) - np.ceil(cdf_of_i_minus_one - u).astype(int)
+    ncopies = np.ceil(cdf - u) - np.ceil(cdf_of_i_minus_one - u)
+    ncopies = ncopies.astype(int)
 
     return ncopies
 
 
-def redistribute_samples(x, ncopies, comm):
+def redistribute_samples(x, ncopies, N, N_local, comm):
     """
     Redistribute the samples.
 
@@ -80,6 +50,40 @@ def redistribute_samples(x, ncopies, comm):
         x: A list of redistributed samples
     """
 
+    # Sort local x and ncopies
+    _sorted_indices = np.argsort(ncopies)[::-1]
+    _x = x[_sorted_indices]
+    _ncopies = ncopies[_sorted_indices]
+
+    # Redistribute the samples
+    i = N
+    P = comm.size
+    while i > N_local:
+        i = i >> 1
+        
+        # Calculate cumlative sum of ncopies
+        csum = mpi_cumulative_sum(_ncopies, comm)
+
+        # Find pivot element
+        limit = i / 2
+        pivot = 0
+        if csum[i-1] >= limit and (csum[i-1] - _ncopies[i-1]) < limit:
+            pivot = comm.rank * N_local + i
+
+        height = int(np.log2(P))
+        dist = 1
+        temp = 0
+        for i in range(height):
+            partner = comm.rank ^ dist
+            print(f"Rank {comm.rank} sending {pivot} to {partner}")
+
+            comm.sendrecv(pivot, dest=partner, sendtag=0, recvbuf=temp, source=partner, recvtag=0)
+
+            pivot += temp
+
+            dist *= 2
+
+        P = P>>1
 
     return x
 
@@ -129,7 +133,7 @@ def resample(x, wn, log_likelihood, N, N_local, comm):
         assert ncopies_sum == N, f"Sum of ncopies ({ncopies_sum}) does not equal N ({N})"
 
     # Redistribute the samples
-    x = redistribute_samples(x, ncopies, comm)
+    x = redistribute_samples(x, ncopies, N, N_local, comm)
 
     # Determine new weights
     # logw = np.log(np.ones(N_local)) - N_local

@@ -5,6 +5,7 @@ import autograd.numpy as np
 from tqdm import tqdm
 from pysmc.smc_base import SMCBase
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+from pysmc.resampling.mpi_systematic_resampling import resample as systematic_resample
 
 
 class HMCSMCSampler(SMCBase):
@@ -128,7 +129,7 @@ class HMCSMCSampler(SMCBase):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 self.resampled[k] = True
                 if self.comm and resample != "centralised":
-                    x, logw = systematic_resampling.resample(x, wn, self.log_likelihood[k], self.N, self.N_local, self.comm)
+                    x, logw = systematic_resample(x, wn, self.log_likelihood[k], self.N, self.N_local, self.comm)
                 else:
                     x, logw = self.resample(x, wn, self.log_likelihood[k])
 

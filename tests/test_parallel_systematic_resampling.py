@@ -1,7 +1,7 @@
 import autograd.numpy as np
 from mpi4py import MPI
 
-from pysmc.parallel_resampling import systematic_resampling
+from pysmc.resampling.mpi_systematic_resampling import resample as systematic_resample
 
 
 if __name__ == "__main__":
@@ -27,6 +27,11 @@ if __name__ == "__main__":
                 0.00000000e+000, 4.03512349e-024, 3.88356108e-086, 0.00000000e+000,
                 0.00000000e+000, 0.00000000e+000, 0.00000000e+000, 0.00000000e+000])
 
+    # wn = np.array([1.64481232e-145, 2.91394611e-037, 3.38261878e-138, 2.62691290e-045,
+    #             1.22535991e-312, 0.00000000e+000, 0.5, 
+    #             0.00000000e+000, 4.03512349e-024, 3.88356108e-086, 0.00000000e+000,
+    #             0.00000000e+000, 0.5, 0.00000000e+000, 0.00000000e+000, 0.00000000e+000])
+
     log_likelihood = 0
     
     comm = MPI.COMM_WORLD
@@ -37,7 +42,7 @@ if __name__ == "__main__":
     _x = x[comm.Get_rank() * N_local : (comm.Get_rank() + 1) * N_local]
     _wn = wn[comm.Get_rank() * N_local : (comm.Get_rank() + 1) * N_local]
 
-    _x_new, _logw_new = systematic_resampling.resample(_x, _wn, log_likelihood, N, N_local, comm)
+    _x_new, _logw_new = systematic_resample(_x, _wn, log_likelihood, N, N_local, comm)
 
     # print(_x_new)
     # print(_logw_new)
