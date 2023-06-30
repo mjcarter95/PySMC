@@ -56,7 +56,7 @@ class RWSMCSampler(SMCBase):
         if self.seed:
             np.random.seed(self.seed)
 
-    def sample(self, save_samples=False):
+    def sample(self, resample=True, save_samples=False):
         """
         Sample from the target distribution using an SMC sampler.
         """
@@ -117,7 +117,7 @@ class RWSMCSampler(SMCBase):
 
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
-            if self.ess[k] < self.N_local / 2:
+            if resample and self.ess[k] < self.N_local / 2:
                 self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 

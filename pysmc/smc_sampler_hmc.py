@@ -56,7 +56,7 @@ class HMCSMCSampler(SMCBase):
         if self.seed:
             np.random.seed(self.seed)
 
-    def sample(self, prof=None, save_samples=False):
+    def sample(self, resample=True, save_samples=False):
         """
         Sample from the target distribution using an SMC sampler.
         """
@@ -123,7 +123,7 @@ class HMCSMCSampler(SMCBase):
 
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
-            if self.ess[k] < self.N_local / 2:
+            if resample and self.ess[k] < self.N_local / 2:
                 if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
