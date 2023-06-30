@@ -27,7 +27,8 @@ TEST_RW = True
 TEST_HMC = False
 TEST_NUTS = False
 RAND_SEED = None
-VERBOSE = False
+VERBOSE = True
+
 
 class StanModel():
     def __init__(self, model_name, stan_code, data={}):
@@ -83,8 +84,7 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 2**4
-    print(N)
+    N = 2**8
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
@@ -140,7 +140,7 @@ def main():
         rw_cov = 1.0
 
     comm = MPI.COMM_WORLD
-    comm = None
+    # comm = None
 
     if comm is None or (comm is not None and comm.rank == 0):
         # Load Stan model

@@ -5,6 +5,7 @@ import autograd.numpy as np
 from tqdm import tqdm
 from pysmc.smc_base import SMCBase
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+from pysmc.parallel_resampling import systematic_resampling
 
 
 class RWSMCSampler(SMCBase):
@@ -119,6 +120,8 @@ class RWSMCSampler(SMCBase):
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N_local / 2:
+                if self.comm:
+                    _ = systematic_resampling.resample(x, wn, self.log_likelihood[k], self.N, self.N_local, self.comm)
                 self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 

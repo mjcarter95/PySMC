@@ -55,16 +55,13 @@ def get_ncopies(wn, N, N_local, comm):
     """
 
     # Calculate the cdf of wn
-    cdf = cumulative_sum(wn, comm, include_zero=True)
+    cdf = cumulative_sum(wn, comm, include_zero=False)
 
     u = np.random.uniform()
     u = comm.bcast(u, root=0)
 
-    if comm.rank == 0:
-        ncopies = np.ceil(cdf[1:N_local+1] - u) - np.ceil(cdf[0:N_local] - u)
-    else:
-        c_i_minus_1 = cdf[0:N_local] - wn[0:N_local] * N
-        ncopies = np.ceil(cdf[0:N_local] - u) - np.ceil(c_i_minus_1 - u)
+    cdf_of_i_minus_one = cdf - (wn * N)
+    ncopies = np.ceil(cdf - u) - np.ceil(cdf_of_i_minus_one - u)
 
     return ncopies
 
