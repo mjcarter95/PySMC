@@ -18,7 +18,6 @@ class SMCBase:
         verbose: bool = False,
         seed: int = None,
         comm = None,
-
     ):
         self.K = K  # Number of iterations
         self.N = N  # Number of particles
@@ -83,19 +82,20 @@ class SMCBase:
         _logw = logw.copy()
 
         indices = ~np.isneginf(_logw)
+
         if self.comm is not None:
             max_logw = self.comm.allreduce(np.max(_logw[indices]), op=MPI.MAX)
         else:
             max_logw = np.max(_logw[indices])
+
         _logw[indices] = _logw[indices] - max_logw
 
         weights = np.exp(_logw)
 
-        # Log-sum-exp trick to calculate the log-likehood using _logw
         if self.comm is not None:
-            likelihood = self.comm.allreduce(np.sum(np.exp(_logw[indices])), op=MPI.SUM) 
+            likelihood = self.comm.allreduce(np.sum(weights), op=MPI.SUM) 
         else:
-            likelihood = np.sum(np.exp(_logw[indices]))
+            likelihood = np.sum(weights)
 
         wn = weights / likelihood
 
