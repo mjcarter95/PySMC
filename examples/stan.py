@@ -84,7 +84,7 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 2**5
+    N = 2**12
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
@@ -193,7 +193,7 @@ def main():
             comm=comm,
         )
 
-        rw_smcs.sample()
+        rw_smcs.sample(resample="centralised")
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
@@ -218,7 +218,7 @@ def main():
             comm=comm,
         )
 
-        tempered_rw_smcs.sample()
+        tempered_rw_smcs.sample(resample="centralised")
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")
@@ -330,7 +330,7 @@ def main():
             comm=comm,
         )
 
-        hmc_smcs.sample()
+        hmc_smcs.sample(resample="centralised")
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
@@ -357,7 +357,7 @@ def main():
             comm=comm,
         )
 
-        tempered_hmc_smcs.sample()
+        tempered_hmc_smcs.sample(resample="centralised")
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {tempered_hmc_smcs.run_time} seconds")
@@ -468,7 +468,7 @@ def main():
             comm=comm,
         )
 
-        nuts_smcs.sample()
+        nuts_smcs.sample(resample="centralised")
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
@@ -494,7 +494,7 @@ def main():
             comm=comm,
         )
 
-        tempered_nuts_smcs.sample()
+        tempered_nuts_smcs.sample(resample="centralised")
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {tempered_nuts_smcs.run_time} seconds")

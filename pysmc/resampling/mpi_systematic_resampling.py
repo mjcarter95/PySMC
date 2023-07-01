@@ -77,7 +77,7 @@ def redistribute_samples(x, ncopies, N, N_local, comm):
             partner = comm.rank ^ dist
             print(f"Rank {comm.rank} sending {pivot} to {partner}")
 
-            comm.sendrecv(pivot, dest=partner, sendtag=0, recvbuf=temp, source=partner, recvtag=0)
+            comm.sendrecv(pivot, dest=partner, recvbuf=temp, source=partner)
 
             pivot += temp
 
@@ -117,8 +117,9 @@ def resample(x, wn, log_likelihood, N, N_local, comm):
                 f"Sum of ncopies ({ncopies_sum}) does not equal N ({N}), adjusting."
             )
 
-        # From the `check_stability` of `smc_components/resampling.py` of the
-        # DiscreteSamplingFramework repository
+        # From the `check_stability` method of `smc_components/resampling.py`
+        # in the DiscreteSamplingFramework repository, see:
+        # https://github.com/DiscreteVariablesTaskForce/DiscreteSamplingFramework
         idx = np.where(ncopies > 0)
         idx = idx[0][-1] + comm.rank * N_local if len(idx[0]) > 0 else np.array([-1])
         idx_MPI_dtype = MPI._typedict[idx.dtype.char]
@@ -132,8 +133,10 @@ def resample(x, wn, log_likelihood, N, N_local, comm):
         ncopies_sum = comm.allreduce(np.sum(ncopies), op=MPI.SUM)
         assert ncopies_sum == N, f"Sum of ncopies ({ncopies_sum}) does not equal N ({N})"
 
+    print(f"Rank {comm.rank} ncopies: {ncopies}")
+
     # Redistribute the samples
-    x = redistribute_samples(x, ncopies, N, N_local, comm)
+    # x = redistribute_samples(x, ncopies, N, N_local, comm)
 
     # Determine new weights
     # logw = np.log(np.ones(N_local)) - N_local

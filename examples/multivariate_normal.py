@@ -30,7 +30,7 @@ class Target():
 
 
 def main():
-    N = 5000
+    N = 2 ** 13
     K = 100
     dim = 5
     num_steps = 5
@@ -68,11 +68,12 @@ def main():
         comm = comm,
     )
 
-    rw_smcs.sample()
+    rw_smcs.sample(resample="centralised")
 
     if (comm is not None and comm.rank == 0) or comm is None:
-            print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
-            print("RW SD: ", np.sqrt(rw_smcs.recycled_variance_estimate[-1]))
+        print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
+        print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
+        print("RW SD: ", np.sqrt(rw_smcs.recycled_variance_estimate[-1]))
 
     forward_kernel = HMCProposal(
         target=target,
@@ -94,9 +95,10 @@ def main():
         comm = comm,
     )
 
-    hmc_smcs.sample()
+    hmc_smcs.sample(resample="centralised")
 
     if (comm is not None and comm.rank == 0) or comm is None:
+        print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
         print("HMC Mean: ", hmc_smcs.recycled_mean_estimate[-1])
         print("HMC SD: ", np.sqrt(hmc_smcs.recycled_variance_estimate[-1]))
 
@@ -120,9 +122,10 @@ def main():
         comm = comm,
     )
 
-    nuts_smcs.sample()
+    nuts_smcs.sample(resample="centralised")
 
     if (comm is not None and comm.rank == 0) or comm is None:
+        print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
         print("NUTS Mean: ", nuts_smcs.recycled_mean_estimate[-1])
         print("NUTS SD: ", np.sqrt(nuts_smcs.recycled_variance_estimate[-1]))
 
