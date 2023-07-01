@@ -1,4 +1,5 @@
 from time import time
+from mpi4py import MPI
 
 import autograd.numpy as np
 
@@ -52,18 +53,21 @@ class RWSMCSampler(SMCBase):
             comm,
         )
 
+        self.x = None
+
         # Set the seed
         if self.seed:
             np.random.seed(self.seed)
 
-    def sample(self, resample=True, save_samples=False):
+    def sample(self, resample=True, mh_weights=False, save_samples=False):
         """
         Sample from the target distribution using an SMC sampler.
         """
 
         if (self.comm and self.comm.rank == 0) or not self.comm:
             print(f"Propagating {self.N} samples for {self.K} iterations")
-            start_time = time()
+
+        start_time = time()
 
         # Tensors to hold samples drawn at each iteration
         if save_samples:
@@ -118,6 +122,8 @@ class RWSMCSampler(SMCBase):
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N_local / 2:
+                if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
+                    print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 
@@ -125,7 +131,12 @@ class RWSMCSampler(SMCBase):
             x_new = self.forward_kernel.rvs(x, self.N_local, phi=phi_new)
 
             # Calculate number of accepted particles
-            self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N_local
+            if self.comm:
+                local_acceptance_count = np.sum(np.all(x_new != x, axis=1))
+                global_acceptance_count = self.comm.allreduce(local_acceptance_count, op=MPI.SUM)
+                self.acceptance_rate[k] = global_acceptance_count / self.N * 100
+            else:
+                self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N_local * 100
 
             # Calculate the new temperature
             if self.tempering:
@@ -143,7 +154,10 @@ class RWSMCSampler(SMCBase):
                 p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
 
                 # Calculate new weights
-                logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
+                if mh_weights:
+                    logw_new = np.where(np.all(x_new != x, axis=1), logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old, logw)
+                else:
+                    logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
             elif self.lkernel == "asymptotic":
                 # Calculate new weights
                 logw_new = logw
@@ -164,6 +178,8 @@ class RWSMCSampler(SMCBase):
             # Update x and logw
             x = x_new.copy()
             logw = logw_new.copy()
+
+            self.x = x.copy()
 
             if save_samples:
                 self.x_saved[k+1] = x_new.copy()
@@ -187,6 +203,4 @@ class RWSMCSampler(SMCBase):
                 self.recycling_constant,
             )
 
-        if (self.comm and self.comm.rank == 0) or not self.comm:
-            time_taken = time() - start_time
-            print(f"Finished sampling in {time_taken:5f} seconds")
+        self.run_time = time() - start_time

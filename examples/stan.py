@@ -24,10 +24,11 @@ from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 sns.set_style("whitegrid")
 
 TEST_RW = True
-TEST_HMC = True
-TEST_NUTS = True
+TEST_HMC = False
+TEST_NUTS = False
 RAND_SEED = None
 VERBOSE = False
+
 
 class StanModel():
     def __init__(self, model_name, stan_code, data={}):
@@ -83,11 +84,11 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 200
+    N = 2**12
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "normal_5d"
+    model_name = "arma"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -165,7 +166,7 @@ def main():
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
-    lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
+    # lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
     recycling = ESSRecycling(K=K, target=target, comm=comm)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
@@ -192,7 +193,10 @@ def main():
             comm=comm,
         )
 
-        rw_smcs.sample()
+        rw_smcs.sample(resample="centralised")
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
 
         forward_kernel = RandomWalkProposal(
             target=target,
@@ -214,7 +218,10 @@ def main():
             comm=comm,
         )
 
-        tempered_rw_smcs.sample()
+        tempered_rw_smcs.sample(resample="centralised")
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")
 
         if (comm is not None and comm.rank == 0) or comm is None:
             ## Create RW plots
@@ -301,7 +308,7 @@ def main():
 
     if TEST_HMC:
         if comm is None or (comm is not None and comm.rank == 0):
-            print("\nTesting HMC")
+            print("\n\nTesting HMC")
 
         forward_kernel = HMCProposal(
             target=target,
@@ -322,7 +329,11 @@ def main():
             seed=RAND_SEED,
             comm=comm,
         )
-        hmc_smcs.sample()
+
+        hmc_smcs.sample(resample="centralised")
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
 
         forward_kernel = HMCProposal(
             target=target,
@@ -345,7 +356,11 @@ def main():
             seed=RAND_SEED,
             comm=comm,
         )
-        tempered_hmc_smcs.sample()
+
+        tempered_hmc_smcs.sample(resample="centralised")
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {tempered_hmc_smcs.run_time} seconds")
 
         if (comm is not None and comm.rank == 0) or comm is None:
             ## Create HMC plots
@@ -432,7 +447,7 @@ def main():
 
     if TEST_NUTS:
         if comm is None or (comm is not None and comm.rank == 0):
-            print("\nTesting NUTS")
+            print("\n\nTesting NUTS")
 
         forward_kernel = NUTSProposal(
             target=target,
@@ -453,7 +468,10 @@ def main():
             comm=comm,
         )
 
-        nuts_smcs.sample()
+        nuts_smcs.sample(resample="centralised")
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
 
         forward_kernel = NUTSProposal(
             target=target,
@@ -476,7 +494,10 @@ def main():
             comm=comm,
         )
 
-        tempered_nuts_smcs.sample()
+        tempered_nuts_smcs.sample(resample="centralised")
+
+        if comm is None or (comm is not None and comm.rank == 0):
+            print(f"\nFinished sampling in {tempered_nuts_smcs.run_time} seconds")
 
         if (comm is not None and comm.rank == 0) or comm is None:
             ## Create NUTS plots

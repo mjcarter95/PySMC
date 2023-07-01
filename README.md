@@ -9,14 +9,6 @@
 ![Twitter Follow](https://img.shields.io/twitter/follow/mjcarter955?style=social)
 
 PySMC allows users to sample from probability distributions of interest using a Sequential Monte Carlo sampler.
-<!-- 
-## Prerequisites
-
-Before you begin, ensure you have met the following requirements:-->
-<!--- These are just example requirements. Add, duplicate or remove as required --->
-<!-- * You have installed the latest version of `<coding_language/dependency/requirement_1>`
-* You have a `<Windows/Linux/Mac>` machine. State which OS is supported/which is not.
-* You have read `<guide/link/documentation_related_to_project>`. --> 
 
 ## Installing PySMC
 
@@ -25,6 +17,20 @@ To install PySMC, follow these steps:
 ```
 pip install pip@git+https://github.com/mjcarter95/PySMC.git
 ```
+
+To install PySMC in development mode, follow these steps:
+
+```
+git clone https://github.com/mjcarter95/PySMC
+
+cd PySMC
+
+python3 -m pip install -e .
+```
+
+**NOTE**:
+- You must install [PyBindStan](https://github.com/mjcarter95/PyBindStan) to sample from Stan models.
+- MPI must be installed on your system to run in parallel. When running in parallel, the number of processes and samples used must be a power of two.
 
 ## Using PySMC
 
@@ -72,8 +78,36 @@ Note, it is also possible to sample in parallel using MPI
     rw_smcs.sample()
 ```
 
+Sampling from a Stan model using PyBindStan
+
+```
+from pybindstan.model import Model
+
+
+# Specify model - CHANGE THIS TO CHANGE STAN MODEL
+model_name = "arma"
+
+# Load Stan model
+model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
+model_path = Path.joinpath(model_dir, f"{model_name}.stan")
+if model_path.exists():
+    with open(model_path, "r") as f:
+        stan_code = f.read()
+else:
+    raise FileNotFoundError(f"Stan model {model_name} not found.")
+
+# Check for data
+model_data_path = Path.joinpath(model_dir, f"{model_name}.json")
+if model_data_path.exists():
+    with open(model_data_path, "r") as f:
+        data = json.load(f)
+
+target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
+
+```
+
 ## Contributing to PySMC
-<!--- If your README is long or you have some specific process or steps you want contributors to follow, consider creating a separate CONTRIBUTING.md file--->
+
 To contribute to PySMC, follow these steps:
 
 1. Fork this repository.
@@ -98,18 +132,19 @@ Thanks to the following people who have contributed to this project: -->
 If you want to contact me you can reach me at <m (dot) j (dot) carter (at) liverpool (dot) ac (dot) uk>.
 
 ## Citation
+
 We appreciate citations as they let us discover what people have been doing with the software. 
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, Lee. & Green, P. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, Lee., Green, P. & Varsi, A. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
 ```
 @misc{pysmc,
   title = {PySMC (1.0.0)},
-  author = {Carter, Matthew, Devlin, Lee and Green, Peter},
+  author = {Carter, Matthew and Devlin, Lee and Green, Peter and Varsi, Alessandro},
   year = {2023},
   month = May,
   howpublished = {GitHub},
@@ -118,4 +153,5 @@ Or use the following BibTeX entry:
 ```
 
 ## Acknowledgements
+
 The University of Liverpool and IBM Research for co-funding the EPSRC CDT in Distributed Algorithms doctoral project titled Uncertain Heterogeneous Algorithmic Teamwork

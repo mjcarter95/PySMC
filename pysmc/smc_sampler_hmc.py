@@ -56,7 +56,7 @@ class HMCSMCSampler(SMCBase):
         if self.seed:
             np.random.seed(self.seed)
 
-    def sample(self, resample=True, save_samples=False):
+    def sample(self, resample=True, mh_weights=False, save_samples=False):
         """
         Sample from the target distribution using an SMC sampler.
         """
@@ -126,6 +126,7 @@ class HMCSMCSampler(SMCBase):
             if resample and self.ess[k] < self.N_local / 2:
                 if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
+                self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 
             # Propogate particles through the forward kernel
@@ -135,7 +136,12 @@ class HMCSMCSampler(SMCBase):
             x_new, v_new, num_steps = self.forward_kernel.rvs(x, v, grad_x, phi=phi_new)
 
             # Calculate number of accepted particles
-            self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N_local
+            if self.comm:
+                local_acceptance_count = np.sum(np.all(x_new != x, axis=1))
+                global_acceptance_count = self.comm.allreduce(local_acceptance_count, op=MPI.SUM)
+                self.acceptance_rate[k] = global_acceptance_count / self.N
+            else:
+                self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N_local
 
             # Calculate the new temperature
             if self.tempering:
@@ -154,7 +160,10 @@ class HMCSMCSampler(SMCBase):
                 p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
 
                 # Calculate new weights
-                logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
+                if mh_weights:
+                    logw_new = np.where(np.all(x_new != x, axis=1), logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old, logw)
+                else:
+                    logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
             elif self.lkernel == "asymptotic":
                 # Calculate new weights
                 logw_new = logw
@@ -199,5 +208,4 @@ class HMCSMCSampler(SMCBase):
             )
 
         if (self.comm and self.comm.rank == 0) or not self.comm:
-            time_taken = time() - start_time
-            print(f"Finished sampling in {time_taken:5f} seconds")
+            self.run_time = time() - start_time
