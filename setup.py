@@ -7,7 +7,7 @@ setup(
     author="Matthew Carter",
     author_email="m.j.carter2@liverpool.ac.uk",
     packages=setuptools.find_packages(),
-    python_requires='>=3.8',
+    python_requires='>=3.6',
     install_requires=[
         "numpy>=1.19",
         "autograd>=1.6",

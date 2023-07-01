@@ -1,0 +1,22 @@
+#!/bin/bash
+
+#SBATCH -D ./
+#SBATCH --export=ALL
+#SBATCH -J sample_stan_model
+#SBATCH -p bighyp,nodes
+#SBATCH -t 0-24:00:00
+
+NUM_CORES=${SLURM_NTASKS:-1}
+
+module load compilers/gcc/9.3.0
+module load mpi/openmpi/4.1.1/gcc-9.3.0
+
+module list
+
+for ((i=1; i<=$NUM_CORES; i*=2))
+do
+    echo "--- Sampling with $i cores"
+    echo
+    mpirun -np $i python3 sample_stan_model.py
+    echo
+done

@@ -10,11 +10,11 @@ authors = ["Matthew Carter <m.j.carter2@liverpool.ac.uk>"]
 readme = "README.md"
 
 [tool.poetry.dependencies]
-python = "^3.8"
+python = "^3.6"
 numpy = "^1.19"
-scipy = "^1.10"
+scipy = "^1"
 autograd = "^1.6"
 seaborn = "^0.12"
-matplotlib = "^3.7"
+matplotlib = "^3"
 mpi4py = "^3.1"
 tqdm = "^4.65"
