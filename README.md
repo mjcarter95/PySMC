@@ -78,6 +78,34 @@ Note, it is also possible to sample in parallel using MPI
     rw_smcs.sample()
 ```
 
+Sampling from a Stan model using PyBindStan
+
+```
+from pybindstan.model import Model
+
+
+# Specify model - CHANGE THIS TO CHANGE STAN MODEL
+model_name = "arma"
+
+# Load Stan model
+model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
+model_path = Path.joinpath(model_dir, f"{model_name}.stan")
+if model_path.exists():
+    with open(model_path, "r") as f:
+        stan_code = f.read()
+else:
+    raise FileNotFoundError(f"Stan model {model_name} not found.")
+
+# Check for data
+model_data_path = Path.joinpath(model_dir, f"{model_name}.json")
+if model_data_path.exists():
+    with open(model_data_path, "r") as f:
+        data = json.load(f)
+
+target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
+
+```
+
 ## Contributing to PySMC
 
 To contribute to PySMC, follow these steps:
