@@ -6,7 +6,6 @@ import autograd.numpy as np
 from tqdm import tqdm
 from pysmc.smc_base import SMCBase
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
-from pysmc.resampling.mpi_systematic_resampling import resample as systematic_resample
 
 
 class RWSMCSampler(SMCBase):
@@ -53,6 +52,8 @@ class RWSMCSampler(SMCBase):
             seed,
             comm,
         )
+
+        self.x = None
 
         # Set the seed
         if self.seed:
@@ -124,10 +125,7 @@ class RWSMCSampler(SMCBase):
                 if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 self.resampled[k] = True
-                if self.comm and resample != "centralised":
-                    x, logw = systematic_resample(x, wn, self.log_likelihood[k], self.N, self.N_local, self.comm)
-                else:
-                    x, logw = self.resample(x, wn, self.log_likelihood[k])
+                x, logw = self.resample(x, wn, self.log_likelihood[k])
 
             # Propogate particles through the forward kernel
             x_new = self.forward_kernel.rvs(x, self.N_local, phi=phi_new)
@@ -180,6 +178,8 @@ class RWSMCSampler(SMCBase):
             # Update x and logw
             x = x_new.copy()
             logw = logw_new.copy()
+
+            self.x = x.copy()
 
             if save_samples:
                 self.x_saved[k+1] = x_new.copy()
