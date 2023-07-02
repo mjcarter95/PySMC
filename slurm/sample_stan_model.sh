@@ -10,6 +10,7 @@ NUM_CORES=${SLURM_NTASKS:-1}
 
 module load compilers/gcc/9.3.0
 module load mpi/openmpi/4.1.1/gcc-9.3.0
+module load apps/anaconda3/5.2.0-python37
 
 module list
 
