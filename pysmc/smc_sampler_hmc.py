@@ -1,5 +1,6 @@
 from time import time
 
+from mpi4py import MPI
 import autograd.numpy as np
 
 from tqdm import tqdm
