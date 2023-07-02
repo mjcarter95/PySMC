@@ -1,31 +1,34 @@
-import autograd.numpy as np
 import json
+from pathlib import Path
+
+import autograd.numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
-from mpi4py import MPI
-from pathlib import Path
-from pybindstan.model import Model
-
-from scipy.stats import multivariate_normal
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
+from pybindstan.model import Model
+from scipy.stats import multivariate_normal
 
-from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
-from pysmc.recycling.ess import ESSRecycling
-from pysmc.smc_sampler_rw import RWSMCSampler
-from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.smc_sampler_hmc import HMCSMCSampler
-from pysmc.proposal.hmc import HMCProposal
-from pysmc.proposal.nuts import NUTSProposal
 from pysmc.integrator.leapfrog import LeapfrogIntegrator
+from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.random_walk import RandomWalkProposal
+from pysmc.recycling.ess import ESSRecycling
+from pysmc.smc_sampler_hmc import HMCSMCSampler
+from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+
+try:
+    from mpi4py import MPI
+    mpi4py_installed = True
+except ImportError:
+    mpi4py_installed = False
 
 sns.set_style("whitegrid")
 
 TEST_RW = True
-TEST_HMC = False
-TEST_NUTS = False
+TEST_HMC = True
+TEST_NUTS = True
 RAND_SEED = None
 VERBOSE = False
 
@@ -84,7 +87,7 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 2**12
+    N = 2**5
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
@@ -193,7 +196,7 @@ def main():
             comm=comm,
         )
 
-        rw_smcs.sample(resample="centralised")
+        rw_smcs.sample(rejected_samples=True)
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
@@ -218,7 +221,7 @@ def main():
             comm=comm,
         )
 
-        tempered_rw_smcs.sample(resample="centralised")
+        tempered_rw_smcs.sample(rejected_samples=True)
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")

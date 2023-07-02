@@ -1,9 +1,8 @@
 from time import time
-from mpi4py import MPI
 
 import autograd.numpy as np
-
 from tqdm import tqdm
+
 from pysmc.smc_base import SMCBase
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 

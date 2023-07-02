@@ -1,8 +1,7 @@
 from typing import Tuple
 
-from scipy.stats import multivariate_normal
-
 import autograd.numpy as np
+from scipy.stats import multivariate_normal
 
 
 class HMCProposal:

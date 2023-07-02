@@ -1,5 +1,4 @@
 import autograd.numpy as np
-
 from scipy.optimize import bisect
 
 try:

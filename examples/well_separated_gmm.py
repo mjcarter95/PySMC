@@ -1,19 +1,18 @@
 import autograd.numpy as np
+import imageio
 import matplotlib.pyplot as plt
 import seaborn as sns
-import imageio
-
-from scipy.stats import multivariate_normal
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
+from scipy.stats import multivariate_normal
 
-from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.recycling.ess import ESSRecycling
-from pysmc.smc_sampler_rw import RWSMCSampler
-from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.smc_sampler_hmc import HMCSMCSampler
-from pysmc.proposal.hmc import HMCProposal
 from pysmc.integrator.leapfrog import LeapfrogIntegrator
+from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.random_walk import RandomWalkProposal
+from pysmc.recycling.ess import ESSRecycling
+from pysmc.smc_sampler_hmc import HMCSMCSampler
+from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
 sns.set_style("whitegrid")

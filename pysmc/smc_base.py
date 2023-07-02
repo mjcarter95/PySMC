@@ -1,5 +1,6 @@
-import autograd.numpy as np
 import warnings
+
+import autograd.numpy as np
 
 try:
     from mpi4py import MPI
