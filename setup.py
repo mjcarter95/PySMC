@@ -3,7 +3,7 @@ import setuptools
 setup(
     name="pysmc",
     version="0.1.0",
-    description="An SMC sampler in Python.",
+    description="A modular SMC sampler in Python.",
     author="Matthew Carter",
     author_email="m.j.carter2@liverpool.ac.uk",
     packages=setuptools.find_packages(),
@@ -11,7 +11,7 @@ setup(
     install_requires=[
         "numpy>=1.19",
         "autograd>=1.6",
-        "seaborn>=0.12"
+        "seaborn>=0.12",
         "matplotlib>=3.7",
         "mpi4py>=3.1",
         "scipy>=1.10",
