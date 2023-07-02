@@ -56,7 +56,7 @@ class HMCSMCSampler(SMCBase):
         if self.seed:
             np.random.seed(self.seed)
 
-    def sample(self, resample=True, mh_weights=False, save_samples=False):
+    def sample(self, resample=True, mh_weights=False, rejected_samples=False, save_samples=False):
         """
         Sample from the target distribution using an SMC sampler.
         """
@@ -91,6 +91,10 @@ class HMCSMCSampler(SMCBase):
             self.x_saved[0] = x
             self.logw_saved[0] = logw
 
+        if rejected_samples:
+            rejected_x = np.zeros([self.N_local, self.target.dim])
+            rejected_logw = np.zeros(self.N_local)
+
         # Calculate the initial temperature
         phi_old, phi_new = 0.0, 1.0
         if self.tempering:
@@ -117,6 +121,14 @@ class HMCSMCSampler(SMCBase):
             if self.recycling:
                 # Calculate the recycling constant
                 self.recycling_constant[k] = self.recycling.constant(logw, wn)
+
+            # Estimate the mean and variance of the target distribution
+            if rejected_samples and k > 0:
+                _wn, _log_likelihood = self.normalise_weights(np.hstack([logw, rejected_logw]))
+                _x = np.vstack([x, rejected_x])
+                self.mean_estimate[k], self.variance_estimate[k] = self.estimate(_x, _wn)
+            else:
+                self.mean_estimate[k], self.variance_estimate[k] = self.estimate(x, wn)
 
             # Estimate the mean and variance of the target distribution
             self.mean_estimate[k], self.variance_estimate[k] = self.estimate(x, wn)
@@ -153,6 +165,11 @@ class HMCSMCSampler(SMCBase):
                 
                 if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
                     print(f"Temperature at iteration {k}: {phi_new}")
+
+            # Extract the rejected samples and logw from x_new and logw
+            if rejected_samples:
+                rejected_x = x_new[np.all(x_new == x, axis=1)]
+                rejected_logw = logw[np.all(x_new == x, axis=1)]
 
             if self.tempering and self.lkernel == "asymptotic":
                 # Evaluate the tempered target distribution
