@@ -7,6 +7,12 @@ from tqdm import tqdm
 from pysmc.smc_base import SMCBase
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
+try:
+    from mpi4py import MPI
+    mpi4py_installed = True
+except ImportError:
+    mpi4py_installed = False
+
 
 class RWSMCSampler(SMCBase):
     """Random Walk SMC Sampler
@@ -64,7 +70,7 @@ class RWSMCSampler(SMCBase):
         Sample from the target distribution using an SMC sampler.
         """
 
-        if (self.comm and self.comm.rank == 0) or not self.comm:
+        if (self.comm and mpi4py_installed and self.comm.rank == 0) or not self.comm:
             print(f"Propagating {self.N} samples for {self.K} iterations")
 
         start_time = time()
@@ -101,7 +107,7 @@ class RWSMCSampler(SMCBase):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                 args = [x, p_logpdf_x_phi, phi_old]
             phi_new = self.tempering.calculate_phi(args)
-            if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
+            if self.verbose and ((self.comm and mpi4py_installed and self.comm.rank == 0) or not self.comm):
                 print(f"Initial temperature: {phi_new}")
 
         # Only create the tqdm progress bar on rank zero
@@ -131,7 +137,7 @@ class RWSMCSampler(SMCBase):
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N_local / 2:
-                if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
+                if self.verbose and ((self.comm and mpi4py_installed and self.comm.rank == 0) or not self.comm):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
@@ -154,7 +160,7 @@ class RWSMCSampler(SMCBase):
                     p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                     args = [x, p_logpdf_x_phi, phi_old]
                 phi_new = self.tempering.calculate_phi(args)
-                if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
+                if self.verbose and ((self.comm and mpi4py_installed and self.comm.rank == 0) or not self.comm):
                     print(f"Temperature at iteration {k}: {phi_new}")
 
             # Extract the rejected samples and logw from x_new and logw
@@ -199,10 +205,10 @@ class RWSMCSampler(SMCBase):
                 self.x_saved[k+1] = x_new.copy()
                 self.logw_saved[k+1] = logw_new.copy()
 
-            if not self.comm or (self.comm and self.rank == 0):
+            if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
                 progress_bar.update(1)
 
-        if not self.comm or (self.comm and self.rank == 0):
+        if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
             progress_bar.close()
 
         if self.recycling:

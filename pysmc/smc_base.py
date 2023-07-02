@@ -1,7 +1,11 @@
 import autograd.numpy as np
 import warnings
 
-from mpi4py import MPI
+try:
+    from mpi4py import MPI
+    mpi4py_installed = True
+except ImportError:
+    mpi4py_installed = False
 
 
 class SMCBase:
@@ -31,7 +35,7 @@ class SMCBase:
         self.seed = seed  # Random seed
         self.comm = comm  # MPI communicator
     
-        if comm is not None:
+        if comm and mpi4py_installed:
             self.rank = self.comm.Get_rank()
             self.size = self.comm.Get_size()
 
@@ -83,7 +87,7 @@ class SMCBase:
 
         indices = ~np.isneginf(_logw)
 
-        if self.comm is not None:
+        if self.comm and mpi4py_installed:
             max_logw = self.comm.allreduce(np.max(_logw[indices]), op=MPI.MAX)
         else:
             max_logw = np.max(_logw[indices])
@@ -92,7 +96,7 @@ class SMCBase:
 
         weights = np.exp(_logw)
 
-        if self.comm is not None:
+        if self.comm and mpi4py_installed:
             likelihood = self.comm.allreduce(np.sum(weights), op=MPI.SUM) 
         else:
             likelihood = np.sum(weights)
@@ -115,7 +119,7 @@ class SMCBase:
             The effective sample size
         """
 
-        if self.comm is not None:
+        if self.comm and mpi4py_installed:
             ess = 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
         else:
             ess = 1 / np.sum(np.square(wn))
@@ -139,7 +143,7 @@ class SMCBase:
         """
 
         # Resample x
-        if self.comm is not None:
+        if self.comm and mpi4py_installed:
             _x = self.comm.gather(x, root=0)
             _wn = self.comm.gather(wn, root=0)
 
@@ -192,14 +196,14 @@ class SMCBase:
             dim = self.target.dim
             _x = x.copy()
 
-        if self.comm is not None:
+        if self.comm and mpi4py_installed:
             mean = self.comm.allreduce(wn.T @ _x, op=MPI.SUM)
         else:
             mean = wn.T @ _x
 
         x_shift = _x - mean
 
-        if self.comm is not None:
+        if self.comm and mpi4py_installed:
             var = self.comm.allreduce(wn.T @ np.square(x_shift), op=MPI.SUM)
         else:
             var = wn.T @ np.square(x_shift)

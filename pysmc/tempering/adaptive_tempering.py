@@ -1,7 +1,12 @@
 import autograd.numpy as np
-from mpi4py import MPI
 
 from scipy.optimize import bisect
+
+try:
+    from mpi4py import MPI
+    mpi4py_installed = True
+except ImportError:
+    mpi4py_installed = False
 
 
 class AdaptiveTempering():
@@ -37,7 +42,7 @@ class AdaptiveTempering():
             # Normalise the weights
             indices = ~np.isneginf(logw)
 
-            if self.comm is not None:
+            if self.comm and mpi4py_installed:
                 max_logw_local = np.max(logw[indices])
                 max_logw = np.empty(1)
                 self.comm.Allreduce(max_logw_local, max_logw, op=MPI.MAX)
@@ -46,14 +51,14 @@ class AdaptiveTempering():
                 max_logw = np.max(logw[indices])
             logw[indices] = logw[indices] - max_logw
             weights = np.exp(logw)
-            if self.comm is not None:
+            if self.comm and mpi4py_installed:
                 likelihood = self.comm.allreduce(np.sum(weights), op=MPI.SUM)
             else:
                 likelihood = np.sum(weights)
             wn = weights / likelihood
 
             # Calculate the ESS
-            if self.comm is not None:
+            if self.comm and mpi4py_installed:
                 ESS = 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
             else:
                 ESS = 1 / np.sum(np.square(wn))
@@ -65,7 +70,7 @@ class AdaptiveTempering():
 
         opt_lambda = bisect(_ess, old_phi, 1)
 
-        if self.comm is not None:
+        if self.comm and mpi4py_installed:
             opt_lambda = self.comm.bcast(opt_lambda, root=0)
 
         return opt_lambda

@@ -1,11 +1,15 @@
 from time import time
-
-from mpi4py import MPI
 import autograd.numpy as np
 
 from tqdm import tqdm
 from pysmc.smc_base import SMCBase
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+
+try:
+    from mpi4py import MPI
+    mpi4py_installed = True
+except ImportError:
+    mpi4py_installed = False
 
 
 class HMCSMCSampler(SMCBase):
@@ -62,7 +66,7 @@ class HMCSMCSampler(SMCBase):
         Sample from the target distribution using an SMC sampler.
         """
 
-        if (self.comm and self.comm.rank == 0) or not self.comm:
+        if (self.comm and mpi4py_installed and self.comm.rank == 0) or not self.comm:
             print(f"Propagating {self.N} samples for {self.K} iterations")
             start_time = time()
 
@@ -108,7 +112,7 @@ class HMCSMCSampler(SMCBase):
                 print(f"Initial temperature: {phi_new}")
 
         # Only create the tqdm progress bar on rank zero
-        if not self.comm or (self.comm and self.rank == 0):
+        if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
             progress_bar = tqdm(total=self.K, desc=f"HMC Sampling")
 
         # Main sampling loop
@@ -137,7 +141,7 @@ class HMCSMCSampler(SMCBase):
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N_local / 2:
-                if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
+                if self.verbose and ((self.comm and mpi4py_installed and self.comm.rank == 0) or not self.comm):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
@@ -149,7 +153,7 @@ class HMCSMCSampler(SMCBase):
             x_new, v_new, num_steps = self.forward_kernel.rvs(x, v, grad_x, phi=phi_new)
 
             # Calculate number of accepted particles
-            if self.comm:
+            if self.comm and mpi4py_installed:
                 local_acceptance_count = np.sum(np.all(x_new != x, axis=1))
                 global_acceptance_count = self.comm.allreduce(local_acceptance_count, op=MPI.SUM)
                 self.acceptance_rate[k] = global_acceptance_count / self.N
@@ -207,10 +211,10 @@ class HMCSMCSampler(SMCBase):
                 self.x_saved[k+1] = x_new.copy()
                 self.logw_saved[k+1] = logw_new.copy()
 
-            if not self.comm or (self.comm and self.rank == 0):
+            if not self.comm and mpi4py_installed or (self.comm and self.rank == 0):
                 progress_bar.update(1)
 
-        if not self.comm or (self.comm and self.rank == 0):
+        if not self.comm and mpi4py_installed or (self.comm and self.rank == 0):
             progress_bar.close()
 
         if self.recycling:
