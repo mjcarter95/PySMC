@@ -8,6 +8,7 @@ from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
 try:
     from mpi4py import MPI
+
     mpi4py_installed = True
 except ImportError:
     mpi4py_installed = False
@@ -41,7 +42,7 @@ class HMCSMCSampler(SMCBase):
         recycling=None,
         verbose: bool = False,
         seed: int = None,
-        comm = None,
+        comm=None,
     ):
         SMCBase.__init__(
             self,
@@ -62,7 +63,13 @@ class HMCSMCSampler(SMCBase):
         if self.seed:
             np.random.seed(self.seed)
 
-    def sample(self, resample=True, mh_weights=False, rejected_samples=False, save_samples=False):
+    def sample(
+        self,
+        resample=True,
+        mh_weights=False,
+        rejected_samples=False,
+        save_samples=False,
+    ):
         """
         Sample from the target distribution using an SMC sampler.
         """
@@ -73,8 +80,8 @@ class HMCSMCSampler(SMCBase):
 
         # Tensors to hold samples drawn at each iteration
         if save_samples:
-            self.x_saved = np.zeros([self.K+1, self.N_local, self.target.dim])
-            self.logw_saved = np.zeros([self.K+1, self.N_local])
+            self.x_saved = np.zeros([self.K + 1, self.N_local, self.target.dim])
+            self.logw_saved = np.zeros([self.K + 1, self.N_local])
 
         # Draw initial samples from the sample proposal distribution
         x = self.sample_proposal.rvs(self.N_local)
@@ -109,7 +116,10 @@ class HMCSMCSampler(SMCBase):
                 args = [x, p_logpdf_x_phi, phi_old]
                 phi_new = self.tempering.calculate_phi(args)
 
-            if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
+            if self.verbose and (
+                (self.comm and mpi4py_installed and self.comm.rank == 0)
+                or not self.comm
+            ):
                 print(f"Initial temperature: {phi_new}")
 
         # Only create the tqdm progress bar on rank zero
@@ -130,9 +140,13 @@ class HMCSMCSampler(SMCBase):
 
             # Estimate the mean and variance of the target distribution
             if rejected_samples and k > 0:
-                _wn, _log_likelihood = self.normalise_weights(np.hstack([logw, rejected_logw]))
+                _wn, _log_likelihood = self.normalise_weights(
+                    np.hstack([logw, rejected_logw])
+                )
                 _x = np.vstack([x, rejected_x])
-                self.mean_estimate[k], self.variance_estimate[k] = self.estimate(_x, _wn)
+                self.mean_estimate[k], self.variance_estimate[k] = self.estimate(
+                    _x, _wn
+                )
             else:
                 self.mean_estimate[k], self.variance_estimate[k] = self.estimate(x, wn)
 
@@ -142,7 +156,10 @@ class HMCSMCSampler(SMCBase):
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N_local / 2:
-                if self.verbose and ((self.comm and mpi4py_installed and self.comm.rank == 0) or not self.comm):
+                if self.verbose and (
+                    (self.comm and mpi4py_installed and self.comm.rank == 0)
+                    or not self.comm
+                ):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
@@ -156,10 +173,14 @@ class HMCSMCSampler(SMCBase):
             # Calculate number of accepted particles
             if self.comm and mpi4py_installed:
                 local_acceptance_count = np.sum(np.all(x_new != x, axis=1))
-                global_acceptance_count = self.comm.allreduce(local_acceptance_count, op=MPI.SUM)
+                global_acceptance_count = self.comm.allreduce(
+                    local_acceptance_count, op=MPI.SUM
+                )
                 self.acceptance_rate[k] = global_acceptance_count / self.N
             else:
-                self.acceptance_rate[k] = np.sum(np.all(x_new != x, axis=1)) / self.N_local
+                self.acceptance_rate[k] = (
+                    np.sum(np.all(x_new != x, axis=1)) / self.N_local
+                )
 
             # Calculate the new temperature
             if self.tempering:
@@ -168,8 +189,10 @@ class HMCSMCSampler(SMCBase):
                     p_logpdf_x_phi = self.target.logpdf(x, phi=phi_new)
                     args = [x, p_logpdf_x_phi, phi_new]
                     phi_new = self.tempering.calculate_phi(args)
-                
-                if self.verbose and ((self.comm and self.comm.rank == 0) or not self.comm):
+
+                if self.verbose and (
+                    (self.comm and self.comm.rank == 0) or not self.comm
+                ):
                     print(f"Temperature at iteration {k}: {phi_new}")
 
             # Extract the rejected samples and logw from x_new and logw
@@ -184,7 +207,11 @@ class HMCSMCSampler(SMCBase):
 
                 # Calculate new weights
                 if mh_weights:
-                    logw_new = np.where(np.all(x_new != x, axis=1), logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old, logw)
+                    logw_new = np.where(
+                        np.all(x_new != x, axis=1),
+                        logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old,
+                        logw,
+                    )
                 else:
                     logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
             elif self.lkernel == "asymptotic":
@@ -200,7 +227,9 @@ class HMCSMCSampler(SMCBase):
                     lkernel_logpdf = self.lkernel.calculate_hmc(x, x_new, v, v_new)
                     q_logpdf = self.forward_kernel.logpdf(v)
 
-                    logw_new = logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
+                    logw_new = (
+                        logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
+                    )
                 else:
                     logw_new = logw + p_logpdf_xnew - p_logpdf_x
 
@@ -209,8 +238,8 @@ class HMCSMCSampler(SMCBase):
             logw = logw_new.copy()
 
             if save_samples:
-                self.x_saved[k+1] = x_new.copy()
-                self.logw_saved[k+1] = logw_new.copy()
+                self.x_saved[k + 1] = x_new.copy()
+                self.logw_saved[k + 1] = logw_new.copy()
 
             if not self.comm and mpi4py_installed or (self.comm and self.rank == 0):
                 progress_bar.update(1)
