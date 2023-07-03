@@ -20,9 +20,11 @@ from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
 try:
     from mpi4py import MPI
+
     mpi4py_installed = True
 except ImportError:
     mpi4py_installed = False
+    comm = None
 
 sns.set_style("whitegrid")
 
@@ -142,8 +144,8 @@ def main():
     else:
         rw_cov = 1.0
 
-    comm = MPI.COMM_WORLD
-    # comm = None
+    if mpi4py_installed:
+        comm = MPI.COMM_WORLD
 
     if comm is None or (comm is not None and comm.rank == 0):
         # Load Stan model

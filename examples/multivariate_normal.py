@@ -14,9 +14,11 @@ from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
 try:
     from mpi4py import MPI
+
     mpi4py_installed = True
 except ImportError:
     mpi4py_installed = False
+    comm = None
 
 
 class Target():
@@ -46,8 +48,8 @@ def main():
         cov=np.eye(dim),
     )
 
-    comm = MPI.COMM_WORLD
-    # comm = None
+    if mpi4py_installed:
+        comm = MPI.COMM_WORLD
 
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
