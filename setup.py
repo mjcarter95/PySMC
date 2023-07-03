@@ -13,7 +13,6 @@ setup(
         "autograd>=1.6",
         "seaborn>=0.12",
         "matplotlib>=3.7",
-        "mpi4py>=3.1",
         "scipy>=1.10",
         "tqdm>=4.65",
     ],
