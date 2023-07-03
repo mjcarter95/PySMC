@@ -29,7 +29,7 @@ python3 -m pip install -e .
 ```
 
 **NOTE**:
-- You must install [PyBindStan](https://github.com/mjcarter95/PyBindStan) to sample from Stan models.
+- You must install [PyBindStan](https://github.com/mjcarter95/PyBindStan) to sample from Stan models. Note, you can also leverage alternative Pythonic interfaces to Stan such as [cmdStanPy](https://github.com/stan-dev/cmdstanpy) and [BridgeStan](https://github.com/roualdes/bridgestan).
 - MPI must be installed on your system to run in parallel. When running in parallel, the number of processes and samples used must be a power of two.
 
 ## Using PySMC
@@ -118,15 +118,6 @@ To contribute to PySMC, follow these steps:
 
 Alternatively see the GitHub documentation on [creating a pull request](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/creating-a-pull-request).
 
-<!-- ## Contributors
-
-Thanks to the following people who have contributed to this project: -->
-
-<!-- * [@mjcarter95](https://github.com/mjcarter95) 📖 -->
-<!-- * [@vberaud](https://github.com/vberaud) 🐛 -->
-
-<!-- You might want to consider using something like the [All Contributors](https://github.com/all-contributors/all-contributors) specification and its [emoji key](https://allcontributors.org/docs/en/emoji-key). -->
-
 ## Contact
 
 If you want to contact me you can reach me at <m (dot) j (dot) carter (at) liverpool (dot) ac (dot) uk>.
@@ -137,14 +128,14 @@ We appreciate citations as they let us discover what people have been doing with
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, Lee., Green, P. & Varsi, A. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, Lee. & Green, P. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
 ```
 @misc{pysmc,
   title = {PySMC (1.0.0)},
-  author = {Carter, Matthew and Devlin, Lee and Green, Peter and Varsi, Alessandro},
+  author = {Carter, Matthew and Devlin, Lee and Green, Peter},
   year = {2023},
   month = May,
   howpublished = {GitHub},
