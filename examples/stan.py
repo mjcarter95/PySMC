@@ -12,6 +12,7 @@ from scipy.stats import multivariate_normal
 from pysmc.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
@@ -89,7 +90,7 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 2**5
+    N = 2**13
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
