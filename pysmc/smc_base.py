@@ -8,6 +8,12 @@ try:
 except ImportError:
     mpi4py_installed = False
 
+try:
+    from distributed_resampling.mpi_systematic_resampling import resample as systematic_resample
+    mpi_systematic_resampling_installed = True
+except ImportError:
+    mpi_systematic_resampling_installed = False    
+
 
 class SMCBase:
     def __init__(
@@ -145,25 +151,29 @@ class SMCBase:
 
         # Resample x
         if self.comm and mpi4py_installed:
-            _x = self.comm.gather(x, root=0)
-            _wn = self.comm.gather(wn, root=0)
-
-            if self.rank == 0:
-                if self.rank == 0:
-                    _x = np.vstack(_x)
-                    _wn = np.hstack(_wn)
-                    i = np.linspace(0, self.N - 1, self.N, dtype=int)
-                    i_new = np.random.choice(i, self.N, p=_wn)
-                    _x_new = _x[i_new]
-                else:
-                    _x_new = None
-
-                sendbuf = [_x_new[i:i+self.N_local] for i in range(0, self.N, self.N_local)]
-
+            if mpi_systematic_resampling_installed:
+                x_new, logw_new = systematic_resample.resample(x, wn, self.N, self.N_local, self.comm, log_likelihood=log_likelihood)
+                return x_new, logw_new
             else:
-                sendbuf = None
+                _x = self.comm.gather(x, root=0)
+                _wn = self.comm.gather(wn, root=0)
 
-            x_new = self.comm.scatter(sendbuf, root=0)
+                if self.rank == 0:
+                    if self.rank == 0:
+                        _x = np.vstack(_x)
+                        _wn = np.hstack(_wn)
+                        i = np.linspace(0, self.N - 1, self.N, dtype=int)
+                        i_new = np.random.choice(i, self.N, p=_wn)
+                        _x_new = _x[i_new]
+                    else:
+                        _x_new = None
+
+                    sendbuf = [_x_new[i:i+self.N_local] for i in range(0, self.N, self.N_local)]
+
+                else:
+                    sendbuf = None
+
+                x_new = self.comm.scatter(sendbuf, root=0)
         else:
             i = np.linspace(0, self.N_local-1, self.N_local, dtype=int)
             i_new = np.random.choice(i, self.N, p=wn)
