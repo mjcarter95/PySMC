@@ -4,6 +4,8 @@ import autograd.numpy as np
 from tqdm import tqdm
 
 from pysmc.smc_base import SMCBase
+from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.nuts import NUTSProposal
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
 try:
@@ -124,7 +126,10 @@ class HMCSMCSampler(SMCBase):
 
         # Only create the tqdm progress bar on rank zero
         if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
-            progress_bar = tqdm(total=self.K, desc=f"HMC Sampling")
+            if isinstance(self.forward_kernel, HMCProposal):
+                progress_bar = tqdm(total=self.K, desc=f"HMC Sampling")
+            elif isinstance(self.forward_kernel, NUTSProposal):
+                progress_bar = tqdm(total=self.K, desc=f"NUTS Sampling")
 
         # Main sampling loop
         for k in range(self.K):

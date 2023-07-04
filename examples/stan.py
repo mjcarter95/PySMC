@@ -251,6 +251,8 @@ def main():
             for i in range(num_plots, num_rows * num_cols):
                 ax[i].axis("off")
 
+            fig.suptitle(f"RW Mean Estimates")
+
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_mean_estimates.png")
 
@@ -274,6 +276,8 @@ def main():
             for i in range(num_plots, num_rows * num_cols):
                 ax[i].axis("off")
 
+            fig.suptitle(f"RW SD Estimates")
+
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_var_estimates.png")
 
@@ -281,6 +285,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(rw_smcs.phi, label="Untempered")
             ax.plot(tempered_rw_smcs.phi, linestyle="--", label="Tempered")
+            fig.suptitle(f"RW Temperature Schedule")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Temperature")
             ax.legend()
@@ -291,6 +296,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(rw_smcs.ess, label="Untempered")
             ax.plot(tempered_rw_smcs.ess, linestyle="--", label="Tempered")
+            fig.suptitle(f"RW ESS")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("ESS")
             ax.legend()
@@ -301,6 +307,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(rw_smcs.acceptance_rate, label="Untempered")
             ax.plot(tempered_rw_smcs.acceptance_rate, linestyle="--", label="Tempered")
+            fig.suptitle(f"RW Acceptance Rate")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Acceptance Rate")
             ax.legend()
@@ -386,6 +393,8 @@ def main():
             for i in range(num_plots, num_rows * num_cols):
                 ax[i].axis('off')
 
+            fig.suptitle(f"HMC Mean Estimates")
+
             plt.tight_layout()
             plt.savefig(f"{model_name}_hmc_mean_estimates.png")
 
@@ -409,6 +418,8 @@ def main():
             for i in range(num_plots, num_rows * num_cols):
                 ax[i].axis('off')
 
+            fig.suptitle(f"HMC Standard Deviation Estimates")
+
             plt.tight_layout()
             plt.savefig(f"{model_name}_hmc_variance_estimates.png")
 
@@ -416,6 +427,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(hmc_smcs.phi, label="Untempered")
             ax.plot(tempered_hmc_smcs.phi, linestyle="--", label="Tempered")
+            fig.suptitle(f"HMC Temperature Schedule")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Temperature")
             ax.legend()
@@ -426,6 +438,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(hmc_smcs.ess, label="Untempered")
             ax.plot(tempered_hmc_smcs.ess, linestyle="--", label="Tempered")
+            fig.suptitle(f"HMC ESS")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("ESS")
             ax.legend()
@@ -436,6 +449,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(hmc_smcs.acceptance_rate, label="Untempered")
             ax.plot(tempered_hmc_smcs.acceptance_rate, linestyle="--", label="Tempered")
+            fig.suptitle(f"HMC Acceptance Rate")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Acceptance Rate")
             ax.legend()
@@ -519,6 +533,8 @@ def main():
             for i in range(num_plots, num_rows * num_cols):
                 ax[i].axis('off')
 
+            fig.suptitle(f"NUTS Mean Estimates")
+
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_mean_estimates.png")
 
@@ -542,6 +558,8 @@ def main():
             for i in range(num_plots, num_rows * num_cols):
                 ax[i].axis('off')
 
+            fig.suptitle(f"NUTS Standard Deviation Estimates")
+
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_variance_estimates.png")
 
@@ -549,6 +567,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(nuts_smcs.phi, label="Untempered")
             ax.plot(tempered_nuts_smcs.phi, linestyle="--", label="Tempered")
+            fig.suptitle(f"NUTS Temperature Schedule")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Temperature")
             ax.legend()
@@ -559,6 +578,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(nuts_smcs.ess, label="Untempered")
             ax.plot(tempered_nuts_smcs.ess, linestyle="--", label="Tempered")
+            fig.suptitle(f"NUTS ESS")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("ESS")
             ax.legend()
@@ -569,6 +589,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(nuts_smcs.acceptance_rate, label="Untempered")
             ax.plot(tempered_nuts_smcs.acceptance_rate, linestyle="--", label="Tempered")
+            fig.suptitle(f"NUTS Acceptance Rate")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Acceptance Rate")
             ax.legend()
