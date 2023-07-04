@@ -31,6 +31,7 @@ python3 -m pip install -e .
 **NOTE**:
 - You must install [PyBindStan](https://github.com/mjcarter95/PyBindStan) to sample from Stan models. Note, you can also leverage alternative Pythonic interfaces to Stan such as [cmdStanPy](https://github.com/stan-dev/cmdstanpy) and [BridgeStan](https://github.com/roualdes/bridgestan).
 - MPI must be installed on your system to run in parallel. When running in parallel, the number of processes and samples used must be a power of two.
+- Distributed resampling with MPI is available through the `distributed_resampling` module.
 
 ## Using PySMC
 
@@ -128,14 +129,14 @@ We appreciate citations as they let us discover what people have been doing with
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, Lee. & Green, P. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, Lee.,  Green, P. & Varsi, A. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
 ```
 @misc{pysmc,
   title = {PySMC (1.0.0)},
-  author = {Carter, Matthew and Devlin, Lee and Green, Peter},
+  author = {Carter, Matthew and Devlin, Lee and Green, Peter and Varsi, Alessandro},
   year = {2023},
   month = May,
   howpublished = {GitHub},
