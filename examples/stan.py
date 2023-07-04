@@ -253,17 +253,16 @@ def main():
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_mean_estimates.png")
-            plt.show()
 
             # Plot variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
             ax = ax.flatten()
 
             for i in range(num_plots):
-                ax[i].plot(rw_smcs.variance_estimate[:, i], label="Unrecycled")
-                ax[i].plot(rw_smcs.recycled_variance_estimate[:, i], label="Recycled")
-                ax[i].plot(tempered_rw_smcs.variance_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
-                ax[i].plot(tempered_rw_smcs.recycled_variance_estimate[:, i], linestyle="--", label="Tempered, Recycled")
+                ax[i].plot(np.sqrt(rw_smcs.variance_estimate[:, i]), label="Unrecycled")
+                ax[i].plot(np.sqrt(rw_smcs.recycled_variance_estimate[:, i]), label="Recycled")
+                ax[i].plot(np.sqrt(tempered_rw_smcs.variance_estimate[:, i]), linestyle="--", label="Tempered, Unrecycled")
+                ax[i].plot(np.sqrt(tempered_rw_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Tempered, Recycled")
                 ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
                 ax[i].set_title(target.param_names[i])
 
@@ -277,7 +276,6 @@ def main():
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_var_estimates.png")
-            plt.show()
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -288,7 +286,6 @@ def main():
             ax.legend()
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_phi.png")
-            plt.show()
 
             # Plot ESS
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -299,7 +296,6 @@ def main():
             ax.legend()
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_ess.png")
-            plt.show()
 
             # Acceptance rate
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -392,7 +388,6 @@ def main():
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_hmc_mean_estimates.png")
-            plt.show()
 
             # Plot standard deviation from variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
@@ -416,7 +411,6 @@ def main():
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_hmc_variance_estimates.png")
-            plt.show()
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -427,7 +421,6 @@ def main():
             ax.legend()
             plt.tight_layout()
             plt.savefig(f"{model_name}_hmc_phi.png")
-            plt.show()
 
             # Plot ESS
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -438,7 +431,6 @@ def main():
             ax.legend()
             plt.tight_layout()
             plt.savefig(f"{model_name}_hmc_ess.png")
-            plt.show()
 
             # Plot acceptance rate
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -529,7 +521,6 @@ def main():
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_mean_estimates.png")
-            plt.show()
 
             # Plot standard deviation from variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
@@ -553,7 +544,6 @@ def main():
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_variance_estimates.png")
-            plt.show()
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -564,7 +554,6 @@ def main():
             ax.legend()
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_phi.png")
-            plt.show()
 
             # Plot ESS
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -575,7 +564,6 @@ def main():
             ax.legend()
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_ess.png")
-            plt.show()
 
             # Plot acceptance rate
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -590,6 +578,7 @@ def main():
 
     if comm is not None:
         MPI.Finalize()
+
 
 if __name__ == "__main__":
     main()
