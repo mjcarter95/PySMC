@@ -88,12 +88,11 @@ def main():
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "arma"
+    model_name = "garch"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
     model_path = Path.joinpath(model_dir, f"{model_name}.stan")
-    print(model_dir)
     if model_path.exists():
         with open(model_path, "r") as f:
             stan_code = f.read()
@@ -254,10 +253,10 @@ def main():
             ax = ax.flatten()
 
             for i in range(num_plots):
-                ax[i].plot(rw_smcs.variance_estimate[:, i], label="Unrecycled")
-                ax[i].plot(rw_smcs.recycled_variance_estimate[:, i], label="Recycled")
-                ax[i].plot(tempered_rw_smcs.variance_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
-                ax[i].plot(tempered_rw_smcs.recycled_variance_estimate[:, i], linestyle="--", label="Tempered, Recycled")
+                ax[i].plot(np.sqrt(rw_smcs.variance_estimate[:, i]), label="Unrecycled")
+                ax[i].plot(np.sqrt(rw_smcs.recycled_variance_estimate[:, i]), label="Recycled")
+                ax[i].plot(np.sqrt(tempered_rw_smcs.variance_estimate[:, i]), linestyle="--", label="Tempered, Unrecycled")
+                ax[i].plot(np.sqrt(tempered_rw_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Tempered, Recycled")
                 ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
                 ax[i].set_title(target.param_names[i])
 
@@ -584,6 +583,7 @@ def main():
 
     if comm is not None:
         MPI.Finalize()
+
 
 if __name__ == "__main__":
     main()
