@@ -1,4 +1,5 @@
 import numpy as np
+import warnings
 from autograd.scipy import stats as AutoStats
 
 
@@ -25,7 +26,7 @@ class GaussianApproxLKernel:
         self.comm = comm
 
         if self.comm:
-            raise NotImplementedError("Parallelization not implemented yet.")
+            warnings.warn("Gaussian L-Kernel not yet parallelised, results may vary.")
 
     def calculate_rw(self, x, x_new):
         """
