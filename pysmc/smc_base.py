@@ -4,12 +4,14 @@ import autograd.numpy as np
 
 try:
     from mpi4py import MPI
+
     mpi4py_installed = True
 except ImportError:
     mpi4py_installed = False
 
 try:
-    from distributed_resampling.mpi_systematic_resampling import resample as systematic_resample
+    from smccomponents.resample.systematic.mpi import resample as systematic_resample
+
     mpi_systematic_resampling_installed = True
 except ImportError:
     mpi_systematic_resampling_installed = False    

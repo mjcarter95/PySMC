@@ -31,7 +31,7 @@ python3 -m pip install -e .
 **NOTE**:
 - You must install [PyBindStan](https://github.com/mjcarter95/PyBindStan) to sample from Stan models. Note, you can also leverage alternative Pythonic interfaces to Stan such as [cmdStanPy](https://github.com/stan-dev/cmdstanpy) and [BridgeStan](https://github.com/roualdes/bridgestan).
 - MPI must be installed on your system to run in parallel. When running in parallel, the number of processes and samples used must be a power of two.
-- Distributed resampling with MPI is available through the `distributed_resampling` module.
+- Distributed resampling with MPI is available through the `SMCComponents` module, request access from Alessandro Varsi or Matthew Carter. If this module is not installed, resampling will occur centrally on rank zero.
 
 ## Using PySMC
 

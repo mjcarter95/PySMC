@@ -90,7 +90,7 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 2**13
+    N = 2**12
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
