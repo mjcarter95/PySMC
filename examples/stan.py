@@ -90,7 +90,7 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 2**12
+    N = 2**13
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
@@ -296,6 +296,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(rw_smcs.ess, label="Untempered")
             ax.plot(tempered_rw_smcs.ess, linestyle="--", label="Tempered")
+            ax.axhline(N / 2, linestyle=":", color="red", label="ESS = N / 2")
             fig.suptitle(f"RW ESS")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("ESS")
@@ -438,6 +439,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(hmc_smcs.ess, label="Untempered")
             ax.plot(tempered_hmc_smcs.ess, linestyle="--", label="Tempered")
+            ax.axhline(N / 2, linestyle=":", color="red", label="ESS = N / 2")
             fig.suptitle(f"HMC ESS")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("ESS")
@@ -578,6 +580,7 @@ def main():
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
             ax.plot(nuts_smcs.ess, label="Untempered")
             ax.plot(tempered_nuts_smcs.ess, linestyle="--", label="Tempered")
+            ax.axhline(N / 2, linestyle=":", color="red", label="ESS = N / 2")
             fig.suptitle(f"NUTS ESS")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("ESS")
