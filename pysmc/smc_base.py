@@ -65,19 +65,19 @@ class SMCBase:
 
         # Hold etimated quantities and diagnostic metrics
         if hasattr(self.target, "constrained_dim"):
-            self.mean_estimate = np.zeros([self.K, self.target.constrained_dim])
-            self.recycled_mean_estimate = np.zeros([self.K, self.target.constrained_dim])
-            self.variance_estimate = np.zeros([self.K, self.target.constrained_dim])
-            self.recycled_variance_estimate = np.zeros([self.K, self.target.constrained_dim])
+            self.mean_estimate = np.zeros([self.K + 1, self.target.constrained_dim])
+            self.recycled_mean_estimate = np.zeros([self.K + 1, self.target.constrained_dim])
+            self.variance_estimate = np.zeros([self.K + 1, self.target.constrained_dim])
+            self.recycled_variance_estimate = np.zeros([self.K + 1, self.target.constrained_dim])
         else:
-            self.mean_estimate = np.zeros([self.K, self.target.dim])
-            self.recycled_mean_estimate = np.zeros([self.K, self.target.dim])
-            self.variance_estimate = np.zeros([self.K, self.target.dim])
-            self.recycled_variance_estimate = np.zeros([self.K, self.target.dim])
-        self.resampled = [False] * self.K
-        self.ess = np.zeros(self.K)
-        self.log_likelihood = np.zeros(self.K)
-        self.recycling_constant = np.zeros(self.K)
+            self.mean_estimate = np.zeros([self.K + 1, self.target.dim])
+            self.recycled_mean_estimate = np.zeros([self.K + 1, self.target.dim])
+            self.variance_estimate = np.zeros([self.K + 1, self.target.dim])
+            self.recycled_variance_estimate = np.zeros([self.K + 1, self.target.dim])
+        self.resampled = [False] * (self.K + 1)
+        self.ess = np.zeros(self.K + 1)
+        self.log_likelihood = np.zeros(self.K + 1)
+        self.recycling_constant = np.zeros(self.K + 1)
         self.phi = np.zeros(self.K)
         self.acceptance_rate = np.zeros(self.K)
         self.run_time = None

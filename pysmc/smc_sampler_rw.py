@@ -259,6 +259,35 @@ class RWSMCSampler(SMCBase):
         if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
             progress_bar.close()
 
+        # Calculate recycling constant, log likelihood, estimated quantities and ESS at the final iteration
+        # Store old normalised weights for CESS recycling
+        if isinstance(self.recycling, CESSRecycling) or isinstance(self.recycling, BNCRecycling):
+            wn_old = wn.copy()
+
+        # Normalise importance weights and calculate the log likelihood
+        wn, self.log_likelihood[self.K] = self.normalise_weights(logw)
+
+        if self.recycling:
+            # Calculate the recycling constant
+            if isinstance(self.recycling, ESSRecycling):
+                self.recycling_constant[self.K] = self.recycling.constant(wn)
+            elif isinstance(self.recycling, NCRecycling):
+                self.recycling_constant[self.K] = self.recycling.constant(logw)
+            elif isinstance(self.recycling, CESSRecycling):
+                self.recycling_constant[self.K] = self.recycling.constant(self.N, k, logw, wn, wn_old)
+            elif isinstance(self.recycling, BNCRecycling) and k == 0:
+                self.recycling_constant[self.K] = self.recycling.constant(logw, wn_old, None, None, k)
+
+        # Calculate estimates at final iteration
+        # Normalise importance weights and calculate the log likelihood
+        wn, self.log_likelihood[self.K] = self.normalise_weights(logw)
+
+        # Estimate the mean and variance of the target distribution
+        self.mean_estimate[self.K], self.variance_estimate[self.K] = self.estimate(x, wn)
+
+        # Calculate the effective sample size and resample if necessary
+        self.ess[self.K] = self.calculate_ess(wn)
+
         if self.recycling:
             # Recycle the mean and variance estimates
             self.recycled_mean_estimate = self.recycling.recycle_mean(
