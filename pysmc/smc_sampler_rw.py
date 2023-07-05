@@ -136,16 +136,16 @@ class RWSMCSampler(SMCBase):
                 self.recycling_constant[k] = self.recycling.constant(logw, wn)
 
             # Estimate the mean and variance of the target distribution
-            if rejected_samples and k > 0:
-                _wn, _log_likelihood = self.normalise_weights(
-                    np.hstack([logw, rejected_logw])
-                )
-                _x = np.vstack([x, rejected_x])
-                self.mean_estimate[k], self.variance_estimate[k] = self.estimate(
-                    _x, _wn
-                )
-            else:
-                self.mean_estimate[k], self.variance_estimate[k] = self.estimate(x, wn)
+            # if rejected_samples and k > 0:
+            #     _wn, _log_likelihood = self.normalise_weights(
+            #         np.hstack([logw, rejected_logw])
+            #     )
+            #     _x = np.vstack([x, rejected_x])
+            #     self.mean_estimate[k], self.variance_estimate[k] = self.estimate(
+            #         _x, _wn
+            #     )
+            # else:
+            self.mean_estimate[k], self.variance_estimate[k] = self.estimate(x, wn)
 
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
