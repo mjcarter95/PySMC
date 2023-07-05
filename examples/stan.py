@@ -199,7 +199,7 @@ def main():
             comm=comm,
         )
 
-        rw_smcs.sample(rejected_samples=True)
+        rw_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
@@ -224,7 +224,7 @@ def main():
             comm=comm,
         )
 
-        tempered_rw_smcs.sample(rejected_samples=True)
+        tempered_rw_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")
@@ -339,7 +339,7 @@ def main():
             comm=comm,
         )
 
-        hmc_smcs.sample(resample="centralised")
+        hmc_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
@@ -366,7 +366,7 @@ def main():
             comm=comm,
         )
 
-        tempered_hmc_smcs.sample(resample="centralised")
+        tempered_hmc_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {tempered_hmc_smcs.run_time} seconds")
@@ -480,7 +480,7 @@ def main():
             comm=comm,
         )
 
-        nuts_smcs.sample(resample="centralised")
+        nuts_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
@@ -506,7 +506,7 @@ def main():
             comm=comm,
         )
 
-        tempered_nuts_smcs.sample(resample="centralised")
+        tempered_nuts_smcs.sample()
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {tempered_nuts_smcs.run_time} seconds")
