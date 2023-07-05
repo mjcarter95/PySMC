@@ -22,7 +22,7 @@ class ESSRecycling:
         self.target = target
         self.comm = comm
 
-    def constant(self, logw, wn):
+    def constant(self, wn):
         """
         Description:
             Calculate the ESS recycling constant.

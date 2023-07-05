@@ -6,6 +6,10 @@ from tqdm import tqdm
 from pysmc.smc_base import SMCBase
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
+from pysmc.recycling.bnc import BNCRecycling
+from pysmc.recycling.cess import CESSRecycling
+from pysmc.recycling.ess import ESSRecycling
+from pysmc.recycling.nc import NCRecycling
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
 try:
@@ -136,12 +140,23 @@ class HMCSMCSampler(SMCBase):
             # Record new temperature
             self.phi[k] = phi_new
 
+            # Store old normalised weights for CESS recycling
+            if isinstance(self.recycling, CESSRecycling) or isinstance(self.recycling, BNCRecycling):
+                wn_old = wn.copy() if k > 0 else np.zeros(self.N_local)
+
             # Normalise importance weights and calculate the log likelihood
             wn, self.log_likelihood[k] = self.normalise_weights(logw)
 
             if self.recycling:
                 # Calculate the recycling constant
-                self.recycling_constant[k] = self.recycling.constant(logw, wn)
+                if isinstance(self.recycling, ESSRecycling):
+                    self.recycling_constant[k] = self.recycling.constant(wn)
+                elif isinstance(self.recycling, NCRecycling):
+                    self.recycling_constant[k] = self.recycling.constant(logw)
+                elif isinstance(self.recycling, CESSRecycling):
+                    self.recycling_constant[k] = self.recycling.constant(self.N, k, logw, wn, wn_old)
+                elif isinstance(self.recycling, BNCRecycling) and k == 0:
+                    self.recycling_constant[k] = self.recycling.constant(logw, wn_old, None, None, k)
 
             # Estimate the mean and variance of the target distribution
             if rejected_samples and k > 0:
@@ -237,6 +252,10 @@ class HMCSMCSampler(SMCBase):
                     )
                 else:
                     logw_new = logw + p_logpdf_xnew - p_logpdf_x
+
+            # Calculate Bias Normalising recycling constant
+            if isinstance(self.recycling, BNCRecycling) and k > 0:
+                self.recycling_constant[k] = self.recycling.constant(logw, wn, x_new, x, k)
 
             # Update x and logw
             x = x_new.copy()
