@@ -16,6 +16,8 @@ try:
 except ImportError:
     mpi_systematic_resampling_installed = False    
 
+from pysmc.utils import log_sum_exp
+
 
 class SMCBase:
     def __init__(
@@ -92,29 +94,17 @@ class SMCBase:
 
         """
 
-        _logw = logw.copy()
-
-        indices = ~np.isneginf(_logw)
+        index = ~np.isneginf(logw)
 
         if self.comm and mpi4py_installed:
-            max_logw = self.comm.allreduce(np.max(_logw[indices]), op=MPI.MAX)
+            log_likelihood = log_sum_exp(logw[index])
         else:
-            max_logw = np.max(_logw[indices])
+            log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
 
-        _logw[indices] = _logw[indices] - max_logw
+        # Normalise the weights
+        wn = np.exp(logw[index] - log_likelihood)
 
-        weights = np.exp(_logw)
-
-        if self.comm and mpi4py_installed:
-            likelihood = self.comm.allreduce(np.sum(weights), op=MPI.SUM) 
-        else:
-            likelihood = np.sum(weights)
-
-        wn = weights / likelihood
-
-        del _logw
-
-        return wn, np.log(likelihood)  # type: ignore
+        return wn, log_likelihood  # type: ignore
 
     def calculate_ess(self, wn):
         """
