@@ -2,6 +2,7 @@ import argparse
 import autograd.numpy as np
 import itertools
 import json
+import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 from mpi4py import MPI
@@ -14,7 +15,10 @@ from autograd.scipy import stats as AutoStats
 
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
+from pysmc.recycling.bnc import BNCRecycling
+from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.ess import ESSRecycling
+from pysmc.recycling.nc import NCRecycling
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.smc_sampler_hmc import HMCSMCSampler
@@ -35,7 +39,8 @@ def smcs_hyperparams():
     n_samples = [1024]  # 0
     n_iters = [100]  # 1
     recycling_schemes = ["ess"]  # 2
-    lkernels = ["gauss", "forward", "asymptotic"]  # 3
+    lkernels = ["forward", "asymptotic"]  # 3
+    # lkernels = ["gauss", "forward", "asymptotic"]  # 3
     momentum_proposal = ["gaussian", "studentt"]  # 4
     sample_proposal = ["gaussian", "studentt"]  # 5
     markov_kernel = ["rw", "nuts"]  # 6
@@ -89,6 +94,9 @@ def smcs_hyperparams():
 #############################################
 ## DO NOT MODIFY ANYTHING BELOW THIS LINE  ##
 #############################################
+
+VERBOSE = False
+RAND_SEED = None
 
 
 class StanModel():
@@ -205,9 +213,8 @@ def main(args):
 
         # Check if all outputs exist
         mean_out = Path.joinpath(hyperparam_output, "mean_estimates.csv")
-        var_out = Path.joinpath(hyperparam_output, "var_estimates.csv")
-        if mean_out.exists() and var_out.exists():
-            print(f"Output for {hyperparam_str} already exists.")
+        var_out = Path.joinpath(hyperparam_output, "variance_estimates.csv")
+        if mean_out.is_file() and var_out.is_file():
             continue
 
         hyperparam_output.mkdir(parents=True, exist_ok=True)
@@ -222,6 +229,12 @@ def main(args):
         if hyperparam[2]:
             if hyperparam[2] == "ess":
                 recycling = ESSRecycling(K=K, target=target, comm=comm)
+            elif hyperparam[2] == "cess":
+                recycling = CESSRecycling(K=K, target=target, comm=comm)
+            elif hyperparam[2] == "nc":
+                recycling = NCRecycling(K=K, target=target, comm=comm)
+            elif hyperparam[2] == "bnc":
+                recycling = BNCRecycling(K=K, target=target, comm=comm)
         else:
             recycling = None
 
@@ -244,9 +257,9 @@ def main(args):
 
         # Set sample proposal
         if hyperparam[5] == "gaussian":
-            momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+            sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
         elif hyperparam[5] == "studentt":
-            momentum_proposal = multivariate_t(mean=np.zeros(target.dim), df=4)
+            sample_proposal = multivariate_t(mean=np.zeros(target.dim), df=4)
 
         # Set tempering
         if hyperparam[9]:
@@ -275,7 +288,7 @@ def main(args):
                 comm=comm,
             )
 
-            rw_smcs.sample(
+            smcs.sample(
                 resample=hyperparam[7],
                 mh_weights=hyperparam[11],
                 rejected_samples=hyperparam[10],
@@ -324,28 +337,29 @@ def main(args):
         # Save results
         if comm is None or (comm is not None and comm.rank == 0):
             mean_estimates = pd.DataFrame(smcs.mean_estimate)
-            mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"))
+            mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
+            # dont print index
             variance_estimates = pd.DataFrame(smcs.variance_estimate)
-            variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"))
+            variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
             log_likelihoods = pd.DataFrame(smcs.log_likelihood)
             ess = pd.DataFrame(smcs.ess)
-            ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"))
+            ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
             acceptance_rates = pd.DataFrame(smcs.acceptance_rate)
-            acceptance_rates.to_csv(Path.joinpath(hyperparam_output, "acceptance_rates.csv"))
+            acceptance_rates.to_csv(Path.joinpath(hyperparam_output, "acceptance_rates.csv"), index=False, header=False)
             phi = pd.DataFrame(smcs.phi)
-            phi.to_csv(Path.joinpath(hyperparam_output, "phi.csv"))
+            phi.to_csv(Path.joinpath(hyperparam_output, "phi.csv"), index=False, header=False)
             resampled = pd.DataFrame(smcs.resampled)
-            resampled.to_csv(Path.joinpath(hyperparam_output, "resampled.csv"))
+            resampled.to_csv(Path.joinpath(hyperparam_output, "resampled.csv"), index=False, header=False)
             with open(Path.joinpath(hyperparam_output, "runtime.txt"), "w") as f:
                 f.write(str(smcs.run_time))
             
             if recycling:
                 recycling_constants = pd.DataFrame(smcs.recycling_constant)
-                recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"))
+                recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"), index=False, header=False)
                 recycled_mean_estimates = pd.DataFrame(smcs.recycled_mean_estimate)
-                recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"))
+                recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
                 recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
-                recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"))
+                recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
 
 
     if comm is not None:

@@ -10,9 +10,9 @@ PYSMC_DIR = Path("/users/sgmcart3/volatile4/pysmc")
 BENCHMARK_MODEL_DIR = Path.joinpath(TEST_SUITE_DIR, "benchmark-models")
 EXAMPLE_MODEL_DIR = Path(TEST_SUITE_DIR, "example-models")
 GOLD_STANDARD_DIR = Path(TEST_SUITE_DIR, "gold_standards")
-EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "stan_test_suite", "experiments")
-RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "stan_test_suite", "results")
-SLURM_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "stan_test_suite", "slurm_out")
+EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "stan_test_suite", "slurm", "tests", "experiments")
+RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "stan_test_suite", "slurm", "tests", "results")
+SLURM_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "stan_test_suite", "slurm", "tests", "slurm_out")
 
 
 def main():
