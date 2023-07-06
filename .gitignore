@@ -10,3 +10,4 @@ build
 **/experiments
 **/results
 **/slurm_out
+**/output
