@@ -1,14 +1,11 @@
 import autograd.numpy as np
 
 
-class DiagonalMMAdapt:
-    def __init__(self, comm):
+class DiagonalMMAdaption:
+    def __init__(self, comm=None):
         self.comm = comm
 
     def adapt(self, x):
-        
-        if self.comm:
-            # Calculate the covariance of x over all processes
+        cov = np.cov(np.transpose(x))
 
-        else:
-            cov = np.cov(np.transpose(x))
+        return np.linalg.inv(cov)
