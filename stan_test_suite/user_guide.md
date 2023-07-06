@@ -1,9 +1,9 @@
 # Stan Test Suite
 **Date**: 03rd July 2023  
 
-The following document outlines how to use PySMC to sample from the Stan test suite on Barkla.
+The following document outlines how to use PySMC to sample from the [Stan Test Suite](https://github.com/mjcarter95/Stan-Test-Suite) on a Ubuntu desktop or Barkla.
 
-### Step 1. Pull large scale test suite
+## Download Stan Test Suite
 The Stan test suite can be found [here](https://github.com/mjcarter95/Stan-Test-Suite), you can clone the repository by:
 
 ```
@@ -12,6 +12,47 @@ cd Stan-Test-Suite
 git submodule update --init --recursive
 ```
 
+
+## Sampling on Desktop
+
+## Sampling on Barkla
+### Step 1 Configuring Environment
+### Step 1.1 Load relevant modules
+We will configure our environment by loading the relevant gcc, MPI and Python modules:
+
+```
+module load compilers/gcc/9.3.0
+module load mpi/openmpi/4.1.1/gcc-9.3.0
+module load apps/anaconda3/5.2.0-python37
+```
+
+### Step 1.2 Install PyBindStan
+Download, build and install PyBindStan with the following:
+
+```
+git clone https://github.com/mjcarter95/PyBindStan
+cd PyBindStan
+make -j 4
+python3 -m pip install --user -e .
+```
+
+OR
+
+Submit `install_pybindstan.sh` (located in `pysmc/slurm`) to the compute nodes:
+
+```
+sbatch -n 40 ./install_pybindstan.sh
+```
+
+
+### Step 1.3 Install PySMC
+```
+git clone https://github.com/mjcarter95/PySMC
+cd PySMC
+python3 -m pip install --user -e .
+```
+
+### Step 2 Running PySMC
 ### Step 4. Specify SMC hyperparameter configurations
 Modify the `smcs_hyperparameters` method of `sample_stan_model.py` to specify the SMC configurations you wish to test and modify `N_MC_RUNS` to set the number of Monte Carlo runs that should be used. You can filter certain combinations of hyperparametrs by spcifying them in the `filters` array.
 

@@ -1,5 +1,5 @@
 #!/bin/bash
 
-while IFS= read -r command; do
-  eval "$command" 
+while read p; do
+  $p
 done < "experiments.txt"
