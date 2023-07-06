@@ -29,7 +29,7 @@ python3 -m pip install -e .
 ```
 
 **NOTE**:
-- You must install [PyBindStan](https://github.com/mjcarter95/PyBindStan) to sample from Stan models. Note, you can also leverage alternative Pythonic interfaces to Stan such as [cmdStanPy](https://github.com/stan-dev/cmdstanpy) and [BridgeStan](https://github.com/roualdes/bridgestan).
+- A Pythonic interface to Stan, such as [PyBindStan](https://github.com/mjcarter95/PyBindStan), must be installed in order to sample from Stan models. You can also leverage alternative Pythonic interfaces to Stan such as [cmdStanPy](https://github.com/stan-dev/cmdstanpy) and [BridgeStan](https://github.com/roualdes/bridgestan).
 - MPI must be installed on your system to run in parallel. When running in parallel, the number of processes and samples used must be a power of two.
 - Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module, request access from Alessandro Varsi or Matthew Carter. If this module is not installed, resampling will occur centrally on rank zero.
 
@@ -40,43 +40,43 @@ A number of example problems are provided in the `examples` folder.
 Example: A random walk SMC sampler can be applied to a user-defined target density as follows
 
 ```
-    target = Target()
+target = Target()
 
-    sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    lkernel = ForwardLKernel(target=target)
-    recycling = ESSRecycling(K=K, target=target)
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    integrator = LeapfrogIntegrator(target=target, step_size=step_size)
-    forward_kernel = RandomWalkProposal(target=target)
+sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+lkernel = ForwardLKernel(target=target)
+recycling = ESSRecycling(K=K, target=target)
+momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+integrator = LeapfrogIntegrator(target=target, step_size=step_size)
+forward_kernel = RandomWalkProposal(target=target)
 
-    rw_smcs = RWSMCSampler(
-        K=K,
-        N=N,
-        target=target,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        lkernel=None,
-        recycling=recycling,
-        verbose=False,
-        seed=0,
-    )
+rw_smcs = RWSMCSampler(
+    K=K,
+    N=N,
+    target=target,
+    forward_kernel=forward_kernel,
+    sample_proposal=sample_proposal,
+    lkernel=None,
+    recycling=recycling,
+    verbose=False,
+    seed=0,
+)
 
-    rw_smcs.sample()
+rw_smcs.sample()
 ```
 
 Note, it is also possible to sample in parallel using MPI
 
 ```
-    comm = MPI.COMM_WORLD
+comm = MPI.COMM_WORLD
 
-    # instantiate required SMC components
+# instantiate required SMC components
 
-    rw_smcs = RWSMCSampler(
-        # add SMC arguments
-        comm=comm,
-    )
+rw_smcs = RWSMCSampler(
+    # add SMC arguments
+    comm=comm,
+)
 
-    rw_smcs.sample()
+rw_smcs.sample()
 ```
 
 Sampling from a Stan model using PyBindStan
@@ -129,14 +129,14 @@ We appreciate citations as they let us discover what people have been doing with
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, Lee.,  Green, P. & Varsi, A. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, Lee.,  Green, P., Varsi, A. & Maskell, S. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
 ```
 @misc{pysmc,
   title = {PySMC (1.0.0)},
-  author = {Carter, Matthew and Devlin, Lee and Green, Peter and Varsi, Alessandro},
+  author = {Carter, Matthew and Devlin, Lee and Green, Peter and Varsi, Alessandro and Maskell, Simon},
   year = {2023},
   month = May,
   howpublished = {GitHub},
