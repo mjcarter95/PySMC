@@ -6,8 +6,7 @@ build
 *.out
 *.txt
 
-stan_test_suite/desktop/results
-stan_test_suite/slurm/build
-stan_test_suite/slurm/experiments
-stan_test_suite/slurm/results
-stan_test_suite/slurm/slurm_out
+**/build
+**/experiments
+**/results
+**/slurm_out
