@@ -13,7 +13,7 @@ from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
-from pysmc.integrator.leapfrog import LeapfrogIntegrator
+from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 
 
 class Target():

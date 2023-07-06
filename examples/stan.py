@@ -9,15 +9,19 @@ from autograd.scipy import stats as AutoStats
 from pybindstan.model import Model
 from scipy.stats import multivariate_normal
 
-from pysmc.integrator.leapfrog import LeapfrogIntegrator
+from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
+from pysmc.recycling.bnc import BNCRecycling
+from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.ess import ESSRecycling
+from pysmc.recycling.nc import NCRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+from pysmc.tempering.linear_tempering import LinearTempering
 
 try:
     from mpi4py import MPI
@@ -29,8 +33,8 @@ except ImportError:
 
 sns.set_style("whitegrid")
 
-TEST_RW = True
-TEST_HMC = True
+TEST_RW = False
+TEST_HMC = False
 TEST_NUTS = True
 RAND_SEED = None
 VERBOSE = False
@@ -90,11 +94,11 @@ class StanModel():
 
 def main():
     # Sampler configuration
-    N = 2**13
+    N = 2**8
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "arma"
+    model_name = "normal_5d"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -169,11 +173,12 @@ def main():
     num_cols = min(num_plots, 3)  # Calculate the number of columns needed
 
     # Initialize samplers
-    tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
+    # tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
+    tempering = LinearTempering()
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
     # lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
-    recycling = ESSRecycling(K=K, target=target, comm=comm)
+    recycling = CESSRecycling(K=K, target=target, comm=comm)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
@@ -203,6 +208,7 @@ def main():
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
+            print(rw_smcs.recycling_constant)
 
         forward_kernel = RandomWalkProposal(
             target=target,
@@ -482,10 +488,10 @@ def main():
             comm=comm,
         )
 
-        nuts_smcs.sample()
+        # nuts_smcs.sample()
 
-        if comm is None or (comm is not None and comm.rank == 0):
-            print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
+        # if comm is None or (comm is not None and comm.rank == 0):
+        #     print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
 
         forward_kernel = NUTSProposal(
             target=target,

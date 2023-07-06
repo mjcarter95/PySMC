@@ -3,7 +3,7 @@ from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 from scipy.stats import multivariate_normal
 
-from pysmc.integrator.leapfrog import LeapfrogIntegrator
+from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
