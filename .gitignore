@@ -4,8 +4,10 @@ __pycache__
 build
 .ipynb_checkpoints
 *.out
+*.txt
 
-stan_test_suite/build
-stan_test_suite/experiments
-stan_test_suite/results
-stan_test_suite/slurm_out
+stan_test_suite/desktop/results
+stan_test_suite/slurm/build
+stan_test_suite/slurm/experiments
+stan_test_suite/slurm/results
+stan_test_suite/slurm/slurm_out
