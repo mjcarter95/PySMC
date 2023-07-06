@@ -18,7 +18,7 @@ class CESSRecycling:
     """
 
     def __init__(self, K: int, target, comm=None):
-        self.K = K
+        self.K = K + 1
         self.target = target
         self.comm = comm
 
