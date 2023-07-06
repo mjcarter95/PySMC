@@ -291,8 +291,7 @@ class RWSMCSampler(SMCBase):
         # Calculate the effective sample size and resample if necessary
         self.ess[self.K] = self.calculate_ess(wn)
 
-        if self.tempering:
-            self.phi[self.K] = phi_new
+        self.phi[self.K] = phi_new
 
         if self.recycling:
             # Recycle the mean and variance estimates

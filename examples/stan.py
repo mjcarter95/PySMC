@@ -22,6 +22,8 @@ from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.tempering.linear_tempering import LinearTempering
+from pysmc.momentum_distribution import MomentumDistribution
+from pysmc.proposal.adapt.diagonalmm import DiagonalMMAdaption
 
 try:
     from mpi4py import MPI
@@ -34,8 +36,8 @@ except ImportError:
 sns.set_style("whitegrid")
 
 TEST_RW = False
-TEST_HMC = False
-TEST_NUTS = True
+TEST_HMC = True
+TEST_NUTS = False
 RAND_SEED = None
 VERBOSE = False
 
@@ -365,8 +367,8 @@ def main():
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            tempering="asymptotic",
-            lkernel=lkernel,
+            tempering=tempering,
+            lkernel="asymptotic",
             recycling=recycling,
             verbose=VERBOSE,
             seed=RAND_SEED,
