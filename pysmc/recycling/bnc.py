@@ -19,10 +19,9 @@ class BNCRecycling:
     [1] 
     """
 
-    def __init__(self, K: int, target, forward_kernel, comm=None):
+    def __init__(self, K: int, target, comm=None):
         self.K = K
         self.target = target
-        self.forward_kernel = forward_kernel
         self.comm = comm
 
         self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
@@ -41,24 +40,38 @@ class BNCRecycling:
 
         index = ~np.isneginf(logw)
 
-        if k > 0:
+        if k == 0:
+            if self.comm and mpi4py_installed:
+                # Numerical stability
+                logw[index] = logw[index] - self.comm.allreduce(np.max(logw[index]), op=MPI.MAX)
+
+                log_likelihood = log_sum_exp(logw[index])
+            else:
+                # Numerical stability
+                logw[index] = logw[index] - np.max(logw[index])
+
+                log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
+        else:
             lpdf = self.target.logpdf(x_k)
             qlpdf = self.dist.logpdf(x_k - x_k_minus_1)
-            adjusted_weights = lpdf - qlpdf + logw
+            adjusted_weights = lpdf - qlpdf + wn_old
 
             index = ~np.isneginf(adjusted_weights)
 
             if self.comm and mpi4py_installed:
+                # Numerical stability
+                adjusted_weights[index] = adjusted_weights[index] - self.comm.allreduce(
+                    np.max(adjusted_weights[index]), op=MPI.MAX
+                )
+
                 log_likelihood = log_sum_exp(adjusted_weights[index])
             else:
+                # Numerical stability
+                adjusted_weights[index] = adjusted_weights[index] - np.max(adjusted_weights[index])
+
                 log_likelihood = np.max(adjusted_weights[index]) + np.log(
                     np.sum(np.exp(adjusted_weights[index] - np.max(adjusted_weights[index])))
                 )
-        else:
-            if self.comm and mpi4py_installed:
-                log_likelihood = log_sum_exp(logw[index])
-            else:
-                log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
 
         return np.exp(log_likelihood)
 

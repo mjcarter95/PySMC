@@ -75,13 +75,11 @@ class RWSMCSampler(SMCBase):
         mh_weights=False,
         rejected_samples=False,
         save_samples=False,
+        show_progress=True,
     ):
         """
         Sample from the target distribution using an SMC sampler.
         """
-
-        if (self.comm and mpi4py_installed and self.comm.rank == 0) or not self.comm:
-            print(f"Propagating {self.N} samples for {self.K} iterations")
 
         start_time = time()
 
@@ -125,7 +123,7 @@ class RWSMCSampler(SMCBase):
 
         # Only create the tqdm progress bar on rank zero
         if not self.comm or (self.comm and self.rank == 0):
-            progress_bar = tqdm(total=self.K, desc=f"RW Sampling")
+            progress_bar = tqdm(total=self.K, desc=f"RW Sampling", disable=not show_progress)
 
         # Main sampling loop
         for k in range(self.K):
@@ -275,8 +273,8 @@ class RWSMCSampler(SMCBase):
                 self.recycling_constant[self.K] = self.recycling.constant(logw)
             elif isinstance(self.recycling, CESSRecycling):
                 self.recycling_constant[self.K] = self.recycling.constant(self.N, k, logw, wn, wn_old)
-            elif isinstance(self.recycling, BNCRecycling) and k == 0:
-                self.recycling_constant[self.K] = self.recycling.constant(logw, wn_old, None, None, k)
+            elif isinstance(self.recycling, BNCRecycling):
+                self.recycling_constant[self.K] = self.recycling.constant(logw, wn, x_new, x, k)
 
         # Calculate estimates at final iteration
         # Normalise importance weights and calculate the log likelihood

@@ -38,12 +38,17 @@ class CESSRecycling:
         index = ~np.isneginf(logw)
 
         if k > 0:
+            # Numerical stability
+            _logw = logw[index] - np.max(logw[index])
+
             if self.comm:
-                numer = self.comm.allreduce(np.square(np.sum(wn_old[index] * np.exp(logw[index]))))
-                denom = self.comm.allreduce(np.sum(np.square(wn_old[index]) * np.square(np.exp(logw[index]))))
+                numer = self.comm.allreduce(np.square(np.sum(wn_old[index] * np.exp(_logw[index]))))
+                denom = self.comm.allreduce(np.sum(np.square(wn_old[index]) * np.square(np.exp(_logw[index]))))
             else:
-                numer = (N * np.square(np.sum(wn_old[index] * np.exp(logw[index]))))
-                denom = np.sum(wn_old[index] * np.square(np.exp(logw[index])))
+                numer = (N * np.square(np.sum(wn_old[index] * np.exp(_logw[index]))))
+                denom = np.sum(wn_old[index] * np.square(np.exp(_logw[index])))
+
+            del _logw
 
             return numer / denom
         else:
