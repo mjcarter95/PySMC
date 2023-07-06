@@ -10,8 +10,8 @@ PYSMC_DIR = Path("/mnt/large_storage/mjc/smcs/pysmc")
 BENCHMARK_MODEL_DIR = Path.joinpath(TEST_SUITE_DIR, "benchmark-models")
 EXAMPLE_MODEL_DIR = Path(TEST_SUITE_DIR, "example-models")
 GOLD_STANDARD_DIR = Path(TEST_SUITE_DIR, "gold_standards")
-EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "smc_nuts")
-RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "smc_nuts", "results")
+EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "parallel_mcmc")
+RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "parallel_mcmc", "results")
 
 
 def main():
