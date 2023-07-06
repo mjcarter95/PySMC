@@ -37,7 +37,7 @@ N_MC_RUNS = 5  # Set the number of Monte Carlo runs to perform
 ##    YOU CAN ALSO SPECIFY INVALID CONFIGURATIONS YOU WISH TO FILTER OUT.    ##
 ###############################################################################
 def smcs_hyperparams():
-    n_samples = [1024]  # 0
+    n_samples = [256]  # 0
     n_iters = [50]  # 1
     recycling_schemes = ["ess"]  # 2
     lkernels = ["gauss", "forward", "asymptotic"]  # 3
@@ -45,7 +45,7 @@ def smcs_hyperparams():
     sample_proposal = ["gaussian"]  # 5
     markov_kernel = ["nuts"]  # 6
     resampling = [True]  # 7
-    accept_reject = [True]  # 8 
+    accept_reject = [True, False]  # 8 
     tempering = [None, "adaptive"]  # 9
     rejected_samples = [False]  # 10
     mh_weights = [False]  # 11
@@ -54,7 +54,11 @@ def smcs_hyperparams():
     # [[(index, value), ...], [(index, value), ...], ...]
     filters = [
         [(3, "gauss"), (9, "adaptive")],
-        [(3, "forwards-proposal"), (9, "adaptive")],
+        [(3, "forward"), (9, "adaptive")],
+        [(3, "asymptotic"), (9, None)],
+        [(9, "adaptive"), (8, False)],
+        [(3, "gauss"), (8, True)],
+        [(3, "forward"), (8, True)],
     ]
 
     hyperparams = [
@@ -174,6 +178,8 @@ def sample(smcs, hyperparam, limit=5):
         )
     except:
         print("Error in sampling")
+        import sys
+        sys.exit()
         sample(smcs, limit - 1)
 
 
@@ -365,27 +371,6 @@ def main(args):
                     recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
                     recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
                     recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
-
-    # Set all variables to none
-    target = None
-    smcs = None
-    recycling = None
-    lkernel = None
-    momentum_proposal = None
-    sample_proposal = None
-    tempering = None
-    forward_kernel = None
-    integrator = None
-    mean_estimates = None
-    variance_estimates = None
-    log_likelihoods = None
-    ess = None
-    acceptance_rates = None
-    phi = None
-    resampled = None
-    recycling_constants = None
-    recycled_mean_estimates = None
-    recycled_variance_estimates = None
 
     if comm is not None:
         MPI.Finalize()

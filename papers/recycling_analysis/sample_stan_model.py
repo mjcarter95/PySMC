@@ -37,7 +37,7 @@ N_MC_RUNS = 5  # Set the number of Monte Carlo runs to perform
 ##    YOU CAN ALSO SPECIFY INVALID CONFIGURATIONS YOU WISH TO FILTER OUT.    ##
 ###############################################################################
 def smcs_hyperparams():
-    n_samples = [1024]  # 0
+    n_samples = [256]  # 0
     n_iters = [100]  # 1
     recycling_schemes = ["ess", "cess", "nc", "bnc"]  # 2
     lkernels = ["forward"]  # 3
@@ -364,27 +364,6 @@ def main(args):
                     recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
                     recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
                     recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
-
-    # Set all variables to none
-    target = None
-    smcs = None
-    recycling = None
-    lkernel = None
-    momentum_proposal = None
-    sample_proposal = None
-    tempering = None
-    forward_kernel = None
-    integrator = None
-    mean_estimates = None
-    variance_estimates = None
-    log_likelihoods = None
-    ess = None
-    acceptance_rates = None
-    phi = None
-    resampled = None
-    recycling_constants = None
-    recycled_mean_estimates = None
-    recycled_variance_estimates = None
 
     if comm is not None:
         MPI.Finalize()
