@@ -10,8 +10,8 @@ PYSMC_DIR = Path("/mnt/large_storage/mjc/smcs/pysmc")
 BENCHMARK_MODEL_DIR = Path.joinpath(TEST_SUITE_DIR, "benchmark-models")
 EXAMPLE_MODEL_DIR = Path(TEST_SUITE_DIR, "example-models")
 GOLD_STANDARD_DIR = Path(TEST_SUITE_DIR, "gold_standards")
-EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "parallel_mcmc")
-RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "parallel_mcmc", "results")
+EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "smc_nuts")
+RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "smc_nuts", "results")
 
 
 def main():
@@ -33,6 +33,11 @@ def main():
                 break
 
     print(f"Found {len(filtered_models)} models with gold standards")
+
+    filter_models = ["arma", "student_t"]
+
+    # Filter for models we want to run
+    filtered_models = [model for model in filtered_models if any([filter_model in str(model[0]) for filter_model in filter_models])]
 
     # Create a job for each model
     _path = Path.joinpath(EXPERIMENT_OUTPUT_DIR, "experiments.txt")
