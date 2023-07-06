@@ -11,6 +11,7 @@ from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.recycling.nc import NCRecycling
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+from pysmc.tempering.linear_tempering import LinearTempering
 
 try:
     from mpi4py import MPI
@@ -119,8 +120,9 @@ class HMCSMCSampler(SMCBase):
             if isinstance(self.tempering, AdaptiveTempering):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
                 args = [x, p_logpdf_x_phi, phi_old]
-                phi_new = self.tempering.calculate_phi(args)
-
+            elif isinstance(self.tempering, LinearTempering):
+                args = [0, self.K]
+            phi_new = self.tempering.calculate_phi(args)
             if self.verbose and (
                 (self.comm and mpi4py_installed and self.comm.rank == 0)
                 or not self.comm
@@ -207,8 +209,9 @@ class HMCSMCSampler(SMCBase):
                 if isinstance(self.tempering, AdaptiveTempering):
                     p_logpdf_x_phi = self.target.logpdf(x, phi=phi_new)
                     args = [x, p_logpdf_x_phi, phi_new]
-                    phi_new = self.tempering.calculate_phi(args)
-
+                elif isinstance(self.tempering, LinearTempering):
+                    args = [k, self.K]
+                phi_new = self.tempering.calculate_phi(args)
                 if self.verbose and (
                     (self.comm and self.comm.rank == 0) or not self.comm
                 ):
@@ -298,6 +301,9 @@ class HMCSMCSampler(SMCBase):
 
         # Calculate the effective sample size and resample if necessary
         self.ess[self.K] = self.calculate_ess(wn)
+
+        if self.tempering:
+            self.phi[self.K] = phi_new
 
         if self.recycling:
             # Recycle the mean and variance estimates

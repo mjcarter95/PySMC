@@ -78,7 +78,7 @@ class SMCBase:
         self.ess = np.zeros(self.K + 1)
         self.log_likelihood = np.zeros(self.K + 1)
         self.recycling_constant = np.zeros(self.K + 1)
-        self.phi = np.zeros(self.K)
+        self.phi = np.zeros(self.K + 1)
         self.acceptance_rate = np.zeros(self.K)
         self.run_time = None
 
