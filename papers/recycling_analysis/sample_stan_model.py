@@ -37,11 +37,10 @@ N_MC_RUNS = 5  # Set the number of Monte Carlo runs to perform
 ##    YOU CAN ALSO SPECIFY INVALID CONFIGURATIONS YOU WISH TO FILTER OUT.    ##
 ###############################################################################
 def smcs_hyperparams():
-    n_samples = [256]  # 0
+    n_samples = [1024]  # 0
     n_iters = [100]  # 1
-    recycling_schemes = ["ess", "cess", "nc", "bnc"]  # 2
+    recycling_schemes = [None, "ess", "cess", "nc", "bnc"]  # 2
     lkernels = ["forward"]  # 3
-    # lkernels = ["gauss", "forward", "asymptotic"]  # 3
     momentum_proposal = ["gaussian"]  # 4
     sample_proposal = ["gaussian"]  # 5
     markov_kernel = ["nuts"]  # 6
@@ -154,21 +153,6 @@ def parse_args():
     args.add_argument("--compile-job", action="store_true")
 
     return args.parse_args()
-
-
-def sample(smcs, hyperparam, limit=5):
-    if limit == 0:
-        raise RuntimeError("Error in sampling")
-    try:
-        smcs.sample(
-            resample=hyperparam[7],
-            mh_weights=hyperparam[11],
-            rejected_samples=hyperparam[10],
-            show_progress=False,
-        )
-    except:
-        print("Error in sampling")
-        sample(smcs, limit - 1)
 
 
 def main(args):
@@ -319,9 +303,12 @@ def main(args):
                     comm=comm,
                 )
 
-            smcs.sample()
-
-            # sample(smcs, hyperparam)
+            smcs.sample(
+                resample=hyperparam[7],
+                mh_weights=hyperparam[11],
+                rejected_samples=hyperparam[10],
+                show_progress=False,
+            )
 
             # Save results
             if comm is None or (comm is not None and comm.rank == 0):

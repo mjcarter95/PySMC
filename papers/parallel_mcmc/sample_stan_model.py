@@ -112,7 +112,6 @@ class StanModel():
         #     self.stan_model.data["phi"] = phi
         # If upar is a 1D array, calculate the logpdf of upar
         if upar.ndim == 1:
-            # print(self.stan_model.log_density(upar))
             return self.stan_model.log_density(upar)
         else:
             N = upar.shape[0]
@@ -357,15 +356,10 @@ def main(args, comm, my_rank):
         MPI.Finalize()
     
 if __name__ == "__main__":
-    if mpi4py_installed:
-        comm = MPI.COMM_WORLD
-        my_rank = comm.Get_rank()
-        if my_rank == 0:
-            print(f"Running with MPI, there are {comm.Get_size()} processes.")
-    else:
-        comm = None
-        my_rank = 0
-        print("Could not find MPI4Py")
+    comm = MPI.COMM_WORLD
+    my_rank = comm.Get_rank()
+    if my_rank == 0:
+        print(f"Running with MPI, there are {comm.Get_size()} processes.")
 
     args = parse_args()
 

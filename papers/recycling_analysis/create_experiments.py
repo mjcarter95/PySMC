@@ -2,18 +2,24 @@ import json
 import textwrap
 from pathlib import Path
 
-N_PROCS = 8
-# TEST_SUITE_DIR = Path("/mnt/large_storage/big_hypotheses/stan_test_suite")
-# PYSMC_DIR = Path("/mnt/large_storage/mjc/smcs/pysmc")
-TEST_SUITE_DIR = Path("/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/Stan-Test-Suite")
-PYSMC_DIR = Path("/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc")
+## EDIT THESE VARIABLES
+EXPERIMENT_NAME = "recycling_analysis"  # Same as the directory for the paper
+EMAIL = "m.j.carter2@liverpool.ac.uk"
+N_PROCS = 32
+TIME_LIMIT = "1:00:00"
+PARTITIONS = "bighyp,nodes,course"
+
+TEST_SUITE_DIR = Path("/users/sgmcart3/volatile4/Stan-Test-Suite")
+PYSMC_DIR = Path("/users/sgmcart3/volatile4/pysmc")
+PYSMC_VENV_DIR = Path("/users/sgmcart3/volatile4/pysmc_env")
+
 
 ## DO NOT EDIT THESE PATHS
 BENCHMARK_MODEL_DIR = Path.joinpath(TEST_SUITE_DIR, "benchmark-models")
 EXAMPLE_MODEL_DIR = Path(TEST_SUITE_DIR, "example-models")
 GOLD_STANDARD_DIR = Path(TEST_SUITE_DIR, "gold_standards")
-EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "recycling_analysis")
-RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", "recycling_analysis", "results")
+EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", EXPERIMENT_NAME)
+RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", EXPERIMENT_NAME, "results")
 
 
 def main():
@@ -37,20 +43,46 @@ def main():
     print(f"Found {len(filtered_models)} models with gold standards")
 
     # Create a job for each model
-    _path = Path.joinpath(EXPERIMENT_OUTPUT_DIR, "experiments.txt")
-    with open(_path, "w") as f:
-        for model, gold_standard in filtered_models:
-            model_name = model.stem
-            model_dir = model.parent
-            output_dir = str(model_dir).replace(str(TEST_SUITE_DIR), "")
-            if model_name not in output_dir:
-                output_dir = Path.joinpath(Path(output_dir), model_name)
-            _output_dir = str(RESULT_OUTPUT_DIR) + str(output_dir)
-            with open(gold_standard, "r") as f2:
-                data = json.load(f2)
-                step_size = data["step_size"]
-            
-            f.write(f"mpirun -np {N_PROCS} python3 sample_stan_model.py --model {model_name} --model-dir {model_dir} --output-dir {_output_dir} --step-size {step_size}\n")
+    _experiment_dir = Path.joinpath(EXPERIMENT_OUTPUT_DIR, "slurm")
+    _slurm_out_dir = Path.joinpath(EXPERIMENT_OUTPUT_DIR, "slurm", "slurm_out")
+    _slurm_out_dir.mkdir(parents=True, exist_ok=True)
+    for model, gold_standard in filtered_models:
+        model_name = model.stem
+        model_dir = model.parent
+        output_dir = str(model_dir).replace(str(TEST_SUITE_DIR), "")
+        if model_name not in output_dir:
+            output_dir = Path.joinpath(Path(output_dir), model_name)
+        _output_dir = str(RESULT_OUTPUT_DIR) + str(output_dir)
+        with open(gold_standard, "r") as f2:
+            data = json.load(f2)
+            step_size = data["step_size"]
+    
+        _path = Path.joinpath(_experiment_dir, f"{model_name}.sh")
+        with open(_path, "w") as f:
+            f.write(textwrap.dedent(f"""\
+                #!/bin/bash -l
+
+                #SBATCH -D /users/sgmcart3/volatile4/pysmc/papers/{EXPERIMENT_NAME}
+                #SBATCH --export=ALL
+                #SBATCH -J recycling_analysis_{model_name.replace("-", "_")}
+                #SBATCH -t {TIME_LIMIT}
+                #SBATCH -n {N_PROCS}
+                #SBATCH --mail-user={EMAIL}
+                #SBATCH --mail-type=ALL
+                #SBATCH -p {PARTITIONS}
+                #SBATCH -o ./slurm/slurm_out/slurm-%A_%a.out
+                SBATCH --exclusive
+
+                module load compilers/gcc/9.3.0
+                module load mpi/openmpi/4.1.1/gcc-9.3.0
+                module load apps/anaconda3/5.2.0-python37
+
+                module list
+
+                source activate {PYSMC_VENV_DIR}
+
+                mpirun -np {N_PROCS} python3 sample_stan_model.py --model {model_name} --model-dir {model_dir} --output-dir {_output_dir} --step-size {step_size}
+                """))
 
 
 if __name__ == "__main__":
