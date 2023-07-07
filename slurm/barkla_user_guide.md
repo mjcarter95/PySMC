@@ -15,36 +15,3 @@ module load apps/anaconda3/5.2.0-python37
 ```
 
 ### Step 2. Install PyBindStan
-Download, build and install PyBindStan with the following:
-
-```
-git clone https://github.com/mjcarter95/PyBindStan
-cd PyBindStan
-make -j 4
-python3 -m pip install --user -e .
-```
-
-OR
-
-Submit `install_pybindstan.sh` to the compute nodes:
-
-```
-sbatch -n 40 ./install_pybindstan.sh
-```
-
-
-### Step 3. Install PySMC
-```
-git clone https://github.com/mjcarter95/PySMC
-cd PySMC
-python3 -m pip install --user -e .
-```
-
-## Sampling
-Modify `model_name` in `sample_stan_model.py` to be the name of the Stan model you wish to sample from, then, submit `sample_stan_model.sh` to the computer nodes:
-
-```
-sbatch -n 40 ./sample_stan_model.sh
-```
-
-To test scaling, this script will iterate over {n=1, ..., n=40} in powers of two, sampling from the Stan model using this number of ranks.
