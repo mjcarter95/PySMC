@@ -42,14 +42,8 @@ class BNCRecycling:
 
         if k == 0:
             if self.comm and mpi4py_installed:
-                # Numerical stability
-                logw[index] = logw[index] - self.comm.allreduce(np.max(logw[index]), op=MPI.MAX)
-
                 log_likelihood = log_sum_exp(logw[index])
             else:
-                # Numerical stability
-                logw[index] = logw[index] - np.max(logw[index])
-
                 log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
         else:
             lpdf = self.target.logpdf(x_k)
@@ -59,16 +53,8 @@ class BNCRecycling:
             index = ~np.isneginf(adjusted_weights)
 
             if self.comm and mpi4py_installed:
-                # Numerical stability
-                adjusted_weights[index] = adjusted_weights[index] - self.comm.allreduce(
-                    np.max(adjusted_weights[index]), op=MPI.MAX
-                )
-
                 log_likelihood = log_sum_exp(adjusted_weights[index])
             else:
-                # Numerical stability
-                adjusted_weights[index] = adjusted_weights[index] - np.max(adjusted_weights[index])
-
                 log_likelihood = np.max(adjusted_weights[index]) + np.log(
                     np.sum(np.exp(adjusted_weights[index] - np.max(adjusted_weights[index])))
                 )

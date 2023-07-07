@@ -38,14 +38,8 @@ class NCRecycling:
         index = ~np.isneginf(logw)
 
         if self.comm and mpi4py_installed:
-            # Numerical stability
-            logw[index] = logw[index] - self.comm.allreduce(np.max(logw[index]), op=MPI.MAX)
-
             log_likelihood = log_sum_exp(logw[index])
         else:
-            # Numerical stability
-            logw[index] = logw[index] - np.max(logw[index])
-
             log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
 
         return np.exp(log_likelihood)
