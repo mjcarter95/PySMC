@@ -165,21 +165,6 @@ def parse_args():
     return args.parse_args()
 
 
-def sample(smcs, hyperparam, limit=5):
-    if limit == 0:
-        raise RuntimeError("Error in sampling")
-    try:
-        smcs.sample(
-            resample=hyperparam[7],
-            mh_weights=hyperparam[11],
-            rejected_samples=hyperparam[10],
-            show_progress=False,
-        )
-    except:
-        print("Error in sampling")
-        sample(smcs, limit - 1)
-
-
 def main(args):
     comm = None
 
@@ -201,10 +186,13 @@ def main(args):
     # Rank zero loads the Stan model
     if comm is None or (comm is not None and comm.rank == 0):
         target = StanModel(model_name=args.model, stan_code=stan_code, data=data)
+        print("done")
 
-    if comm:
+    if comm is not None:
         comm.barrier()
         target = StanModel(model_name=args.model, stan_code=stan_code, data=data)
+
+    print("hello")
 
     # Create output directory
     output_dir = Path(args.output_dir)
@@ -333,9 +321,11 @@ def main(args):
                     comm=comm,
                 )
 
-            smcs.sample()
-
-            # sample(smcs, hyperparam)
+            smcs.sample(
+                resample=hyperparam[7],
+                mh_weights=hyperparam[11],
+                rejected_samples=hyperparam[10],
+            )
 
             # Save results
             if comm is None or (comm is not None and comm.rank == 0):

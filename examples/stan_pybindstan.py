@@ -157,12 +157,12 @@ def main():
         comm = None
 
     if comm is None or (comm is not None and comm.rank == 0):
-        # Load Stan model
-        target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
+        target = StanModel(model_name=args.model, stan_code=stan_code, data=data)
+        print("done")
 
     if comm is not None:
-        comm.Barrier()
-        target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
+        comm.barrier()
+        target = StanModel(model_name=args.model, stan_code=stan_code, data=data)
 
     if comm is not None and comm.rank == 0:
         print(f"K: {K}")
