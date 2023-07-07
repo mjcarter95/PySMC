@@ -41,7 +41,6 @@ def smcs_hyperparams():
     n_iters = [100]  # 1
     recycling_schemes = ["ess"]  # 2
     lkernels = ["forward", "asymptotic"]  # 3
-    # lkernels = ["gauss", "forward", "asymptotic"]  # 3
     momentum_proposal = ["gaussian", "studentt"]  # 4
     sample_proposal = ["gaussian", "studentt"]  # 5
     markov_kernel = ["rw", "nuts"]  # 6
@@ -175,9 +174,7 @@ def sample(smcs, hyperparam, limit=5):
         sample(smcs, limit - 1)
 
 
-def main(args):
-    comm = MPI.COMM_WORLD
-
+def main(args, comm, my_rank):
     # Load Stan model
     model_path = Path(args.model_dir, f"{args.model}.stan")
     if not model_path.exists():
@@ -189,7 +186,7 @@ def main(args):
         model_data_path = None
 
     # Rank zero loads the Stan model
-    if comm is None or (comm is not None and comm.rank == 0):
+    if comm is None or (comm is not None and my_rank == 0):
         target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path))
 
     if comm:
@@ -202,7 +199,7 @@ def main(args):
 
     hyperparams = smcs_hyperparams()
 
-    if comm is not None and comm.rank == 0:
+    if comm is not None and my_rank == 0:
         print(f"Number of combinations: {len(hyperparams)}")
 
     # Test combinations
@@ -222,7 +219,7 @@ def main(args):
             N = hyperparam[0]
             K = hyperparam[1]
 
-            if comm is not None and comm.rank == 0:
+            if comm is not None and my_rank == 0:
                 print(f"[{mc_run}] Sampling {args.model} ({target.dim} dimensions) with {N} particles for {K} iterations")
 
             # Set recycling scheme
@@ -323,12 +320,15 @@ def main(args):
                     comm=comm,
                 )
 
-            smcs.sample()
-
-            # sample(smcs, hyperparam)
+            smcs.sample(
+                resample=hyperparam[7],
+                mh_weights=hyperparam[11],
+                rejected_samples=hyperparam[10],
+                show_progress=False,
+            )
 
             # Save results
-            if comm is None or (comm is not None and comm.rank == 0):
+            if comm is None or (comm is not None and my_rank == 0):
                 mean_estimates = pd.DataFrame(smcs.mean_estimate)
                 mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
                 variance_estimates = pd.DataFrame(smcs.variance_estimate)
@@ -355,8 +355,21 @@ def main(args):
 
     if comm is not None:
         MPI.Finalize()
-
-
+    
 if __name__ == "__main__":
+    if mpi4py_installed:
+        comm = MPI.COMM_WORLD
+        my_rank = comm.Get_rank()
+        if my_rank == 0:
+            print(f"Running with MPI, there are {comm.Get_size()} processes.")
+    else:
+        comm = None
+        my_rank = 0
+        print("Could not find MPI4Py")
+
     args = parse_args()
-    main(args)
+
+    main(args, comm, my_rank)
+
+    if comm is not None:
+        MPI.Finalize()

@@ -14,37 +14,31 @@ module load mpi/openmpi/4.1.1/gcc-9.3.0
 module load apps/anaconda3/5.2.0-python37
 ```
 
-### Step 2. Install PyBindStan
-Download, build and install PyBindStan with the following:
+### Step 2. Configure Python environment
+Create a new Python 3.10 conda environment:
 
 ```
-git clone https://github.com/mjcarter95/PyBindStan
-cd PyBindStan
-make -j 4
-python3 -m pip install --user -e .
+conda create --prefix /users/$USER/pysmc_env python=3.10
 ```
 
-OR
-
-Submit `install_pybindstan.sh` to the compute nodes:
+Install the required dependencies
 
 ```
-sbatch -n 40 ./install_pybindstan.sh
+conda install numpy autograd scipy seaborn matplotlib tqdm
 ```
 
-
-### Step 3. Install PySMC
-```
-git clone https://github.com/mjcarter95/PySMC
-cd PySMC
-python3 -m pip install --user -e .
-```
-
-## Sampling
-Modify `model_name` in `sample_stan_model.py` to be the name of the Stan model you wish to sample from, then, submit `sample_stan_model.sh` to the computer nodes:
+Pip install mpi4py, BridgeStan and pysmc (YOU *MUST* USE PIP TO INSTALL MPI4PY)
 
 ```
-sbatch -n 40 ./sample_stan_model.sh
+pip install mpi4py
+pip install bridgestan
+pip install -e PYSMC_ROOT_DIR
 ```
 
-To test scaling, this script will iterate over {n=1, ..., n=40} in powers of two, sampling from the Stan model using this number of ranks.
+### Step 3. Specify model to sample from
+Update `examples/stan_bridgestan.py` to specify the model you wish to sample from
+
+### Step 4. Submit to Slurm cluster
+```
+sbatch -n NUM_CORES sample_stan_model.sh
+```
