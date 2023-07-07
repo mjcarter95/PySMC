@@ -141,8 +141,10 @@ def main():
 
     if mpi4py_installed:
         comm = MPI.COMM_WORLD
+        print("Running with MPI")
     else:
         comm = None
+        print("Could not find MPI4Py")
 
     # Rank zero loads the Stan model
     if comm is None or (comm is not None and comm.rank == 0):
