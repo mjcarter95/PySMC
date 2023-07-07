@@ -16,6 +16,8 @@ module list
 
 source activate /users/sgmcart3/volatile4/pysmc_env
 
+# mpirun -np $NUM_CORES python3 stan_bridgestan.py
+
 for ((i=1; i<=$NUM_CORES; i*=2))
 do
     echo "--- Sampling with $i cores"

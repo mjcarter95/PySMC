@@ -86,7 +86,10 @@ class StanModel():
             return np.array(constrained_samples)
 
 
-def main():
+def main(comm, my_rank):
+    if comm:
+        my_rank = comm.Get_rank()
+
     # Sampler configuration
     N = 2**13
     K = 50
@@ -139,22 +142,15 @@ def main():
     else:
         rw_cov = 1.0
 
-    if mpi4py_installed:
-        comm = MPI.COMM_WORLD
-        print("Running with MPI")
-    else:
-        comm = None
-        print("Could not find MPI4Py")
-
     # Rank zero loads the Stan model
-    if comm is None or (comm is not None and comm.rank == 0):
+    if comm is None or (comm is not None and my_rank == 0):
         target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path))
 
     if comm:
         comm.barrier()
         target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path))
 
-    if comm is not None and comm.rank == 0:
+    if comm is None or (comm is not None and my_rank == 0):
         print(f"K: {K}")
         print(f"N: {N}")
         print(f"num_steps: {num_steps}")
@@ -177,7 +173,7 @@ def main():
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
     if TEST_RW:
-        if comm is None or (comm is not None and comm.rank == 0):
+        if comm is None or (comm is not None and my_rank == 0):
             print("\nTesting RW")
 
         forward_kernel = RandomWalkProposal(
@@ -200,7 +196,7 @@ def main():
 
         rw_smcs.sample()
 
-        if comm is None or (comm is not None and comm.rank == 0):
+        if comm is None or (comm is not None and my_rank == 0):
             print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
 
         forward_kernel = RandomWalkProposal(
@@ -225,10 +221,10 @@ def main():
 
         tempered_rw_smcs.sample()
 
-        if comm is None or (comm is not None and comm.rank == 0):
+        if comm is None or (comm is not None and my_rank == 0):
             print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")
 
-        if (comm is not None and comm.rank == 0) or comm is None:
+        if (comm is not None and my_rank == 0) or comm is None:
             ## Create RW plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
@@ -316,7 +312,7 @@ def main():
             plt.show()
 
     if TEST_HMC:
-        if comm is None or (comm is not None and comm.rank == 0):
+        if comm is None or (comm is not None and my_rank == 0):
             print("\n\nTesting HMC")
 
         forward_kernel = HMCProposal(
@@ -341,7 +337,7 @@ def main():
 
         hmc_smcs.sample()
 
-        if comm is None or (comm is not None and comm.rank == 0):
+        if comm is None or (comm is not None and my_rank == 0):
             print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
 
         forward_kernel = HMCProposal(
@@ -368,10 +364,10 @@ def main():
 
         tempered_hmc_smcs.sample()
 
-        if comm is None or (comm is not None and comm.rank == 0):
+        if comm is None or (comm is not None and my_rank == 0):
             print(f"\nFinished sampling in {tempered_hmc_smcs.run_time} seconds")
 
-        if (comm is not None and comm.rank == 0) or comm is None:
+        if (comm is not None and my_rank == 0) or comm is None:
             ## Create HMC plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
@@ -459,7 +455,7 @@ def main():
             plt.show()
 
     if TEST_NUTS:
-        if comm is None or (comm is not None and comm.rank == 0):
+        if comm is None or (comm is not None and my_rank == 0):
             print("\n\nTesting NUTS")
 
         forward_kernel = NUTSProposal(
@@ -481,10 +477,10 @@ def main():
             comm=comm,
         )
 
-        # nuts_smcs.sample()
+        nuts_smcs.sample()
 
-        # if comm is None or (comm is not None and comm.rank == 0):
-        #     print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
+        if comm is None or (comm is not None and my_rank == 0):
+            print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
 
         forward_kernel = NUTSProposal(
             target=target,
@@ -509,10 +505,10 @@ def main():
 
         tempered_nuts_smcs.sample()
 
-        if comm is None or (comm is not None and comm.rank == 0):
+        if comm is None or (comm is not None and my_rank == 0):
             print(f"\nFinished sampling in {tempered_nuts_smcs.run_time} seconds")
 
-        if (comm is not None and comm.rank == 0) or comm is None:
+        if (comm is not None and my_rank == 0) or comm is None:
             ## Create NUTS plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
@@ -599,9 +595,19 @@ def main():
             plt.savefig(f"{model_name}_nuts_acceptance_rate.png")
             plt.show()
 
-    if comm is not None:
-        MPI.Finalize()
-
 
 if __name__ == "__main__":
-    main()
+    if mpi4py_installed:
+        comm = MPI.COMM_WORLD
+        my_rank = comm.Get_rank()
+        if my_rank == 0:
+            print("Running with MPI")
+    else:
+        comm = None
+        my_rank = 0
+        print("Could not find MPI4Py")
+
+    main(comm, my_rank)
+
+    if comm is not None:
+        MPI.Finalize()
