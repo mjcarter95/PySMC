@@ -7,7 +7,7 @@
 #SBATCH -t 1:00:00
 #SBATCH --mail-user=m.j.carter2@liverpool.ac.uk
 #SBATCH --mail-type=ALL
-#SBATCH -p bighyp,nodes,course
+#SBATCH -p bighyp,nodes
 #SBATCH -o ./slurm_out/slurm-%A_%a.out
 #SBATCH --exclusive
 

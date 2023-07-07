@@ -87,9 +87,6 @@ class StanModel():
 
 
 def main(comm, my_rank):
-    if comm:
-        my_rank = comm.Get_rank()
-
     # Sampler configuration
     N = 2**13
     K = 50

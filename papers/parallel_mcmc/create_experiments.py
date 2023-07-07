@@ -2,7 +2,7 @@ import json
 import textwrap
 from pathlib import Path
 
-N_PROCS = 8
+N_PROCS = 32
 TEST_SUITE_DIR = Path("/users/sgmcart3/volatile4/Stan-Test-Suite")
 PYSMC_DIR = Path("/users/sgmcart3/volatile4/pysmc")
 
