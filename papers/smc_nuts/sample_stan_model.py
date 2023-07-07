@@ -5,7 +5,6 @@ import json
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
-from mpi4py import MPI
 from pathlib import Path
 import bridgestan as bs
 
@@ -177,7 +176,7 @@ def sample(smcs, hyperparam, limit=5):
 
 
 def main(args):
-    comm = MPI.COMM_WORLD
+    comm = None
 
     # Load Stan model
     model_path = Path(args.model_dir, f"{args.model}.stan")
