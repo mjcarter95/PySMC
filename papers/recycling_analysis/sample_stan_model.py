@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from mpi4py import MPI
 from pathlib import Path
-from pybindstan.model import Model
+import bridgestan as bs
 
 from scipy.stats import multivariate_normal, multivariate_t
 from autograd import elementwise_grad as egrad
@@ -98,54 +98,49 @@ RAND_SEED = None
 
 
 class StanModel():
-    def __init__(self, model_name, stan_code, data={}):
-        self.stan_model = Model(model_name=model_name, program_code=stan_code, data=data)
-        self.stan_model.compile()
-        # D is the number of model parameters whereas constrained_D is the number of
-        # model parameters plus transformed parameters and generated quantities.
-        self.dim = self.stan_model.n_pars()
-        self.param_names = self.stan_model.constrained_param_names()
-        if self.param_names is None:
-            self.param_names = self.stan_model.unconstrained_param_names()
-            self.constrained_dim = self.dim
-        else:
-            self.constrained_dim = len(self.param_names)
+    def __init__(self, model_name, model_path, data_path=None):
+        self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
+        self.dim = self.stan_model.param_unc_num()
+        self.constrained_dim = self.stan_model.param_num(include_tp=True, include_gq=True)
+        self.param_names = self.stan_model.param_names()
 
     def logpdf(self, upar, phi=1.0, adjust_transform=True):
-        if "phi" in self.stan_model.data.keys():
-            self.stan_model.data["phi"] = phi
+        # if "phi" in self.stan_model.data.keys():
+        #     self.stan_model.data["phi"] = phi
         # If upar is a 1D array, calculate the logpdf of upar
         if upar.ndim == 1:
-            return self.stan_model.log_prob(upar, adjust_transform)
+            # print(self.stan_model.log_density(upar))
+            return self.stan_model.log_density(upar)
         else:
             N = upar.shape[0]
             p_logpdf_x_new = np.zeros(N)
             for i in range(N):
-                p_logpdf_x_new[i] = self.stan_model.log_prob(upar[i], adjust_transform)
+                p_logpdf_x_new[i] = self.stan_model.log_density(upar[i])
             return np.array(p_logpdf_x_new)
     
     def logpdfgrad(self, upar, phi=1.0, adjust_transform=True):
-        if "phi" in self.stan_model.data.keys():
-            self.stan_model.data["phi"] = phi
+        # if "phi" in self.stan_model.data.keys():
+        #     self.stan_model.data["phi"] = phi
         if upar.ndim == 1:
-            grad_x = self.stan_model.log_prob_grad(upar, adjust_transform)
+            grad_x = np.zeros(self.dim)
+            self.stan_model.log_density_gradient(upar, out=grad_x)
             return np.array(grad_x)
         else:
             N = upar.shape[0]
             p_logpdf_x_new = np.zeros((N, self.dim))
             for i in range(N):
-                p_logpdf_x_new[i] = self.stan_model.log_prob_grad(upar[i], adjust_transform)
+                self.stan_model.log_density_gradient(upar[i], out=p_logpdf_x_new[i])
             return np.array(p_logpdf_x_new)
 
     def constrain(self, upar, include_tparams=True, include_gqs=True):
+        stan_rng = self.stan_model.new_rng(seed=0)
         if upar.ndim == 1:
-            cpar = self.stan_model.constrain_pars(upar)
+            cpar = self.stan_model.param_constrain(upar, include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
             return np.array(cpar)
         else:
             constrained_samples = np.zeros([upar.shape[0], self.constrained_dim])
             for i in range(upar.shape[0]):
-                cpar = self.stan_model.constrain_pars(upar[i])
-                constrained_samples[i] = self.stan_model.constrain_pars(upar[i])
+                constrained_samples[i] = self.stan_model.param_constrain(upar[i], include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
             return np.array(constrained_samples)
 
 
@@ -180,35 +175,22 @@ def main(args):
     comm = MPI.COMM_WORLD
 
     # Load Stan model
-    model_dir = Path(args.model_dir)
-    model_path = Path.joinpath(model_dir, f"{args.model}.stan")
-    if model_path.exists():
-        with open(model_path, "r") as f:
-            stan_code = f.read()
-    else:
+    model_path = Path(args.model_dir, f"{args.model}.stan")
+    if not model_path.exists():
         raise FileNotFoundError(f"Stan model {args.model} not found.")
 
     # Check for data
-    model_data_path = Path.joinpath(model_dir, f"{args.model}.json")
-    if model_data_path.exists():
-        with open(model_data_path, "r") as f:
-            data = json.load(f)
+    model_data_path = Path(args.model_dir, f"{args.model}.json")
+    if not model_data_path.exists():
+        model_data_path = None
 
+    # Rank zero loads the Stan model
     if comm is None or (comm is not None and comm.rank == 0):
-        # Load Stan model
-        target = StanModel(model_name=args.model, stan_code=stan_code, data=data)
+        target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path))
 
-    if comm is not None:
-        comm.Barrier()
-        target = StanModel(model_name=args.model, stan_code=stan_code, data=data)
-
-    if target.dim is None:
-        raise ValueError("Stan model does not have a valid dimension.")
-
-    # Check if we are compiling
-    if args.compile_job:
-        print(f"Stan model compiled, you can now submit the experiments")
-        return
+    if comm:
+        comm.barrier()
+        target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path))
 
     # Create output directory
     output_dir = Path(args.output_dir)
@@ -337,7 +319,9 @@ def main(args):
                     comm=comm,
                 )
 
-            sample(smcs, hyperparam)
+            smcs.sample()
+
+            # sample(smcs, hyperparam)
 
             # Save results
             if comm is None or (comm is not None and comm.rank == 0):

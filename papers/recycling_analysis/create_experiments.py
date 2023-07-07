@@ -3,8 +3,10 @@ import textwrap
 from pathlib import Path
 
 N_PROCS = 8
-TEST_SUITE_DIR = Path("/mnt/large_storage/big_hypotheses/stan_test_suite")
-PYSMC_DIR = Path("/mnt/large_storage/mjc/smcs/pysmc")
+# TEST_SUITE_DIR = Path("/mnt/large_storage/big_hypotheses/stan_test_suite")
+# PYSMC_DIR = Path("/mnt/large_storage/mjc/smcs/pysmc")
+TEST_SUITE_DIR = Path("/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/Stan-Test-Suite")
+PYSMC_DIR = Path("/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc")
 
 ## DO NOT EDIT THESE PATHS
 BENCHMARK_MODEL_DIR = Path.joinpath(TEST_SUITE_DIR, "benchmark-models")

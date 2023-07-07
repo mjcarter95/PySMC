@@ -6,8 +6,13 @@ build
 *.out
 *.txt
 
+# Test files
 **/build
 **/experiments
 **/results
 **/slurm_out
 **/output
+
+# BrigeStan files
+*.so
+*.hpp

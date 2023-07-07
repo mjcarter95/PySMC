@@ -153,6 +153,8 @@ def main():
 
     if mpi4py_installed:
         comm = MPI.COMM_WORLD
+    else:
+        comm = None
 
     if comm is None or (comm is not None and comm.rank == 0):
         # Load Stan model
@@ -210,7 +212,6 @@ def main():
 
         if comm is None or (comm is not None and comm.rank == 0):
             print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
-            print(rw_smcs.recycling_constant)
 
         forward_kernel = RandomWalkProposal(
             target=target,
