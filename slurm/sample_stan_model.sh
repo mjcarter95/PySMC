@@ -3,7 +3,7 @@
 #SBATCH -D /users/sgmcart3/volatile4/pysmc/examples
 #SBATCH --export=ALL
 #SBATCH -J sample_stan_model
-#SBATCH -p bighyp,nodes,course
+#SBATCH -p bighyp,nodes
 #SBATCH -t 0-1:00:00
 
 NUM_CORES=${SLURM_NTASKS:-1}
