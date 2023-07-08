@@ -316,10 +316,6 @@ def main(args, comm, my_rank):
             if comm:
                 comm.Barrier()
 
-
-
-    if comm is not None:
-        MPI.Finalize()
     
 if __name__ == "__main__":
     comm = MPI.COMM_WORLD
