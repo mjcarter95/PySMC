@@ -7,7 +7,6 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from mpi4py import MPI
 from pathlib import Path
-import bridgestan as bs
 
 from scipy.stats import multivariate_normal, multivariate_t
 from autograd import elementwise_grad as egrad
@@ -26,6 +25,7 @@ from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+from pysmc.model.bridgestan import StanModel
 
 sns.set_style("whitegrid")
 
@@ -100,114 +100,6 @@ VERBOSE = False
 RAND_SEED = None
 
 
-class StanModel():
-    def __init__(self, model_name, model_path, data_path=None, comm=None):
-        self.model_name = model_name
-        self.model_path = model_path
-        self.data_path = data_path
-        self.comm = comm
-
-        if data_path:
-            if comm is None or (comm is not None and comm.Get_rank() == 0):
-                with open(data_path, "r") as f:
-                    data = json.load(f)
-                if "phi" in data:
-                    data["phi"] = 1.0
-                with open(data_path, "w") as f:
-                    json.dump(data, f)
-
-        if comm is None or (comm is not None and comm.Get_rank() == 0):
-            self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
-
-        if comm:
-            comm.barrier()
-        self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
-        self.dim = self.stan_model.param_unc_num()
-        self.constrained_dim = self.stan_model.param_num(include_tp=True, include_gq=True)
-        self.param_names = self.stan_model.param_names()
-        self.last_phi = 1.0
-
-    def logpdf(self, upar, phi=1.0, adjust_transform=True):
-        if phi != self.last_phi:
-            if self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0):
-                # Open json file and change phi
-                with open(self.data_path, "r") as f:
-                    data = json.load(f)
-                data["phi"] = phi
-                with open(self.data_path, "w") as f:
-                    json.dump(data, f)
-
-            if self.comm:
-                comm.barrier()
-
-            self.last_phi = phi
-
-            # Reload model
-            self.stan_model = bs.StanModel.from_stan_file(self.model_path, self.data_path if self.data_path else None)
-
-        # If upar is a 1D array, calculate the logpdf of upar
-        if upar.ndim == 1:
-            try:
-                return self.stan_model.log_density(upar)
-            except:
-                return -np.inf
-        else:
-            N = upar.shape[0]
-            p_logpdf_x_new = np.zeros(N)
-            for i in range(N):
-                try:
-                    p_logpdf_x_new[i] = self.stan_model.log_density(upar[i])
-                except:
-                    p_logpdf_x_new[i] = -np.inf
-            return np.array(p_logpdf_x_new)
-    
-    def logpdfgrad(self, upar, phi=1.0, adjust_transform=True):
-        if phi != self.last_phi:
-            if self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0):
-                # Open json file and change phi
-                with open(self.data_path, "r") as f:
-                    data = json.load(f)
-                data["phi"] = phi
-                with open(self.data_path, "w") as f:
-                    json.dump(data, f)
-
-            if self.comm:
-                comm.barrier()
-
-            self.last_phi = phi
-
-            # Reload model
-            self.stan_model = bs.StanModel.from_stan_file(self.model_path, self.data_path if self.data_path else None)
-
-        if upar.ndim == 1:
-            grad_x = np.zeros(self.dim)
-            try:
-                self.stan_model.log_density_gradient(upar, out=grad_x)
-            except:
-                grad_x = np.full(self.dim, -np.inf)
-            return np.array(grad_x)
-        else:
-            N = upar.shape[0]
-            p_logpdf_x_new = np.zeros((N, self.dim))
-            for i in range(N):
-                try:
-                    self.stan_model.log_density_gradient(upar[i], out=p_logpdf_x_new[i])
-                except:
-                    p_logpdf_x_new[i] = np.full(self.dim, -np.inf)
-            return np.array(p_logpdf_x_new)
-
-    def constrain(self, upar, include_tparams=True, include_gqs=True):
-        stan_rng = self.stan_model.new_rng(seed=0)
-        if upar.ndim == 1:
-            cpar = self.stan_model.param_constrain(upar, include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
-            return np.array(cpar)
-        else:
-            constrained_samples = np.zeros([upar.shape[0], self.constrained_dim])
-            for i in range(upar.shape[0]):
-                constrained_samples[i] = self.stan_model.param_constrain(upar[i], include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
-            return np.array(constrained_samples)
-
-
 def parse_args():
     args = argparse.ArgumentParser()
     args.add_argument("--model", type=str, default="arma")
@@ -235,6 +127,21 @@ def sample(smcs, hyperparam, limit=5):
         sample(smcs, limit - 1)
 
 
+def sample_model(smcs, hyperparam, limit=10):
+    try:
+        smcs.sample(
+            resample=hyperparam[7],
+            mh_weights=hyperparam[11],
+            rejected_samples=hyperparam[10],
+            show_progress=False,
+        )
+    except Exception as e:
+        if limit == 0:
+            print(f"Failed to sample model:\n{e}")
+            return
+        sample_model(smcs, hyperparam, limit=limit-1)
+
+
 def main(args, comm, my_rank):
     # Load Stan model
     model_path = Path(args.model_dir, f"{args.model}.stan")
@@ -246,13 +153,8 @@ def main(args, comm, my_rank):
     if not model_data_path.exists():
         model_data_path = None
 
-    # Rank zero loads the Stan model
-    if comm is None or (comm is not None and my_rank == 0):
-        target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path))
-
-    if comm:
-        comm.barrier()
-        target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path))
+    # Load Stan model
+    target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
 
     # Create output directory
     output_dir = Path(args.output_dir)
@@ -381,38 +283,39 @@ def main(args, comm, my_rank):
                     comm=comm,
                 )
 
-            smcs.sample(
-                resample=hyperparam[7],
-                mh_weights=hyperparam[11],
-                rejected_samples=hyperparam[10],
-                show_progress=False,
-            )
+            sample_model(smcs, hyperparam)
 
-            # Save results
-            if comm is None or (comm is not None and my_rank == 0):
-                mean_estimates = pd.DataFrame(smcs.mean_estimate)
-                mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
-                variance_estimates = pd.DataFrame(smcs.variance_estimate)
-                variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
-                log_likelihoods = pd.DataFrame(smcs.log_likelihood)
-                ess = pd.DataFrame(smcs.ess)
-                ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
-                acceptance_rates = pd.DataFrame(smcs.acceptance_rate)
-                acceptance_rates.to_csv(Path.joinpath(hyperparam_output, "acceptance_rates.csv"), index=False, header=False)
-                phi = pd.DataFrame(smcs.phi)
-                phi.to_csv(Path.joinpath(hyperparam_output, "phi.csv"), index=False, header=False)
-                resampled = pd.DataFrame(smcs.resampled)
-                resampled.to_csv(Path.joinpath(hyperparam_output, "resampled.csv"), index=False, header=False)
-                with open(Path.joinpath(hyperparam_output, "runtime.txt"), "w") as f:
-                    f.write(str(smcs.run_time))
-                
-                if recycling:
-                    recycling_constants = pd.DataFrame(smcs.recycling_constant)
-                    recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"), index=False, header=False)
-                    recycled_mean_estimates = pd.DataFrame(smcs.recycled_mean_estimate)
-                    recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
-                    recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
-                    recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
+            if smcs.run_time is not None:
+                # Save results
+                if comm is None or (comm is not None and comm.rank == 0):
+                    mean_estimates = pd.DataFrame(smcs.mean_estimate)
+                    mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
+                    variance_estimates = pd.DataFrame(smcs.variance_estimate)
+                    variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
+                    log_likelihoods = pd.DataFrame(smcs.log_likelihood)
+                    ess = pd.DataFrame(smcs.ess)
+                    ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
+                    acceptance_rates = pd.DataFrame(smcs.acceptance_rate)
+                    acceptance_rates.to_csv(Path.joinpath(hyperparam_output, "acceptance_rates.csv"), index=False, header=False)
+                    phi = pd.DataFrame(smcs.phi)
+                    phi.to_csv(Path.joinpath(hyperparam_output, "phi.csv"), index=False, header=False)
+                    resampled = pd.DataFrame(smcs.resampled)
+                    resampled.to_csv(Path.joinpath(hyperparam_output, "resampled.csv"), index=False, header=False)
+                    with open(Path.joinpath(hyperparam_output, "runtime.txt"), "w") as f:
+                        f.write(str(smcs.run_time))
+                    
+                    if recycling:
+                        recycling_constants = pd.DataFrame(smcs.recycling_constant)
+                        recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"), index=False, header=False)
+                        recycled_mean_estimates = pd.DataFrame(smcs.recycled_mean_estimate)
+                        recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
+                        recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
+                        recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
+
+            if comm:
+                comm.Barrier()
+
+
 
     if comm is not None:
         MPI.Finalize()
