@@ -14,11 +14,6 @@ class StanModel():
         if data_path:
             self._update_phi(1.0)
 
-        if comm is None or (comm is not None and comm.Get_rank() == 0):
-            self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
-
-        if comm:
-            comm.barrier()
         self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
         self.dim = self.stan_model.param_unc_num()
         self.constrained_dim = self.stan_model.param_num(include_tp=True, include_gq=True)

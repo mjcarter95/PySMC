@@ -129,7 +129,6 @@ def sample_model(smcs, hyperparam, limit=10):
             resample=hyperparam[7],
             mh_weights=hyperparam[11],
             rejected_samples=hyperparam[10],
-            show_progress=False,
         )
     except Exception as e:
         if limit == 0:
@@ -289,6 +288,7 @@ def main(args, comm, my_rank):
                     variance_estimates = pd.DataFrame(smcs.variance_estimate)
                     variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
                     log_likelihoods = pd.DataFrame(smcs.log_likelihood)
+                    log_likelihoods.to_csv(Path.joinpath(hyperparam_output, "log_likelihoods.csv"), index=False, header=False)
                     ess = pd.DataFrame(smcs.ess)
                     ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
                     acceptance_rates = pd.DataFrame(smcs.acceptance_rate)

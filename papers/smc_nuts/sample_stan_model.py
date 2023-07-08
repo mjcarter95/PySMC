@@ -1,11 +1,8 @@
 import argparse
 import autograd.numpy as np
 import itertools
-import json
 import pandas as pd
-import matplotlib.pyplot as plt
 import seaborn as sns
-from mpi4py import MPI
 from pathlib import Path
 
 from scipy.stats import multivariate_normal, multivariate_t
@@ -164,8 +161,7 @@ def main(args, comm, my_rank):
 
     hyperparams = smcs_hyperparams()
 
-    if comm is not None and my_rank == 0:
-        print(f"Number of combinations: {len(hyperparams)}")
+    print(f"Number of combinations: {len(hyperparams)}")
 
     # Test combinations
     for i, hyperparam in enumerate(hyperparams):
@@ -184,8 +180,7 @@ def main(args, comm, my_rank):
             N = hyperparam[0]
             K = hyperparam[1]
 
-            if comm is not None and my_rank == 0:
-                print(f"[{mc_run}] Sampling {args.model} ({target.dim} dimensions) with {N} particles for {K} iterations")
+            print(f"[{mc_run}] Sampling {args.model} ({target.dim} dimensions) with {N} particles for {K} iterations")
 
             # Set recycling scheme
             if hyperparam[2]:
@@ -289,46 +284,32 @@ def main(args, comm, my_rank):
 
             if smcs.run_time is not None:
                 # Save results
-                if comm is None or (comm is not None and comm.rank == 0):
-                    mean_estimates = pd.DataFrame(smcs.mean_estimate)
-                    mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
-                    variance_estimates = pd.DataFrame(smcs.variance_estimate)
-                    variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
-                    log_likelihoods = pd.DataFrame(smcs.log_likelihood)
-                    ess = pd.DataFrame(smcs.ess)
-                    ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
-                    acceptance_rates = pd.DataFrame(smcs.acceptance_rate)
-                    acceptance_rates.to_csv(Path.joinpath(hyperparam_output, "acceptance_rates.csv"), index=False, header=False)
-                    phi = pd.DataFrame(smcs.phi)
-                    phi.to_csv(Path.joinpath(hyperparam_output, "phi.csv"), index=False, header=False)
-                    resampled = pd.DataFrame(smcs.resampled)
-                    resampled.to_csv(Path.joinpath(hyperparam_output, "resampled.csv"), index=False, header=False)
-                    with open(Path.joinpath(hyperparam_output, "runtime.txt"), "w") as f:
-                        f.write(str(smcs.run_time))
-                    
-                    if recycling:
-                        recycling_constants = pd.DataFrame(smcs.recycling_constant)
-                        recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"), index=False, header=False)
-                        recycled_mean_estimates = pd.DataFrame(smcs.recycled_mean_estimate)
-                        recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
-                        recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
-                        recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
-
-            if comm:
-                comm.Barrier()
-
-    if comm is not None:
-        MPI.Finalize()
+                mean_estimates = pd.DataFrame(smcs.mean_estimate)
+                mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
+                variance_estimates = pd.DataFrame(smcs.variance_estimate)
+                variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
+                log_likelihoods = pd.DataFrame(smcs.log_likelihood)
+                log_likelihoods.to_csv(Path.joinpath(hyperparam_output, "log_likelihoods.csv"), index=False, header=False)
+                ess = pd.DataFrame(smcs.ess)
+                ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
+                acceptance_rates = pd.DataFrame(smcs.acceptance_rate)
+                acceptance_rates.to_csv(Path.joinpath(hyperparam_output, "acceptance_rates.csv"), index=False, header=False)
+                phi = pd.DataFrame(smcs.phi)
+                phi.to_csv(Path.joinpath(hyperparam_output, "phi.csv"), index=False, header=False)
+                resampled = pd.DataFrame(smcs.resampled)
+                resampled.to_csv(Path.joinpath(hyperparam_output, "resampled.csv"), index=False, header=False)
+                with open(Path.joinpath(hyperparam_output, "runtime.txt"), "w") as f:
+                    f.write(str(smcs.run_time))
+                
+                if recycling:
+                    recycling_constants = pd.DataFrame(smcs.recycling_constant)
+                    recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"), index=False, header=False)
+                    recycled_mean_estimates = pd.DataFrame(smcs.recycled_mean_estimate)
+                    recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
+                    recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
+                    recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
     
 if __name__ == "__main__":
-    comm = MPI.COMM_WORLD
-    my_rank = comm.Get_rank()
-    if my_rank == 0:
-        print(f"Running with MPI, there are {comm.Get_size()} processes.")
-
     args = parse_args()
 
-    main(args, comm, my_rank)
-
-    if comm is not None:
-        MPI.Finalize()
+    main(args, comm=None, my_rank=None)
