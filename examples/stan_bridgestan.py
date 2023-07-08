@@ -28,45 +28,107 @@ except ImportError:
 
 sns.set_style("whitegrid")
 
-TEST_RW = True
-TEST_HMC = True
+TEST_RW = False
+TEST_HMC = False
 TEST_NUTS = True
 RAND_SEED = None
 VERBOSE = False
 
 
 class StanModel():
-    def __init__(self, model_name, model_path, data_path=None):
+    def __init__(self, model_name, model_path, data_path=None, comm=None):
+        self.model_name = model_name
+        self.model_path = model_path
+        self.data_path = data_path
+        self.comm = comm
+
+        if data_path:
+            if comm is None or (comm is not None and comm.Get_rank() == 0):
+                with open(data_path, "r") as f:
+                    data = json.load(f)
+                if "phi" in data:
+                    data["phi"] = 1.0
+                with open(data_path, "w") as f:
+                    json.dump(data, f)
+
+        if comm is None or (comm is not None and comm.Get_rank() == 0):
+            self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
+
+        if comm:
+            comm.barrier()
         self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
         self.dim = self.stan_model.param_unc_num()
         self.constrained_dim = self.stan_model.param_num(include_tp=True, include_gq=True)
         self.param_names = self.stan_model.param_names()
+        self.last_phi = 1.0
 
     def logpdf(self, upar, phi=1.0, adjust_transform=True):
-        # if "phi" in self.stan_model.data.keys():
-        #     self.stan_model.data["phi"] = phi
+        if phi != self.last_phi:
+            if self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0):
+                # Open json file and change phi
+                with open(self.data_path, "r") as f:
+                    data = json.load(f)
+                data["phi"] = phi
+                with open(self.data_path, "w") as f:
+                    json.dump(data, f)
+
+            if self.comm:
+                comm.barrier()
+
+            self.last_phi = phi
+
+            # Reload model
+            self.stan_model = bs.StanModel.from_stan_file(self.model_path, self.data_path if self.data_path else None)
+
         # If upar is a 1D array, calculate the logpdf of upar
         if upar.ndim == 1:
-            return self.stan_model.log_density(upar)
+            try:
+                return self.stan_model.log_density(upar)
+            except:
+                return -np.inf
         else:
             N = upar.shape[0]
             p_logpdf_x_new = np.zeros(N)
             for i in range(N):
-                p_logpdf_x_new[i] = self.stan_model.log_density(upar[i])
+                try:
+                    p_logpdf_x_new[i] = self.stan_model.log_density(upar[i])
+                except:
+                    p_logpdf_x_new[i] = -np.inf
             return np.array(p_logpdf_x_new)
     
     def logpdfgrad(self, upar, phi=1.0, adjust_transform=True):
-        # if "phi" in self.stan_model.data.keys():
-        #     self.stan_model.data["phi"] = phi
+        if phi != self.last_phi:
+            if self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0):
+                # Open json file and change phi
+                with open(self.data_path, "r") as f:
+                    data = json.load(f)
+                data["phi"] = phi
+                with open(self.data_path, "w") as f:
+                    json.dump(data, f)
+
+            if self.comm:
+                comm.barrier()
+
+            self.last_phi = phi
+
+            # Reload model
+            self.stan_model = bs.StanModel.from_stan_file(self.model_path, self.data_path if self.data_path else None)
+
         if upar.ndim == 1:
             grad_x = np.zeros(self.dim)
-            self.stan_model.log_density_gradient(upar, out=grad_x)
+            try:
+                self.stan_model.log_density_gradient(upar, out=grad_x)
+            except:
+                grad_x = np.full(self.dim, -np.inf)
             return np.array(grad_x)
         else:
             N = upar.shape[0]
             p_logpdf_x_new = np.zeros((N, self.dim))
             for i in range(N):
-                self.stan_model.log_density_gradient(upar[i], out=p_logpdf_x_new[i])
+                try:
+                    self.stan_model.log_density_gradient(upar[i], out=p_logpdf_x_new[i])
+                except:
+                    p_logpdf_x_new[i] = np.full(self.dim, -np.inf)
             return np.array(p_logpdf_x_new)
 
     def constrain(self, upar, include_tparams=True, include_gqs=True):
@@ -83,11 +145,11 @@ class StanModel():
 
 def main(comm, my_rank):
     # Sampler configuration
-    N = 2**13
+    N = 2**8
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "normal_5d"
+    model_name = "garch"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -135,14 +197,15 @@ def main(comm, my_rank):
         rw_cov = 1.0
 
     # Rank zero loads the Stan model
-    if comm is None or (comm is not None and my_rank == 0):
-        target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path))
+    # if comm is None or (comm is not None and my_rank == 0):
+    target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
 
-    if comm:
-        comm.barrier()
-        target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path))
+    # if comm:
+    #     comm.barrier()
+    #     target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
 
     if comm is None or (comm is not None and my_rank == 0):
+        print(f"Model: {model_name}")
         print(f"K: {K}")
         print(f"N: {N}")
         print(f"num_steps: {num_steps}")
@@ -525,6 +588,29 @@ def main(comm, my_rank):
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_mean_estimates.png")
 
+            # Calculate RMSE for mean estimates at each iteration
+            nuts_rmse = np.sqrt(np.mean((nuts_smcs.mean_estimate - true_mean) ** 2, axis=1))
+            nuts_recycled_rmse = np.sqrt(np.mean((nuts_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+            tempered_nuts_rmse = np.sqrt(np.mean((tempered_nuts_smcs.mean_estimate - true_mean) ** 2, axis=1))
+            tempered_nuts_recycled_rmse = np.sqrt(np.mean((tempered_nuts_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+
+            # Plot RMSE
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+
+            ax.plot(nuts_rmse, label="Unrecycled")
+            ax.plot(nuts_recycled_rmse, label="Recycled")
+            ax.plot(tempered_nuts_rmse, linestyle="--", label="Tempered, Unrecycled")
+            ax.plot(tempered_nuts_recycled_rmse, linestyle="--", label="Tempered, Recycled")
+
+            fig.suptitle(f"NUTS RMSE")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("RMSE")
+            ax.legend()
+
+            plt.tight_layout()
+            plt.savefig(f"{model_name}_nuts_mean_rmse.png")
+            plt.close()
+
             # Plot standard deviation from variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
             ax = ax.flatten()
@@ -549,6 +635,28 @@ def main(comm, my_rank):
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_variance_estimates.png")
+
+            # Calculate RMSE for standard deviation
+            nuts_rmse = np.sqrt(np.mean((np.sqrt(nuts_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            nuts_recycled_rmse = np.sqrt(np.mean((np.sqrt(nuts_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            tempered_nuts_rmse = np.sqrt(np.mean((np.sqrt(tempered_nuts_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            tempered_nuts_recycled_rmse = np.sqrt(np.mean((np.sqrt(tempered_nuts_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+
+            # Plot RMSE
+            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+            ax.plot(nuts_rmse, label="Unrecycled")
+            ax.plot(nuts_recycled_rmse, label="Recycled")
+            ax.plot(tempered_nuts_rmse, linestyle="--", label="Tempered, Unrecycled")
+            ax.plot(tempered_nuts_recycled_rmse, linestyle="--", label="Tempered, Recycled")
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("RMSE")
+            fig.suptitle(f"NUTS RMSE of Variance Estimates")
+            ax.legend()
+
+            plt.tight_layout()
+
+            plt.savefig(f"{model_name}_nuts_sd_rmse.png")
+            plt.close()
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -587,15 +695,15 @@ def main(comm, my_rank):
 
 
 if __name__ == "__main__":
-    if mpi4py_installed:
-        comm = MPI.COMM_WORLD
-        my_rank = comm.Get_rank()
-        if my_rank == 0:
-            print("Running with MPI")
-    else:
-        comm = None
-        my_rank = 0
-        print("Could not find MPI4Py")
+    # if mpi4py_installed:
+    #     comm = MPI.COMM_WORLD
+    #     my_rank = comm.Get_rank()
+    #     if my_rank == 0:
+    #         print("Running with MPI")
+    # else:
+    comm = None
+    my_rank = 0
+    print("Could not find MPI4Py")
 
     main(comm, my_rank)
 
