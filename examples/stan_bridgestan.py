@@ -51,6 +51,11 @@ class StanModel():
                 with open(data_path, "w") as f:
                     json.dump(data, f)
 
+        if comm is None or (comm is not None and comm.Get_rank() == 0):
+            self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
+
+        if comm:
+            comm.barrier()
         self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
         self.dim = self.stan_model.param_unc_num()
         self.constrained_dim = self.stan_model.param_num(include_tp=True, include_gq=True)
@@ -66,8 +71,10 @@ class StanModel():
                 data["phi"] = phi
                 with open(self.data_path, "w") as f:
                     json.dump(data, f)
+
             if self.comm:
                 comm.barrier()
+
             self.last_phi = phi
 
             # Reload model
@@ -75,12 +82,18 @@ class StanModel():
 
         # If upar is a 1D array, calculate the logpdf of upar
         if upar.ndim == 1:
-            return self.stan_model.log_density(upar)
+            try:
+                return self.stan_model.log_density(upar)
+            except:
+                return -np.inf
         else:
             N = upar.shape[0]
             p_logpdf_x_new = np.zeros(N)
             for i in range(N):
-                p_logpdf_x_new[i] = self.stan_model.log_density(upar[i])
+                try:
+                    p_logpdf_x_new[i] = self.stan_model.log_density(upar[i])
+                except:
+                    p_logpdf_x_new[i] = -np.inf
             return np.array(p_logpdf_x_new)
     
     def logpdfgrad(self, upar, phi=1.0, adjust_transform=True):
@@ -92,8 +105,10 @@ class StanModel():
                 data["phi"] = phi
                 with open(self.data_path, "w") as f:
                     json.dump(data, f)
+
             if self.comm:
                 comm.barrier()
+
             self.last_phi = phi
 
             # Reload model
@@ -101,13 +116,19 @@ class StanModel():
 
         if upar.ndim == 1:
             grad_x = np.zeros(self.dim)
-            self.stan_model.log_density_gradient(upar, out=grad_x)
+            try:
+                self.stan_model.log_density_gradient(upar, out=grad_x)
+            except:
+                grad_x = np.full(self.dim, -np.inf)
             return np.array(grad_x)
         else:
             N = upar.shape[0]
             p_logpdf_x_new = np.zeros((N, self.dim))
             for i in range(N):
-                self.stan_model.log_density_gradient(upar[i], out=p_logpdf_x_new[i])
+                try:
+                    self.stan_model.log_density_gradient(upar[i], out=p_logpdf_x_new[i])
+                except:
+                    p_logpdf_x_new[i] = np.full(self.dim, -np.inf)
             return np.array(p_logpdf_x_new)
 
     def constrain(self, upar, include_tparams=True, include_gqs=True):
@@ -124,11 +145,11 @@ class StanModel():
 
 def main(comm, my_rank):
     # Sampler configuration
-    N = 2**9
+    N = 2**8
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "normal_5d"
+    model_name = "garch"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -176,14 +197,15 @@ def main(comm, my_rank):
         rw_cov = 1.0
 
     # Rank zero loads the Stan model
-    if comm is None or (comm is not None and my_rank == 0):
-        target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
+    # if comm is None or (comm is not None and my_rank == 0):
+    target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
 
-    if comm:
-        comm.barrier()
-        target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
+    # if comm:
+    #     comm.barrier()
+    #     target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
 
     if comm is None or (comm is not None and my_rank == 0):
+        print(f"Model: {model_name}")
         print(f"K: {K}")
         print(f"N: {N}")
         print(f"num_steps: {num_steps}")
@@ -673,15 +695,15 @@ def main(comm, my_rank):
 
 
 if __name__ == "__main__":
-    if mpi4py_installed:
-        comm = MPI.COMM_WORLD
-        my_rank = comm.Get_rank()
-        if my_rank == 0:
-            print("Running with MPI")
-    else:
-        comm = None
-        my_rank = 0
-        print("Could not find MPI4Py")
+    # if mpi4py_installed:
+    #     comm = MPI.COMM_WORLD
+    #     my_rank = comm.Get_rank()
+    #     if my_rank == 0:
+    #         print("Running with MPI")
+    # else:
+    comm = None
+    my_rank = 0
+    print("Could not find MPI4Py")
 
     main(comm, my_rank)
 

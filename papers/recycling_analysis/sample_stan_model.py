@@ -97,38 +97,99 @@ RAND_SEED = None
 
 
 class StanModel():
-    def __init__(self, model_name, model_path, data_path=None):
+    def __init__(self, model_name, model_path, data_path=None, comm=None):
+        self.model_name = model_name
+        self.model_path = model_path
+        self.data_path = data_path
+        self.comm = comm
+
+        if data_path:
+            if comm is None or (comm is not None and comm.Get_rank() == 0):
+                with open(data_path, "r") as f:
+                    data = json.load(f)
+                if "phi" in data:
+                    data["phi"] = 1.0
+                with open(data_path, "w") as f:
+                    json.dump(data, f)
+
+        if comm is None or (comm is not None and comm.Get_rank() == 0):
+            self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
+
+        if comm:
+            comm.barrier()
         self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
         self.dim = self.stan_model.param_unc_num()
         self.constrained_dim = self.stan_model.param_num(include_tp=True, include_gq=True)
         self.param_names = self.stan_model.param_names()
+        self.last_phi = 1.0
 
     def logpdf(self, upar, phi=1.0, adjust_transform=True):
-        # if "phi" in self.stan_model.data.keys():
-        #     self.stan_model.data["phi"] = phi
+        if phi != self.last_phi:
+            if self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0):
+                # Open json file and change phi
+                with open(self.data_path, "r") as f:
+                    data = json.load(f)
+                data["phi"] = phi
+                with open(self.data_path, "w") as f:
+                    json.dump(data, f)
+
+            if self.comm:
+                comm.barrier()
+
+            self.last_phi = phi
+
+            # Reload model
+            self.stan_model = bs.StanModel.from_stan_file(self.model_path, self.data_path if self.data_path else None)
+
         # If upar is a 1D array, calculate the logpdf of upar
         if upar.ndim == 1:
-            # print(self.stan_model.log_density(upar))
-            return self.stan_model.log_density(upar)
+            try:
+                return self.stan_model.log_density(upar)
+            except:
+                return -np.inf
         else:
             N = upar.shape[0]
             p_logpdf_x_new = np.zeros(N)
             for i in range(N):
-                p_logpdf_x_new[i] = self.stan_model.log_density(upar[i])
+                try:
+                    p_logpdf_x_new[i] = self.stan_model.log_density(upar[i])
+                except:
+                    p_logpdf_x_new[i] = -np.inf
             return np.array(p_logpdf_x_new)
     
     def logpdfgrad(self, upar, phi=1.0, adjust_transform=True):
-        # if "phi" in self.stan_model.data.keys():
-        #     self.stan_model.data["phi"] = phi
+        if phi != self.last_phi:
+            if self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0):
+                # Open json file and change phi
+                with open(self.data_path, "r") as f:
+                    data = json.load(f)
+                data["phi"] = phi
+                with open(self.data_path, "w") as f:
+                    json.dump(data, f)
+
+            if self.comm:
+                comm.barrier()
+
+            self.last_phi = phi
+
+            # Reload model
+            self.stan_model = bs.StanModel.from_stan_file(self.model_path, self.data_path if self.data_path else None)
+
         if upar.ndim == 1:
             grad_x = np.zeros(self.dim)
-            self.stan_model.log_density_gradient(upar, out=grad_x)
+            try:
+                self.stan_model.log_density_gradient(upar, out=grad_x)
+            except:
+                grad_x = np.full(self.dim, -np.inf)
             return np.array(grad_x)
         else:
             N = upar.shape[0]
             p_logpdf_x_new = np.zeros((N, self.dim))
             for i in range(N):
-                self.stan_model.log_density_gradient(upar[i], out=p_logpdf_x_new[i])
+                try:
+                    self.stan_model.log_density_gradient(upar[i], out=p_logpdf_x_new[i])
+                except:
+                    p_logpdf_x_new[i] = np.full(self.dim, -np.inf)
             return np.array(p_logpdf_x_new)
 
     def constrain(self, upar, include_tparams=True, include_gqs=True):

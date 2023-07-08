@@ -7,6 +7,8 @@ try:
 except ImportError:
     mpi4py_installed = False
 
+from pysmc.utils import log_sum_exp
+
 
 class AdaptiveTempering():
     def __init__(self, N, target, alpha=0.5, comm=None):
@@ -39,22 +41,15 @@ class AdaptiveTempering():
             logw = self.target.logpdf(x_new, phi=new_phi) - p_logpdf_x_new_phi_old
 
             # Normalise the weights
-            indices = ~np.isneginf(logw)
+            index = ~np.isneginf(logw)
 
             if self.comm and mpi4py_installed:
-                max_logw_local = np.max(logw[indices])
-                max_logw = np.empty(1)
-                self.comm.Allreduce(max_logw_local, max_logw, op=MPI.MAX)
-                max_logw = max_logw[0]
+                log_likelihood = log_sum_exp(logw[index])
             else:
-                max_logw = np.max(logw[indices])
-            logw[indices] = logw[indices] - max_logw
-            weights = np.exp(logw)
-            if self.comm and mpi4py_installed:
-                likelihood = self.comm.allreduce(np.sum(weights), op=MPI.SUM)
-            else:
-                likelihood = np.sum(weights)
-            wn = weights / likelihood
+                log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
+
+            # Normalise the weights
+            wn = np.exp(logw[index] - log_likelihood)
 
             # Calculate the ESS
             if self.comm and mpi4py_installed:
