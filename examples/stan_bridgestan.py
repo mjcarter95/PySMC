@@ -13,8 +13,6 @@ from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.recycling.bnc import BNCRecycling
-from pysmc.recycling.nc import NCRecycling
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
@@ -43,7 +41,7 @@ def main(comm, my_rank):
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "arma"
+    model_name = "normal_5d"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -107,11 +105,10 @@ def main(comm, my_rank):
     num_cols = min(num_plots, 3)  # Calculate the number of columns needed
 
     # Initialize samplers
-    # tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
-    tempering = None
+    tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
-    recycling = BNCRecycling(K=K, target=target, comm=comm)
+    recycling = ESSRecycling(K=K, target=target, comm=comm)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
