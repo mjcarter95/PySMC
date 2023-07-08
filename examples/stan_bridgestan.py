@@ -14,16 +14,10 @@ from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.recycling.bnc import BNCRecycling
-from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.ess import ESSRecycling
-from pysmc.recycling.nc import NCRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
-from pysmc.tempering.linear_tempering import LinearTempering
-from pysmc.momentum_distribution import MomentumDistribution
-from pysmc.proposal.adapt.diagonalmm import DiagonalMMAdaption
 
 try:
     from mpi4py import MPI
@@ -34,9 +28,9 @@ except ImportError:
 
 sns.set_style("whitegrid")
 
-TEST_RW = False
+TEST_RW = True
 TEST_HMC = True
-TEST_NUTS = False
+TEST_NUTS = True
 RAND_SEED = None
 VERBOSE = False
 
@@ -65,7 +59,8 @@ class StanModel():
         # if "phi" in self.stan_model.data.keys():
         #     self.stan_model.data["phi"] = phi
         if upar.ndim == 1:
-            grad_x = self.stan_model.log_density_gradient(upar)
+            grad_x = np.zeros(self.dim)
+            self.stan_model.log_density_gradient(upar, out=grad_x)
             return np.array(grad_x)
         else:
             N = upar.shape[0]
@@ -92,7 +87,7 @@ def main(comm, my_rank):
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "gp_regr"
+    model_name = "normal_5d"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -160,12 +155,10 @@ def main(comm, my_rank):
     num_cols = min(num_plots, 3)  # Calculate the number of columns needed
 
     # Initialize samplers
-    # tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
-    tempering = LinearTempering()
+    tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     lkernel = ForwardLKernel(target=target)
-    # lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
-    recycling = CESSRecycling(K=K, target=target, comm=comm)
+    recycling = ESSRecycling(K=K, target=target, comm=comm)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
