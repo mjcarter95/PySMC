@@ -59,7 +59,7 @@ class BNCRecycling:
                     np.sum(np.exp(adjusted_weights[index] - np.max(adjusted_weights[index])))
                 )
 
-        return np.exp(log_likelihood)
+        return log_likelihood
 
     def recycle_mean(self, mean_estimates, constants):
         """
@@ -79,9 +79,10 @@ class BNCRecycling:
             recycled_estimates = np.zeros([self.K, self.target.dim])
         for k in range(self.K):
             ld = np.zeros((k + 1,))
-            _sum = np.sum(constants[: k + 1])
+            _constants = np.exp(constants[: k + 1] - np.max(constants[: k + 1]))
+            _sum = np.sum(_constants)
             for i in range(k + 1):
-                ld[i] = constants[i] / _sum
+                ld[i] = _constants[i] / _sum
             recycled_estimates[k] = ld @ mean_estimates[: k + 1, :]
 
         return recycled_estimates  # type: ignore
@@ -107,13 +108,14 @@ class BNCRecycling:
             recycled_estimates = np.zeros([self.K, self.target.dim])
         for k in range(self.K):
             ld = np.zeros((k + 1,))
-            _sum = np.sum(constants[: k + 1])
+            _constants = np.exp(constants[: k + 1] - np.max(constants[: k + 1]))
+            _sum = np.sum(_constants)
             if hasattr(self.target, "constrained_dim"):
                 correction = np.zeros([self.K, self.target.constrained_dim])
             else:
                 correction = np.zeros([self.K, self.target.dim])
             for i in range(0, k + 1):
-                ld[i] = constants[i] / _sum
+                ld[i] = _constants[i] / _sum
                 correction[i] = np.square(recycled_mean[k] - mean_estimates[i])
             recycled_estimates[k] = ld @ (
                 var_estimates[: k + 1, :] + correction[: k + 1, :]
