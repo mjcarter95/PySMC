@@ -11,9 +11,14 @@ class StanModel():
         self.data_path = data_path
         self.comm = comm
 
-        if data_path:
+        if self.data_path and data_path:
             self._update_phi(1.0)
 
+        if comm is None or (comm is not None and comm.Get_rank() == 0):
+            self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
+
+        if comm:
+            comm.barrier()
         self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
         self.dim = self.stan_model.param_unc_num()
         self.constrained_dim = self.stan_model.param_num(include_tp=True, include_gq=True)
@@ -21,7 +26,7 @@ class StanModel():
         self.last_phi = 1.0
 
     def logpdf(self, upar, phi=1.0, adjust_transform=True):
-        if phi != self.last_phi:
+        if self.data_path and phi != self.last_phi:
             self._update_phi(phi)
 
         # If upar is a 1D array, calculate the logpdf of upar
@@ -41,7 +46,7 @@ class StanModel():
             return np.array(p_logpdf_x_new)
     
     def logpdfgrad(self, upar, phi=1.0, adjust_transform=True):
-        if phi != self.last_phi:
+        if self.data_path and phi != self.last_phi:
             self._update_phi(phi)
 
         if upar.ndim == 1:
@@ -81,7 +86,7 @@ class StanModel():
     def _update_phi(self, phi):
         self.last_phi = phi
 
-        if self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0):
+        if (self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0)):
             # Open json file and change phi
             with open(self.data_path, "r") as f:
                 data = json.load(f)
