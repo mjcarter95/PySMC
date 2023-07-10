@@ -20,45 +20,59 @@ class LeapfrogIntegrator:
         self.step_size = step_size
         self.comm = comm
 
-    def guess_initial_step_size(self):
+    def guess_initial_step_size(self, threshold=0.5, n_samples=50):
+        min_step_size = 1e-4
+        dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
+        n_tries = 0
+        while True:
+            if self.step_size < min_step_size:
+                self.step_size = min_step_size
 
-        def test_step_size():
-            dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
-            x = dist.rvs()
-            v = dist.rvs()
-            lpdf = self.target.logpdf(x)
+            x = dist.rvs(n_samples)
+            v = dist.rvs(n_samples)
             grad_x = self.target.logpdfgrad(x)
 
-            while np.isneginf(lpdf) or np.any(np.isneginf(grad_x)):
-                x = dist.rvs()
-                lpdf = self.target.logpdf(x)
-                grad_x = self.target.logpdfgrad(x)
-
+            # Take a step
             x_prime, v_prime, grad_x_prime = self.step(x, v, grad_x)
-            for _ in range(1, 5):
-                x_prime, v_prime, grad_x_prime = self.step(
-                    x_prime, v_prime, grad_x_prime
-                )
 
-            U = self.target.logpdf(x_prime) - (0.5 * np.dot(v_prime, v_prime))
-            K = self.target.logpdf(x) - (0.5 * np.dot(v, v))
-            acceptance_ratio = np.exp(U - K)
-            acceptance_probability = min(1., acceptance_ratio)
+            # Take 5 more steps
+            for _ in range(5):
+                x_prime, v_prime, grad_x_prime = self.step(x_prime, v_prime, grad_x_prime)
 
-            if np.random.uniform() > acceptance_probability: # Rejected
-                return False
-            return True
+            accepted = [False] * 100
+            for i in range(n_samples):
+                U = self.target.logpdf(x_prime[i]) - (0.5 * np.dot(v_prime[i], v_prime[i]))
+                K = self.target.logpdf(x[i]) - (0.5 * np.dot(v[i], v[i]))
+                acceptance_ratio = np.exp(U - K)
+                acceptance_probability = min(1., acceptance_ratio)
 
-        while not test_step_size():
-            self.step_size *= 0.5
-            if self.step_size < 0.001:
+                if np.random.uniform() <  acceptance_probability: # Rejected
+                    accepted[i] = True
+
+            n_accepted = np.sum(accepted)
+            acceptance_rate = n_accepted / n_samples
+
+            # Check if acceptance rate is greater than threshold
+            if acceptance_rate > threshold:
                 break
+
+            # Adapt step size
+            self.step_size *= 0.8
+
+            n_tries += 1
 
         if self.comm:
             self.step_size = self.comm.bcast(self.step_size, root=0)
 
         if self.comm is None or self.comm.Get_rank() == 0:
             print(f"Found initial step size: {self.step_size}")
+
+
+    def adapt_step_size(self, x_cond, x_new):
+        Tol = 1e-4
+        h_new = self.step_size * np.abs(Tol / np.linalg.norm(x_new - x_cond, axis=1))**0.25
+        # check that h_new is finite and not nan
+        
 
     def step(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """
