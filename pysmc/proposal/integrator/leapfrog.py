@@ -20,7 +20,7 @@ class LeapfrogIntegrator:
         self.step_size = step_size
         self.comm = comm
 
-    def guess_initial_step_size(self, threshold=0.5, n_samples=50):
+    def guess_initial_step_size(self, threshold=0.5, n_samples=50, n_leapfrog_steps=5):
         min_step_size = 1e-4
         dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
         n_tries = 0
@@ -36,7 +36,7 @@ class LeapfrogIntegrator:
             x_prime, v_prime, grad_x_prime = self.step(x, v, grad_x)
 
             # Take 5 more steps
-            for _ in range(5):
+            for _ in range(1, n_leapfrog_steps):
                 x_prime, v_prime, grad_x_prime = self.step(x_prime, v_prime, grad_x_prime)
 
             accepted = [False] * 100
