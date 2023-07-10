@@ -21,23 +21,43 @@ class LeapfrogIntegrator:
         self.comm = comm
 
     def guess_initial_step_size(self, threshold=0.5, n_samples=50, n_leapfrog_steps=5):
-        min_step_size = 1e-4
+        """
+        Guess the initial step size for the leapfrog integrator.
+
+        This method works by propagating a set of `n_samples` for `n_leapfrog_steps` with a step size of
+        `self.step_size` until the acceptance rate is above `threshold`. If the acceptance rate is
+        below `threshold`, the step size is halved and the process is repeated. If the step size falls below
+        `min_step_size`, the step size is set to `min_step_size`.
+
+        Args:
+            threshold: Acceptance rate threshold.
+            n_samples: Number of samples to use.
+            n_leapfrog_steps: Number of leapfrog steps to use.
+
+        Returns:
+        
+        """
+        min_step_size = 1e-3
         dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
-        n_tries = 0
         while True:
             if self.step_size < min_step_size:
                 self.step_size = min_step_size
+                break
 
             x = dist.rvs(n_samples)
             v = dist.rvs(n_samples)
             grad_x = self.target.logpdfgrad(x)
 
-            # Take a step
             x_prime, v_prime, grad_x_prime = self.step(x, v, grad_x)
 
-            # Take 5 more steps
-            for _ in range(1, n_leapfrog_steps):
-                x_prime, v_prime, grad_x_prime = self.step(x_prime, v_prime, grad_x_prime)
+            with np.errstate(all='ignore'):
+                for _ in range(1, n_leapfrog_steps):
+                    x_prime, v_prime, grad_x_prime = self.step(x_prime, v_prime, grad_x_prime)
+
+            grad_x_prime[np.isnan(grad_x_prime)] = np.inf
+            if np.all(np.isinf(grad_x_prime)):
+                self.step_size *= 0.5
+                continue
 
             accepted = [False] * 100
             for i in range(n_samples):
@@ -46,20 +66,16 @@ class LeapfrogIntegrator:
                 acceptance_ratio = np.exp(U - K)
                 acceptance_probability = min(1., acceptance_ratio)
 
-                if np.random.uniform() <  acceptance_probability: # Rejected
+                if np.random.uniform() <  acceptance_probability:
                     accepted[i] = True
 
             n_accepted = np.sum(accepted)
             acceptance_rate = n_accepted / n_samples
 
-            # Check if acceptance rate is greater than threshold
             if acceptance_rate > threshold:
                 break
 
-            # Adapt step size
             self.step_size *= 0.8
-
-            n_tries += 1
 
         if self.comm:
             self.step_size = self.comm.bcast(self.step_size, root=0)
@@ -70,9 +86,18 @@ class LeapfrogIntegrator:
 
     def adapt_step_size(self, x_cond, x_new):
         Tol = 1e-4
-        h_new = self.step_size * np.abs(Tol / np.linalg.norm(x_new - x_cond, axis=1))**0.25
-        # check that h_new is finite and not nan
+
+        index = np.all(x_new != x_cond, axis=1)
+        x_shift = x_new[index] - x_cond[index]
+
+        if len(x_shift) == 0:
+            h_new = self.step_size
+        else:
+            h_new = self.step_size * np.abs(Tol / np.linalg.norm(x_shift, axis=1)) ** 0.25
+            if np.any(np.isnan(h_new)) or np.any(np.isinf(h_new)):
+                h_new = self.step_size
         
+        self.step_size = np.mean(h_new)
 
     def step(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """
