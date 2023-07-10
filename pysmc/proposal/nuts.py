@@ -1,6 +1,8 @@
 import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
+from .accept_reject import hmc_accept_reject
+
 MAX_TREE_DEPTH = 10
 
 
@@ -68,20 +70,11 @@ class NUTSProposal:
             )
 
         if self.accept_reject:
+            accepted = np.array([False] * len(x_prime))
             for i in range(len(x_prime)):
-                U = self.target.logpdf(x_prime[i], phi=phi) - (0.5 * np.dot(v_prime[i], v_prime[i]))
-                K = self.target.logpdf(x_cond[i], phi=phi) - (0.5 * np.dot(v_cond[i], v_cond[i]))
-                acceptance_ratio = np.exp(U - K)
-                acceptance_probability = min(1., acceptance_ratio)
-
-                if np.random.uniform() > acceptance_probability: # Rejected
-                    x_prime[i] = x_cond[i]
-                    v_prime[i] = v_cond[i]
-
-        # # accepted = np.random.uniform() < acceptance_probability
-
-        # # x_prime[~accepted] = x_cond[~accepted]
-        # # v_prime[~accepted] = v_cond[~accepted]
+                accepted[i] = hmc_accept_reject(self.target.logpdf, x_cond[i], x_prime[i], v_cond[i], v_prime[i])
+            x_prime[~accepted] = x_cond[~accepted]
+            v_prime[~accepted] = v_cond[~accepted]
 
         return x_prime, v_prime, T
 

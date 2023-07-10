@@ -1,6 +1,8 @@
 import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
+from .accept_reject import rw_accept_reject
+
 
 class RandomWalkProposal:
     """Random Walk Proposal
@@ -39,18 +41,11 @@ class RandomWalkProposal:
         N = len(x_cond)
         x_proposed = x_cond + self.dist.rvs(N)
 
-        # Calculate the acceptance ratio
-        log_acceptance_ratio = (
-            self.target.logpdf(x_proposed, phi=phi)
-            - self.target.logpdf(x_cond, phi=phi)
-            + self.logpdf(x_cond, x_proposed)
-            - self.logpdf(x_proposed, x_cond)
+        accepted = rw_accept_reject(
+            self.target.logpdf, self.logpdf, x_cond, x_proposed, phi=phi
         )
 
-        if self.accept_reject:
-            # Accept or reject the proposed sample
-            accepted = np.log(np.random.uniform()) < log_acceptance_ratio
-            x_proposed[~accepted] = x_cond[~accepted]
+        x_proposed[~accepted] = x_cond[~accepted]
     
         return x_proposed
 

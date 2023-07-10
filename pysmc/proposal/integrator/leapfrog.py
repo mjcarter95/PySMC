@@ -1,6 +1,8 @@
 import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
+from ..accept_reject import hmc_accept_reject
+
 
 class LeapfrogIntegrator:
     """Leapfrog integrator for continuous target distributions.
@@ -37,8 +39,12 @@ class LeapfrogIntegrator:
         Returns:
         
         """
+        if self.comm is None or self.comm.Get_rank() == 0:
+            print(f"Adapting initial step-size with {n_samples} samples, {n_leapfrog_steps} leapfrog steps and threshold {threshold}")
+    
         min_step_size = 1e-3
         dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
+    
         while True:
             if self.step_size < min_step_size:
                 self.step_size = min_step_size
@@ -54,20 +60,14 @@ class LeapfrogIntegrator:
                 for _ in range(1, n_leapfrog_steps):
                     x_prime, v_prime, grad_x_prime = self.step(x_prime, v_prime, grad_x_prime)
 
-            grad_x_prime[np.isnan(grad_x_prime)] = np.inf
-            if np.all(np.isinf(grad_x_prime)):
-                self.step_size *= 0.5
-                continue
+                grad_x_prime[np.isnan(grad_x_prime)] = np.inf
+                if np.all(np.isinf(grad_x_prime)):
+                    self.step_size *= 0.5
+                    continue
 
             accepted = [False] * 100
             for i in range(n_samples):
-                U = self.target.logpdf(x_prime[i]) - (0.5 * np.dot(v_prime[i], v_prime[i]))
-                K = self.target.logpdf(x[i]) - (0.5 * np.dot(v[i], v[i]))
-                acceptance_ratio = np.exp(U - K)
-                acceptance_probability = min(1., acceptance_ratio)
-
-                if np.random.uniform() <  acceptance_probability:
-                    accepted[i] = True
+                accepted[i] = hmc_accept_reject(self.target.logpdf, x[i], x_prime[i], v[i], v_prime[i])
 
             n_accepted = np.sum(accepted)
             acceptance_rate = n_accepted / n_samples
@@ -82,7 +82,6 @@ class LeapfrogIntegrator:
 
         if self.comm is None or self.comm.Get_rank() == 0:
             print(f"Found initial step size: {self.step_size}")
-
 
     def adapt_step_size(self, x_cond, x_new):
         Tol = 1e-4
