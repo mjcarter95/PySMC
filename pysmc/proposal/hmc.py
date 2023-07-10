@@ -3,7 +3,7 @@ from typing import Tuple
 import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
-from .accept_reject import hmc_accept_reject
+from .utils import hmc_accept_reject
 
 
 class HMCProposal:

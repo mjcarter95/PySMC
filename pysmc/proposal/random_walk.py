@@ -1,7 +1,7 @@
 import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
-from .accept_reject import rw_accept_reject
+from .utils import rw_accept_reject
 
 
 class RandomWalkProposal:
