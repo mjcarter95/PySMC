@@ -31,6 +31,7 @@ class HMCProposal:
         integrator,
         random_num_steps: bool = False,
         accept_reject: bool = False,
+        rng = np.random.default_rng(),
     ):
         self.target = target
         self.num_steps = num_steps
@@ -39,7 +40,7 @@ class HMCProposal:
         self.random_num_steps = random_num_steps
         self.accept_reject = accept_reject
 
-        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
+        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim), rng=rng)
 
     def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """
@@ -59,7 +60,7 @@ class HMCProposal:
 
         # Determine the number of leapfrog steps to take
         if self.random_num_steps:
-            num_steps = int(np.ceil(np.random.exponential(scale=self.num_steps)))
+            num_steps = int(np.ceil(self.rng.exponential(scale=self.num_steps)))
         else:
             num_steps = self.num_steps
         T = num_steps * self.integrator.step_size
@@ -75,7 +76,7 @@ class HMCProposal:
         if self.accept_reject:
             accepted = np.array([False] * len(x_prime))
             for i in range(len(x_prime)):
-                accepted[i] = hmc_accept_reject(self.target.logpdf, x_cond[i], x_prime[i], v_cond[i], v_prime[i])
+                accepted[i] = hmc_accept_reject(self.target.logpdf, x_cond[i], x_prime[i], v_cond[i], v_prime[i], rng=self.rng)
             x_prime[~accepted] = x_cond[~accepted]
             v_prime[~accepted] = v_cond[~accepted]
 

@@ -15,14 +15,15 @@ class RandomWalkProposal:
     """
 
     def __init__(
-        self, target, cov: float = 1.0, accept_reject: bool = False
+        self, target, cov: float = 1.0, accept_reject: bool = False, rng=np.random.default_rng()
     ):
         self.target = target  # Target distribution of interest
         self.cov = cov  # Covariance of the Gaussian noise
         self.accept_reject = accept_reject  # Whether to accept or reject the proposed sample
+        self.rng = rng  # Random number generator
 
         cov_matrix = np.multiply(np.eye(self.target.dim), self.cov)
-        self.dist = multivariate_normal(np.zeros(self.target.dim), cov_matrix)
+        self.dist = multivariate_normal(np.zeros(self.target.dim), cov_matrix, seed=self.rng)
 
     def rvs(self, x_cond, N: int, phi: float = 1.0):
         """
@@ -41,11 +42,13 @@ class RandomWalkProposal:
         N = len(x_cond)
         x_proposed = x_cond + self.dist.rvs(N)
 
-        accepted = rw_accept_reject(
-            self.target.logpdf, self.logpdf, x_cond, x_proposed, phi=phi
-        )
 
-        x_proposed[~accepted] = x_cond[~accepted]
+        if self.accept_reject:
+            accepted = rw_accept_reject(
+                self.target.logpdf, self.logpdf, x_cond, x_proposed, phi=phi, rng=self.rng
+            )
+
+            x_proposed[~accepted] = x_cond[~accepted]
     
         return x_proposed
 

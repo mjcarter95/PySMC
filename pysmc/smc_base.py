@@ -31,7 +31,7 @@ class SMCBase:
         lkernel=None,
         recycling=None,
         verbose: bool = False,
-        seed: int = None,
+        rng = np.random.default_rng(),
         comm = None,
     ):
         self.K = K  # Number of iterations
@@ -43,7 +43,7 @@ class SMCBase:
         self.lkernel = lkernel  # L-kernel distribution
         self.recycling = recycling  # Recycling scheme
         self.verbose = verbose  # Show stdout
-        self.seed = seed  # Random seed
+        self.rng = rng  # Random number generator
         self.comm = comm  # MPI communicator
     
         if comm and mpi4py_installed:
@@ -144,7 +144,7 @@ class SMCBase:
         # Resample x
         if self.comm and mpi4py_installed:
             if mpi_systematic_resampling_installed:
-                x_new, logw_new = systematic_resample.resample(x, wn, self.N, self.N_local, self.comm, log_likelihood=log_likelihood)
+                x_new, logw_new = systematic_resample.resample(x, wn, self.N, self.N_local, self.comm, log_likelihood=log_likelihood, rng=self.rng)
                 return x_new, logw_new
             else:
                 _x = self.comm.gather(x, root=0)
@@ -155,7 +155,7 @@ class SMCBase:
                         _x = np.vstack(_x)
                         _wn = np.hstack(_wn)
                         i = np.linspace(0, self.N - 1, self.N, dtype=int)
-                        i_new = np.random.choice(i, self.N, p=_wn)
+                        i_new = self.rng.choice(i, self.N, p=_wn)
                         _x_new = _x[i_new]
                     else:
                         _x_new = None
@@ -168,7 +168,7 @@ class SMCBase:
                 x_new = self.comm.scatter(sendbuf, root=0)
         else:
             i = np.linspace(0, self.N_local-1, self.N_local, dtype=int)
-            i_new = np.random.choice(i, self.N, p=wn)
+            i_new = self.rng.choice(i, self.N, p=wn)
             x_new = x[i_new]
 
         # Determine new weights

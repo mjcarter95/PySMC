@@ -48,7 +48,7 @@ class HMCSMCSampler(SMCBase):
         lkernel=None,
         recycling=None,
         verbose: bool = False,
-        seed: int = None,
+        rng = np.random.default_rng(),
         comm=None,
     ):
         SMCBase.__init__(
@@ -62,13 +62,9 @@ class HMCSMCSampler(SMCBase):
             lkernel,
             recycling,
             verbose,
-            seed,
+            rng,
             comm,
         )
-
-        # Set the seed
-        if self.seed:
-            np.random.seed(self.seed)
 
     def sample(
         self,

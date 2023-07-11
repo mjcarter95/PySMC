@@ -2,7 +2,7 @@ import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
 
-def rw_accept_reject(target_logpdf, forward_kernel_logpdf, x_cond, x_proposed, phi=1.0):
+def rw_accept_reject(target_logpdf, forward_kernel_logpdf, x_cond, x_proposed, phi=1.0, rng=np.random.default_rng()):
     N = len(x_cond)
 
     # Calculate the acceptance ratio
@@ -14,24 +14,24 @@ def rw_accept_reject(target_logpdf, forward_kernel_logpdf, x_cond, x_proposed, p
     )
 
     # Accept or reject the proposed sample
-    accepted = np.log(np.random.uniform(size=N)) < log_acceptance_ratio
+    accepted = np.log(rng.uniform(size=N)) < log_acceptance_ratio
 
     return accepted
 
 
-def hmc_accept_reject(target_lpdf, x, x_prime, v, v_prime, phi=1.0):
+def hmc_accept_reject(target_lpdf, x, x_prime, v, v_prime, phi=1.0, rng=np.random.default_rng()):
     with np.errstate(all='ignore'):
         U = target_lpdf(x_prime, phi=phi) - (0.5 * np.dot(v_prime, v_prime))
         K = target_lpdf(x, phi=phi) - (0.5 * np.dot(v, v))
         acceptance_ratio = np.exp(U - K)
         acceptance_probability = min(1., acceptance_ratio)
 
-        if np.random.uniform() >  acceptance_probability or np.any(np.isinf(x_prime)):
+        if rng.uniform() >  acceptance_probability or np.any(np.isinf(x_prime)):
             return False
         return True
 
 
-def guess_initial_step_size(target, integrator, step_size=1.0, threshold=0.5, adapt_rate=0.8, n_samples=50, n_leapfrog_steps=5, comm=None):
+def guess_initial_step_size(target, integrator, step_size=1.0, threshold=0.5, adapt_rate=0.8, n_samples=50, n_leapfrog_steps=5, rng=np.random.default_rng(), comm=None):
     """
     Guess the initial step size for the leapfrog integrator.
 
@@ -52,7 +52,7 @@ def guess_initial_step_size(target, integrator, step_size=1.0, threshold=0.5, ad
         print(f"Adapting initial step-size with {n_samples} samples, {n_leapfrog_steps} leapfrog steps and threshold {threshold}")
 
     min_step_size = 1e-3
-    dist = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
+    dist = multivariate_normal(np.zeros(target.dim), np.eye(target.dim), seed=rng)
 
     while True:
         if step_size < min_step_size:
@@ -77,7 +77,7 @@ def guess_initial_step_size(target, integrator, step_size=1.0, threshold=0.5, ad
 
         accepted = [False] * 100
         for i in range(n_samples):
-            accepted[i] = hmc_accept_reject(target.logpdf, x[i], x_prime[i], v[i], v_prime[i])
+            accepted[i] = hmc_accept_reject(target.logpdf, x[i], x_prime[i], v[i], v_prime[i], rng=rng)
 
         n_accepted = np.sum(accepted)
         acceptance_rate = n_accepted / n_samples

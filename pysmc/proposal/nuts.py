@@ -37,13 +37,15 @@ class NUTSProposal:
         momentum_proposal,
         integrator,
         accept_reject: bool = False,
+        rng = np.random.default_rng(),
     ):
         self.target = target
         self.momentum_proposal = momentum_proposal
         self.integrator = integrator
         self.accept_reject = accept_reject
+        self.rng = rng
 
-        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
+        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim), seed=rng)
 
     def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """
@@ -72,7 +74,7 @@ class NUTSProposal:
         if self.accept_reject:
             accepted = np.array([False] * len(x_prime))
             for i in range(len(x_prime)):
-                accepted[i] = hmc_accept_reject(self.target.logpdf, x_cond[i], x_prime[i], v_cond[i], v_prime[i])
+                accepted[i] = hmc_accept_reject(self.target.logpdf, x_cond[i], x_prime[i], v_cond[i], v_prime[i], rng=self.rng)
             x_prime[~accepted] = x_cond[~accepted]
             v_prime[~accepted] = v_cond[~accepted]
 
@@ -90,7 +92,7 @@ class NUTSProposal:
         #joint lnp of x and momentum r
         logp = self.target.logpdf(x0, phi=phi)    
         self.H0 = logp - 0.5 * np.dot(v0, v0.T)            
-        logu = float(self.H0 - np.random.exponential(1))
+        logu = float(self.H0 - self.rng.exponential(1))
         
         # initialize the tree 
         x = x0
@@ -111,7 +113,7 @@ class NUTSProposal:
 
         while (stop == 0):
             # Choose a direction. -1 = backwards, 1 = forwards.
-            direction = int(2 * (np.random.uniform(0,1) < 0.5) - 1)
+            direction = int(2 * (self.rng.uniform(0,1) < 0.5) - 1)
 
             if (direction == -1):
                 xminus, vminus, gradminus, _, _, _, xprime, vprime, logpprime, nprime, stopprime, tminus, _, tprime = self.build_tree(xminus, vminus, gradminus, logu, direction, depth, tminus, phi)
@@ -120,7 +122,7 @@ class NUTSProposal:
 
             # Use Metropolis-Hastings to decide whether or not to move to a
             # point from the half-tree we just generated.
-            if (stopprime == 0 and np.random.uniform() < min(1., float(nprime) / float(n))):
+            if (stopprime == 0 and self.rng.uniform() < min(1., float(nprime) / float(n))):
                 x = xprime
                 v = vprime
                 t = tprime
@@ -167,7 +169,7 @@ class NUTSProposal:
                 else:
                     _, _, _, xplus, vplus, gradplus, xprime2, vprime2, logpprime2, nprime2, stopprime2, _, tplus, tprime2       = self.build_tree(xplus, vplus, gradplus, logu, direction, depth - 1, tplus, temperature)           
                
-                if (np.random.uniform() < (float(nprime2) / max(float(int(nprime) + int(nprime2)), 1.))):
+                if (self.rng.uniform() < (float(nprime2) / max(float(int(nprime) + int(nprime2)), 1.))):
                     xprime = xprime2
                     logpprime = logpprime2
                     vprime = vprime2
