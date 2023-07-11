@@ -292,10 +292,6 @@ class HMCSMCSampler(SMCBase):
             elif isinstance(self.recycling, BNCRecycling):
                 self.recycling_constant[self.K] = self.recycling.constant(logw, wn, x_new, x, k)
 
-        # Calculate estimates at final iteration
-        # Normalise importance weights and calculate the log likelihood
-        wn, self.log_likelihood[self.K] = self.normalise_weights(logw)
-
         # Estimate the mean and variance of the target distribution
         self.mean_estimate[self.K], self.variance_estimate[self.K] = self.estimate(x, wn)
 

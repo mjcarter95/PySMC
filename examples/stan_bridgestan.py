@@ -10,10 +10,13 @@ from scipy.stats import multivariate_normal
 
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
+from pysmc.proposal.utils import guess_initial_step_size
 from pysmc.recycling.ess import ESSRecycling
+from pysmc.recycling.nc import NCRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
@@ -29,15 +32,16 @@ except ImportError:
 sns.set_style("whitegrid")
 
 TEST_RW = True
-TEST_HMC = True
+TEST_HMC = False
 TEST_NUTS = True
-RAND_SEED = None
 VERBOSE = False
 
 
 def main(comm, my_rank):
+    rng = np.random.RandomState(16 * my_rank)
+
     # Sampler configuration
-    N = 2**8
+    N = 2**7
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
@@ -78,15 +82,15 @@ def main(comm, my_rank):
     else:
         num_steps = 10
     
-    if model_config is not None and "step_size" in model_config.keys():
-        step_size = model_config["step_size"]
-    else:
-        step_size = 0.1
+    # if model_config is not None and "step_size" in model_config.keys():
+    #     step_size = model_config["step_size"]
+    # else:
+    step_size = 0.5
 
     if model_config is not None and "rw_cov" in model_config.keys():
         rw_cov = model_config["rw_cov"]
     else:
-        rw_cov = 1.0
+        rw_cov = 0.5
 
     # Load Stan model
     target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
@@ -106,11 +110,11 @@ def main(comm, my_rank):
 
     # Initialize samplers
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
-    sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+    sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     lkernel = ForwardLKernel(target=target)
+    # lkernel = GaussianApproxLKernel(N=N, target=target)
     recycling = ESSRecycling(K=K, target=target, comm=comm)
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    integrator = LeapfrogIntegrator(target=target, step_size=step_size)
+    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
 
     if TEST_RW:
         if comm is None or (comm is not None and my_rank == 0):
@@ -119,6 +123,7 @@ def main(comm, my_rank):
         forward_kernel = RandomWalkProposal(
             target=target,
             cov=rw_cov,
+            rng=rng,
         )
 
         rw_smcs = RWSMCSampler(
@@ -130,11 +135,14 @@ def main(comm, my_rank):
             lkernel= None if isinstance(lkernel, ForwardLKernel) else lkernel,
             recycling=recycling,
             verbose=VERBOSE,
-            seed=RAND_SEED,
+            rng=rng,
             comm=comm,
         )
 
         rw_smcs.sample()
+
+        print(rw_smcs.mean_estimate[-1])
+
 
         if comm is None or (comm is not None and my_rank == 0):
             print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
@@ -155,149 +163,151 @@ def main(comm, my_rank):
             lkernel="asymptotic",
             recycling=recycling,
             verbose=VERBOSE,
-            seed=RAND_SEED,
+            rng=rng,
             comm=comm,
         )
 
-        tempered_rw_smcs.sample()
+        # tempered_rw_smcs.sample()
 
-        if comm is None or (comm is not None and my_rank == 0):
-            print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")
+        # if comm is None or (comm is not None and my_rank == 0):
+        #     print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")
 
-        if (comm is not None and my_rank == 0) or comm is None:
-            ## Create RW plots
-            # Plot mean estimates
-            fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+        # if (comm is not None and my_rank == 0) or comm is None:
+        #     ## Create RW plots
+        #     # Plot mean estimates
+        #     fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+        #     ax = ax.flatten()
 
-            for i in range(num_plots):
-                ax[i].plot(rw_smcs.mean_estimate[:, i], label="Unrecycled")
-                ax[i].plot(rw_smcs.recycled_mean_estimate[:, i], label="Recycled")
-                ax[i].plot(tempered_rw_smcs.mean_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
-                ax[i].plot(tempered_rw_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Tempered, Recycled")
-                ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
-                ax[i].set_title(target.param_names[i])
+        #     for i in range(num_plots):
+        #         ax[i].plot(rw_smcs.mean_estimate[:, i], label="Unrecycled")
+        #         ax[i].plot(rw_smcs.recycled_mean_estimate[:, i], label="Recycled")
+        #         ax[i].plot(tempered_rw_smcs.mean_estimate[:, i], linestyle="--", label="Tempered, Unrecycled")
+        #         ax[i].plot(tempered_rw_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Tempered, Recycled")
+        #         ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
+        #         ax[i].set_title(target.param_names[i])
             
-            # Create a single legend for all
-            handles, labels = ax[0].get_legend_handles_labels()
-            fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
+        #     # Create a single legend for all
+        #     handles, labels = ax[0].get_legend_handles_labels()
+        #     fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
 
-            # Hide empty subplots
-            for i in range(num_plots, num_rows * num_cols):
-                ax[i].axis("off")
+        #     # Hide empty subplots
+        #     for i in range(num_plots, num_rows * num_cols):
+        #         ax[i].axis("off")
 
-            fig.suptitle(f"RW Mean Estimates")
+        #     fig.suptitle(f"RW Mean Estimates")
 
-            plt.tight_layout()
-            plt.savefig(f"{model_name}_rw_mean_estimates.png")
-            plt.close()
+        #     plt.tight_layout()
+        #     plt.savefig(f"{model_name}_rw_mean_estimates.png")
+        #     plt.close()
 
-            # Calculate RMSE of mean
-            rw_rmse = np.sqrt(np.sum((rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
-            rw_recycled_rmse = np.sqrt(np.sum((rw_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
-            tempered_rw_rmse = np.sqrt(np.sum((tempered_rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
-            tempered_rw_recycled_rmse = np.sqrt(np.sum((tempered_rw_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+        #     # Calculate RMSE of mean
+        #     rw_rmse = np.sqrt(np.sum((rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
+        #     rw_recycled_rmse = np.sqrt(np.sum((rw_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+        #     tempered_rw_rmse = np.sqrt(np.sum((tempered_rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
+        #     tempered_rw_recycled_rmse = np.sqrt(np.sum((tempered_rw_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
 
-            fig, ax = plt.subplots()
-            ax.plot(rw_rmse, label="Unrecycled")
-            ax.plot(rw_recycled_rmse, label="Recycled")
-            ax.plot(tempered_rw_rmse, linestyle="--", label="Tempered, Unrecycled")
-            ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Tempered, Recycled")
-            ax.set_title("RW RMSE")
-            ax.set_xlabel("Iteration")
-            ax.set_ylabel("RMSE")
-            ax.legend()
+        #     fig, ax = plt.subplots()
+        #     ax.plot(rw_rmse, label="Unrecycled")
+        #     ax.plot(rw_recycled_rmse, label="Recycled")
+        #     ax.plot(tempered_rw_rmse, linestyle="--", label="Tempered, Unrecycled")
+        #     ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Tempered, Recycled")
+        #     ax.set_title("RW RMSE")
+        #     ax.set_xlabel("Iteration")
+        #     ax.set_ylabel("RMSE")
+        #     ax.legend()
 
-            plt.tight_layout()
-            plt.savefig(f"{model_name}_rw_rmse.png")
-            plt.close()
+        #     plt.tight_layout()
+        #     plt.savefig(f"{model_name}_rw_rmse.png")
+        #     plt.close()
 
-            # Plot variance estimates
-            fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+        #     # Plot variance estimates
+        #     fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+        #     ax = ax.flatten()
 
-            for i in range(num_plots):
-                ax[i].plot(np.sqrt(rw_smcs.variance_estimate[:, i]), label="Unrecycled")
-                ax[i].plot(np.sqrt(rw_smcs.recycled_variance_estimate[:, i]), label="Recycled")
-                ax[i].plot(np.sqrt(tempered_rw_smcs.variance_estimate[:, i]), linestyle="--", label="Tempered, Unrecycled")
-                ax[i].plot(np.sqrt(tempered_rw_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Tempered, Recycled")
-                ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
-                ax[i].set_title(target.param_names[i])
+        #     for i in range(num_plots):
+        #         ax[i].plot(np.sqrt(rw_smcs.variance_estimate[:, i]), label="Unrecycled")
+        #         ax[i].plot(np.sqrt(rw_smcs.recycled_variance_estimate[:, i]), label="Recycled")
+        #         ax[i].plot(np.sqrt(tempered_rw_smcs.variance_estimate[:, i]), linestyle="--", label="Tempered, Unrecycled")
+        #         ax[i].plot(np.sqrt(tempered_rw_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Tempered, Recycled")
+        #         ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
+        #         ax[i].set_title(target.param_names[i])
 
-            # Create a single legend for all
-            handles, labels = ax[0].get_legend_handles_labels()
-            fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
+        #     # Create a single legend for all
+        #     handles, labels = ax[0].get_legend_handles_labels()
+        #     fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
 
-            # Hide empty subplots
-            for i in range(num_plots, num_rows * num_cols):
-                ax[i].axis("off")
+        #     # Hide empty subplots
+        #     for i in range(num_plots, num_rows * num_cols):
+        #         ax[i].axis("off")
 
-            fig.suptitle(f"RW SD Estimates")
+        #     fig.suptitle(f"RW SD Estimates")
 
-            plt.tight_layout()
-            plt.savefig(f"{model_name}_rw_var_estimates.png")
-            plt.close()
+        #     plt.tight_layout()
+        #     plt.savefig(f"{model_name}_rw_var_estimates.png")
+        #     plt.close()
 
-            # Calculate RMSE of standard deviation
-            rw_rmse = np.sqrt(np.sum((np.sqrt(rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
-            rw_recycled_rmse = np.sqrt(np.sum((np.sqrt(rw_smcs.recycled_variance_estimate) - true_var) ** 2, axis=1))
-            tempered_rw_rmse = np.sqrt(np.sum((np.sqrt(tempered_rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
-            tempered_rw_recycled_rmse = np.sqrt(np.sum((np.sqrt(tempered_rw_smcs.recycled_variance_estimate) - true_var) ** 2, axis=1))
+        #     # Calculate RMSE of standard deviation
+        #     rw_rmse = np.sqrt(np.sum((np.sqrt(rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
+        #     rw_recycled_rmse = np.sqrt(np.sum((np.sqrt(rw_smcs.recycled_variance_estimate) - true_var) ** 2, axis=1))
+        #     tempered_rw_rmse = np.sqrt(np.sum((np.sqrt(tempered_rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
+        #     tempered_rw_recycled_rmse = np.sqrt(np.sum((np.sqrt(tempered_rw_smcs.recycled_variance_estimate) - true_var) ** 2, axis=1))
 
-            fig, ax = plt.subplots()
-            ax.plot(rw_rmse, label="Unrecycled")
-            ax.plot(rw_recycled_rmse, label="Recycled")
-            ax.plot(tempered_rw_rmse, linestyle="--", label="Tempered, Unrecycled")
-            ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Tempered, Recycled")
-            ax.set_title("RW RMSE")
-            ax.set_xlabel("Iteration")
-            ax.set_ylabel("RMSE")
-            ax.legend()
+        #     fig, ax = plt.subplots()
+        #     ax.plot(rw_rmse, label="Unrecycled")
+        #     ax.plot(rw_recycled_rmse, label="Recycled")
+        #     ax.plot(tempered_rw_rmse, linestyle="--", label="Tempered, Unrecycled")
+        #     ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Tempered, Recycled")
+        #     ax.set_title("RW RMSE")
+        #     ax.set_xlabel("Iteration")
+        #     ax.set_ylabel("RMSE")
+        #     ax.legend()
 
-            plt.tight_layout()
-            plt.savefig(f"{model_name}_rw_var_rmse.png")
-            plt.close()
+        #     plt.tight_layout()
+        #     plt.savefig(f"{model_name}_rw_var_rmse.png")
+        #     plt.close()
 
-            # Plot temperature schedule
-            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(rw_smcs.phi, label="Untempered")
-            ax.plot(tempered_rw_smcs.phi, linestyle="--", label="Tempered")
-            fig.suptitle(f"RW Temperature Schedule")
-            ax.set_xlabel("Iteration")
-            ax.set_ylabel("Temperature")
-            ax.legend()
-            plt.tight_layout()
-            plt.savefig(f"{model_name}_rw_phi.png")
-            plt.close()
+        #     # Plot temperature schedule
+        #     fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        #     ax.plot(rw_smcs.phi, label="Untempered")
+        #     ax.plot(tempered_rw_smcs.phi, linestyle="--", label="Tempered")
+        #     fig.suptitle(f"RW Temperature Schedule")
+        #     ax.set_xlabel("Iteration")
+        #     ax.set_ylabel("Temperature")
+        #     ax.legend()
+        #     plt.tight_layout()
+        #     plt.savefig(f"{model_name}_rw_phi.png")
+        #     plt.close()
 
-            # Plot ESS
-            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(rw_smcs.ess, label="Untempered")
-            ax.plot(tempered_rw_smcs.ess, linestyle="--", label="Tempered")
-            ax.axhline(N / 2, linestyle=":", color="red", label="ESS = N / 2")
-            fig.suptitle(f"RW ESS")
-            ax.set_xlabel("Iteration")
-            ax.set_ylabel("ESS")
-            ax.legend()
-            plt.tight_layout()
-            plt.savefig(f"{model_name}_rw_ess.png")
-            plt.close()
+        #     # Plot ESS
+        #     fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        #     ax.plot(rw_smcs.ess, label="Untempered")
+        #     ax.plot(tempered_rw_smcs.ess, linestyle="--", label="Tempered")
+        #     ax.axhline(N / 2, linestyle=":", color="red", label="ESS = N / 2")
+        #     fig.suptitle(f"RW ESS")
+        #     ax.set_xlabel("Iteration")
+        #     ax.set_ylabel("ESS")
+        #     ax.legend()
+        #     plt.tight_layout()
+        #     plt.savefig(f"{model_name}_rw_ess.png")
+        #     plt.close()
 
-            # Acceptance rate
-            fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(rw_smcs.acceptance_rate, label="Untempered")
-            ax.plot(tempered_rw_smcs.acceptance_rate, linestyle="--", label="Tempered")
-            fig.suptitle(f"RW Acceptance Rate")
-            ax.set_xlabel("Iteration")
-            ax.set_ylabel("Acceptance Rate")
-            ax.legend()
-            plt.tight_layout()
-            plt.savefig(f"{model_name}_rw_acceptance_rate.png")
-            plt.close()
+        #     # Acceptance rate
+        #     fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        #     ax.plot(rw_smcs.acceptance_rate, label="Untempered")
+        #     ax.plot(tempered_rw_smcs.acceptance_rate, linestyle="--", label="Tempered")
+        #     fig.suptitle(f"RW Acceptance Rate")
+        #     ax.set_xlabel("Iteration")
+        #     ax.set_ylabel("Acceptance Rate")
+        #     ax.legend()
+        #     plt.tight_layout()
+        #     plt.savefig(f"{model_name}_rw_acceptance_rate.png")
+        #     plt.close()
 
     if TEST_HMC:
         if comm is None or (comm is not None and my_rank == 0):
             print("\n\nTesting HMC")
+
+        integrator = LeapfrogIntegrator(target=target, step_size=step_size, comm=comm)
 
         forward_kernel = HMCProposal(
             target=target,
@@ -315,7 +325,7 @@ def main(comm, my_rank):
             lkernel=lkernel,
             recycling=recycling,
             verbose=VERBOSE,
-            seed=RAND_SEED,
+            rng=rng,
             comm=comm,
         )
 
@@ -342,7 +352,7 @@ def main(comm, my_rank):
             lkernel="asymptotic",
             recycling=recycling,
             verbose=VERBOSE,
-            seed=RAND_SEED,
+            rng=rng,
             comm=comm,
         )
 
@@ -480,10 +490,14 @@ def main(comm, my_rank):
         if comm is None or (comm is not None and my_rank == 0):
             print("\n\nTesting NUTS")
 
+        integrator = LeapfrogIntegrator(target=target, step_size=step_size, comm=comm)
+        integrator.step_size = guess_initial_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, comm=comm)
         forward_kernel = NUTSProposal(
             target=target,
             momentum_proposal=momentum_proposal,
             integrator=integrator,
+            accept_reject=True,
+            rng=rng,
         )
 
         nuts_smcs = HMCSMCSampler(
@@ -495,11 +509,16 @@ def main(comm, my_rank):
             lkernel=lkernel,
             recycling=recycling,
             verbose=VERBOSE,
-            seed=RAND_SEED,
+            rng=rng,
             comm=comm,
         )
 
         nuts_smcs.sample()
+
+        print(nuts_smcs.mean_estimate[-1])
+
+        import sys
+        sys.exit()
 
         if comm is None or (comm is not None and my_rank == 0):
             print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
@@ -521,11 +540,13 @@ def main(comm, my_rank):
             lkernel="asymptotic",
             recycling=recycling,
             verbose=VERBOSE,
-            seed=RAND_SEED,
+            rng=rng,
             comm=comm,
         )
 
-        tempered_nuts_smcs.sample()
+        tempered_nuts_smcs.sample(
+            rejected_samples=True,
+        )
 
         if comm is None or (comm is not None and my_rank == 0):
             print(f"\nFinished sampling in {tempered_nuts_smcs.run_time} seconds")
