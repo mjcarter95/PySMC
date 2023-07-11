@@ -1,11 +1,19 @@
 import autograd.numpy as np
 
 
-class DiagonalMMAdaption:
-    def __init__(self, comm=None):
-        self.comm = comm
+def adapt(x, step_size):
+    """ 
+    Adapt the step size of the leapfrog integrator using the diagonal
+    mass matrix of the set of samples `x`.
 
-    def adapt(self, x):
-        cov = np.cov(np.transpose(x))
+    Args:
+        x: Set of samples.
 
-        return np.linalg.inv(cov)
+    Returns:
+        Adapted step size.
+    """
+    
+    cov = np.cov(np.transpose(x))
+    scale = 1 / np.sqrt(np.diag(cov))
+
+    return step_size * scale

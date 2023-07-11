@@ -20,14 +20,15 @@ def rw_accept_reject(target_logpdf, forward_kernel_logpdf, x_cond, x_proposed, p
 
 
 def hmc_accept_reject(target_lpdf, x, x_prime, v, v_prime, phi=1.0):
-    U = target_lpdf(x_prime, phi=phi) - (0.5 * np.dot(v_prime, v_prime))
-    K = target_lpdf(x, phi=phi) - (0.5 * np.dot(v, v))
-    acceptance_ratio = np.exp(U - K)
-    acceptance_probability = min(1., acceptance_ratio)
+    with np.errstate(all='ignore'):
+        U = target_lpdf(x_prime, phi=phi) - (0.5 * np.dot(v_prime, v_prime))
+        K = target_lpdf(x, phi=phi) - (0.5 * np.dot(v, v))
+        acceptance_ratio = np.exp(U - K)
+        acceptance_probability = min(1., acceptance_ratio)
 
-    if np.random.uniform() >  acceptance_probability or np.any(np.isinf(x_prime)):
-        return False
-    return True
+        if np.random.uniform() >  acceptance_probability or np.any(np.isinf(x_prime)):
+            return False
+        return True
 
 
 def guess_initial_step_size(target, integrator, step_size=1.0, threshold=0.5, adapt_rate=0.8, n_samples=50, n_leapfrog_steps=5, comm=None):
@@ -60,11 +61,12 @@ def guess_initial_step_size(target, integrator, step_size=1.0, threshold=0.5, ad
 
         x = dist.rvs(n_samples)
         v = dist.rvs(n_samples)
-        grad_x = target.logpdfgrad(x)
-
-        x_prime, v_prime, grad_x_prime = integrator.step(x, v, grad_x)
 
         with np.errstate(all='ignore'):
+            grad_x = target.logpdfgrad(x)
+
+            x_prime, v_prime, grad_x_prime = integrator.step(x, v, grad_x)
+
             for _ in range(1, n_leapfrog_steps):
                 x_prime, v_prime, grad_x_prime = integrator.step(x_prime, v_prime, grad_x_prime)
 
