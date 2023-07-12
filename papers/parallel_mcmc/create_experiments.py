@@ -32,7 +32,7 @@ def main():
     gold_standards = list(GOLD_STANDARD_DIR.glob("**/*.json"))
     print(f"There are {len(list(benchmark_models))} benchmark models, {len(list(example_models))} example models, and {len(list(gold_standards))} gold standards")
 
-    models = benchmark_models + example_models
+    models = benchmark_models # + example_models
     filtered_models = []
     for model in models:
         for gold_standard in gold_standards:

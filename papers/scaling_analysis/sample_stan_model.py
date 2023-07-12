@@ -93,7 +93,7 @@ def smcs_hyperparams():
 #############################################
 
 VERBOSE = False
-RAND_SEED = None
+SEED = 5
 
 
 def parse_args():
@@ -163,7 +163,10 @@ def main(args, comm, my_rank):
     # Test combinations
     for i, hyperparam in enumerate(hyperparams):
         for mc_run in range(N_MC_RUNS):
+            rng = np.random.RandomState(SEED * mc_run * my_rank)
+
             hyperparam_str = "/".join([str(h) for h in hyperparam])
+            hyperparam_str = f"{mc_run}/{hyperparam_str}"
             hyperparam_output = Path.joinpath(output_dir, hyperparam_str, str(mc_run))
 
             # Check if all outputs exist
@@ -206,15 +209,15 @@ def main(args, comm, my_rank):
 
             # Set momentum proposal
             if hyperparam[4] == "gaussian":
-                momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+                momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
             elif hyperparam[4] == "studentt":
-                momentum_proposal = multivariate_t(loc=np.zeros(target.dim), df=4)
+                momentum_proposal = multivariate_t(loc=np.zeros(target.dim), df=4, seed=rng)
 
             # Set sample proposal
             if hyperparam[5] == "gaussian":
-                sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+                sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
             elif hyperparam[5] == "studentt":
-                sample_proposal = multivariate_t(loc=np.zeros(target.dim), df=4)
+                sample_proposal = multivariate_t(loc=np.zeros(target.dim), df=4, seed=rng)
 
             # Set tempering
             if hyperparam[9]:
@@ -228,6 +231,7 @@ def main(args, comm, my_rank):
                 forward_kernel = RandomWalkProposal(
                     target=target,
                     accept_reject=hyperparam[8],
+                    rng=rng,
                 )
 
                 smcs = RWSMCSampler(
@@ -239,7 +243,7 @@ def main(args, comm, my_rank):
                     lkernel= None if isinstance(lkernel, ForwardLKernel) else lkernel,
                     recycling=recycling,
                     verbose=VERBOSE,
-                    seed=RAND_SEED,
+                    rng=rng,
                     comm=comm,
                 )
 
@@ -253,6 +257,7 @@ def main(args, comm, my_rank):
                         momentum_proposal=momentum_proposal,
                         integrator=integrator,
                         accept_reject=hyperparam[8],
+                        rng=rng,
                     )
                 elif hyperparam[6] == "nuts":
                     integrator = LeapfrogIntegrator(target=target, step_size=args.step_size)
@@ -262,6 +267,7 @@ def main(args, comm, my_rank):
                         momentum_proposal=momentum_proposal,
                         integrator=integrator,
                         accept_reject=hyperparam[8],
+                        rng=rng,
                     )
 
                 smcs = HMCSMCSampler(
@@ -274,7 +280,7 @@ def main(args, comm, my_rank):
                     lkernel=lkernel,
                     recycling=recycling,
                     verbose=VERBOSE,
-                    seed=RAND_SEED,
+                    rng=rng,
                     comm=comm,
                 )
 
