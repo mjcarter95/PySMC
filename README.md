@@ -29,7 +29,7 @@ python3 -m pip install -e .
 ```
 
 **NOTE**:
-- A Pythonic interface to Stan, such as [PyBindStan](https://github.com/mjcarter95/PyBindStan), must be installed in order to sample from Stan models. You can also leverage alternative Pythonic interfaces to Stan such as [cmdStanPy](https://github.com/stan-dev/cmdstanpy) and [BridgeStan](https://github.com/roualdes/bridgestan).
+- A Pythonic interface to Stan, such as [BridgeStan](https://github.com/roualdes/bridgestan) or [PyBindStan](https://github.com/mjcarter95/PyBindStan), must be installed in order to sample from Stan models. We recommend using BridgeStan.
 - MPI must be installed on your system to run in parallel. When running in parallel, the number of processes and samples used must be a power of two.
 - Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module, request access from Alessandro Varsi or Matthew Carter. If this module is not installed, resampling will occur centrally on rank zero.
 
@@ -37,7 +37,7 @@ python3 -m pip install -e .
 
 A number of example problems are provided in the `examples` folder.
 
-Example: A random walk SMC sampler can be applied to a user-defined target density as follows
+**Example: A random walk SMC sampler can be applied to a user-defined target density as follows**
 
 ```
 target = Target()
@@ -64,7 +64,7 @@ rw_smcs = RWSMCSampler(
 rw_smcs.sample()
 ```
 
-Note, it is also possible to sample in parallel using MPI
+**Sampling in parallel using MPI4Py**
 
 ```
 comm = MPI.COMM_WORLD
@@ -79,32 +79,56 @@ rw_smcs = RWSMCSampler(
 rw_smcs.sample()
 ```
 
-Sampling from a Stan model using PyBindStan
+**Sampling from a Stan model using PyBindStan**
 
 ```
-from pybindstan.model import Model
+from pysmc.model.bridgestan import StanModel
 
 
 # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-model_name = "arma"
+model_name = "normal_5d"
 
 # Load Stan model
 model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
 model_path = Path.joinpath(model_dir, f"{model_name}.stan")
-if model_path.exists():
-    with open(model_path, "r") as f:
-        stan_code = f.read()
-else:
+if not model_path.exists():
     raise FileNotFoundError(f"Stan model {model_name} not found.")
 
 # Check for data
 model_data_path = Path.joinpath(model_dir, f"{model_name}.json")
-if model_data_path.exists():
-    with open(model_data_path, "r") as f:
-        data = json.load(f)
+if not model_data_path.exists():
+    model_data_path = None
 
-target = StanModel(model_name=model_name, stan_code=stan_code, data=data)
+# Load Stan model
+target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
 
+```
+
+**Reproducible outputs wth Numpys `base_rng`**
+
+```
+sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+
+forward_kernel = RandomWalkProposal(
+    target=target,
+    cov=rw_cov,
+    rng=rng,
+)
+
+rw_smcs = RWSMCSampler(
+    K=K,
+    N=N,
+    target=target,
+    forward_kernel=forward_kernel,
+    sample_proposal=sample_proposal,
+    lkernel= None if isinstance(lkernel, ForwardLKernel) else lkernel,
+    recycling=recycling,
+    verbose=VERBOSE,
+    rng=rng,
+)
+
+rw_smcs.sample()
 ```
 
 ## Contributing to PySMC
