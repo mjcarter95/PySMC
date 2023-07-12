@@ -96,7 +96,7 @@ def smcs_hyperparams():
 #############################################
 
 VERBOSE = False
-RAND_SEED = None
+SEED = 10
 
 
 def parse_args():
