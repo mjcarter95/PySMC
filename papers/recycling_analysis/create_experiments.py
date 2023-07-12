@@ -64,7 +64,7 @@ def main():
 
                 #SBATCH -D /users/sgmcart3/volatile4/pysmc/papers/{EXPERIMENT_NAME}
                 #SBATCH --export=ALL
-                #SBATCH -J recycling_analysis_{model_name.replace("-", "_")}
+                #SBATCH -J {EXPERIMENT_NAME}_{model_name.replace("-", "_")}
                 #SBATCH -t {TIME_LIMIT}
                 #SBATCH -n {N_PROCS}
                 #SBATCH --mail-user={EMAIL}

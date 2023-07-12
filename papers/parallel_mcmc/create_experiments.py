@@ -5,7 +5,6 @@ from pathlib import Path
 ## EDIT THESE VARIABLES
 EXPERIMENT_NAME = "parallel_mcmc"  # Same as the directory for the paper
 EMAIL = "m.j.carter2@liverpool.ac.uk"
-N_PROCS = 32
 TIME_LIMIT = "24:00:00"
 PARTITIONS = "bighyp,nodes"
 
@@ -64,9 +63,9 @@ def main():
 
                 #SBATCH -D /users/sgmcart3/volatile4/pysmc/papers/{EXPERIMENT_NAME}
                 #SBATCH --export=ALL
-                #SBATCH -J recycling_analysis_{model_name.replace("-", "_")}
+                #SBATCH -J {EXPERIMENT_NAME}_{model_name.replace("-", "_")}
                 #SBATCH -t {TIME_LIMIT}
-                #SBATCH -n {N_PROCS}
+                #SBATCH -n 1
                 #SBATCH --mail-user={EMAIL}
                 #SBATCH --mail-type=ALL
                 #SBATCH -p {PARTITIONS}
@@ -74,14 +73,13 @@ def main():
                 SBATCH --exclusive
 
                 module load compilers/gcc/9.3.0
-                module load mpi/openmpi/4.1.1/gcc-9.3.0
                 module load apps/anaconda3/5.2.0-python37
 
                 module list
 
                 source activate {PYSMC_VENV_DIR}
 
-                mpirun -np {N_PROCS} python3 sample_stan_model.py --model {model_name} --model-dir {model_dir} --output-dir {_output_dir} --step-size {step_size}
+                python3 sample_stan_model.py --model {model_name} --model-dir {model_dir} --output-dir {_output_dir} --step-size {step_size}
                 """))
 
 

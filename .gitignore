@@ -12,6 +12,7 @@ build
 **/results
 **/slurm_out
 **/output
+*.sh
 
 # BrigeStan files
 *.so

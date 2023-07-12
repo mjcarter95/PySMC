@@ -10,8 +10,8 @@ from tqdm import tqdm
 
 sns.set_style("whitegrid")
 
-TEST_SUITE_DIR = Path("/mnt/large_storage/big_hypotheses/stan_test_suite")
-GOLD_STANDARD_DIR = Path("/mnt/large_storage/big_hypotheses/stan_test_suite/gold_standards")
+TEST_SUITE_DIR = Path("/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/Stan-Test-Suite")
+GOLD_STANDARD_DIR = Path(TEST_SUITE_DIR, "gold_standards")
 N_HYPERPARAMS = 12
 
 

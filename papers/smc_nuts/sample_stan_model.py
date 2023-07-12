@@ -317,4 +317,4 @@ def main(args, comm, my_rank):
 if __name__ == "__main__":
     args = parse_args()
 
-    main(args, comm=None, my_rank=None)
+    main(args, comm=None, my_rank=0)
