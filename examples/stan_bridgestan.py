@@ -301,6 +301,7 @@ def main(comm, my_rank):
             print("\n\nTesting HMC")
 
         integrator = LeapfrogIntegrator(target=target, step_size=step_size, comm=comm)
+        integrator.step_size = guess_initial_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, comm=comm)
 
         forward_kernel = HMCProposal(
             target=target,

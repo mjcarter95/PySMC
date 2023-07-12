@@ -26,6 +26,7 @@ from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.model.bridgestan import StanModel
+from pysmc.proposal.utils import guess_initial_step_size
 
 sns.set_style("whitegrid")
 
@@ -234,8 +235,11 @@ def main(args, comm, my_rank):
                 )
 
             elif hyperparam[6] == "hmc" or hyperparam[6] == "nuts":
+                integrator = LeapfrogIntegrator(target=target, step_size=args.step_size)
+                integrator.step_size = guess_initial_step_size(target, integrator, step_size=args.step_size, threshold=0.8, n_leapfrog_steps=5, comm=comm)
+
                 if hyperparam[6] == "hmc":
-                    integrator = LeapfrogIntegrator(target=target, step_size=args.step_size)
+                    
 
                     forward_kernel = HMCProposal(
                         target=target,
@@ -246,8 +250,6 @@ def main(args, comm, my_rank):
                         rng=rng,
                     )
                 elif hyperparam[6] == "nuts":
-                    integrator = LeapfrogIntegrator(target=target, step_size=args.step_size)
-
                     forward_kernel = NUTSProposal(
                         target=target,
                         momentum_proposal=momentum_proposal,
@@ -277,12 +279,12 @@ def main(args, comm, my_rank):
                     standard_args = json.load(f)
                 mean_estimates = pd.DataFrame(smcs.mean_estimate)
                 mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
-                mean_mse = np.mean((mean_estimates - standard_args["mean"])**2, axis=0)
+                mean_mse = np.mean((mean_estimates - standard_args["mean"])**2, axis=1)
                 mean_mse = pd.DataFrame([mean_mse])
                 mean_mse.to_csv(Path.joinpath(hyperparam_output, "mean_mse.csv"), index=False, header=False)
                 variance_estimates = pd.DataFrame(smcs.variance_estimate)
                 variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
-                variance_mse = np.mean((np.sqrt(variance_estimates) - standard_args["std"])**2, axis=0)
+                variance_mse = np.mean((np.sqrt(variance_estimates) - standard_args["std"])**2, axis=1)
                 variance_mse = pd.DataFrame([variance_mse])
                 variance_mse.to_csv(Path.joinpath(hyperparam_output, "variance_mse.csv"), index=False, header=False)
                 log_likelihoods = pd.DataFrame(smcs.log_likelihood)
@@ -302,12 +304,12 @@ def main(args, comm, my_rank):
                     recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"), index=False, header=False)
                     recycled_mean_estimates = pd.DataFrame(smcs.recycled_mean_estimate)
                     recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
-                    recycled_mean_mse = np.mean((recycled_mean_estimates - standard_args["mean"])**2, axis=0)
+                    recycled_mean_mse = np.mean((recycled_mean_estimates - standard_args["mean"])**2, axis=1)
                     recycled_mean_mse = pd.DataFrame([recycled_mean_mse])
                     recycled_mean_mse.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_mse.csv"), index=False, header=False)
                     recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
                     recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
-                    recycled_variance_mse = np.mean((np.sqrt(variance_estimates) - standard_args["std"])**2, axis=0)
+                    recycled_variance_mse = np.mean((np.sqrt(variance_estimates) - standard_args["std"])**2, axis=1)
                     recycled_variance_mse = pd.DataFrame([recycled_variance_mse])
                     recycled_variance_mse.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_mse.csv"), index=False, header=False)
 
