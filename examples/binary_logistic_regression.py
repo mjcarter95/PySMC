@@ -36,6 +36,16 @@ class LogisticRegressionModel:
         self.data = data
     
     def simulate_data(self, N=5000):
+        """
+        Example from [1], coefficients from SKLearn are
+        
+        [-13.99400797] [[-5.02712572  8.23286799]]
+
+        In SMC, we have
+        x[0] represnts the bias
+        x[1:] represents the coefficients for the features
+        """
+        
         x1 = np.random.multivariate_normal([0, 0], [[1, .75],[.75, 1]], N)
         x2 = np.random.multivariate_normal([1, 4], [[1, .75],[.75, 1]], N)
 
@@ -163,7 +173,6 @@ def main():
     plt.figure(figsize=(12,8))
     plt.scatter(model.data["features"][:,0], model.data["features"][:,1], c = sklearn_preds == model.data["labels"], alpha = .8, s = 50)
     plt.savefig("logistic_regression_boundary_sklearn.png")
-
 
 
 if __name__ == "__main__":
