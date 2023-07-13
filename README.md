@@ -107,6 +107,9 @@ target = StanModel(model_name=args.model, model_path=str(model_path), data_path=
 **Reproducible outputs wth Numpys `base_rng`**
 
 ```
+SEED = 42
+rng = np.random.default_rng(SEED)
+
 sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
 momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
 
