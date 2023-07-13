@@ -102,7 +102,8 @@ class SMCBase:
             log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
 
         # Normalise the weights
-        wn = np.exp(logw[index] - log_likelihood)
+        wn = np.zeros_like(logw)
+        wn[index] = np.exp(logw[index] - log_likelihood)
 
         return wn, log_likelihood  # type: ignore
 
