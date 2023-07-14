@@ -9,18 +9,12 @@ from scipy.stats import multivariate_normal
 
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.proposal.utils import guess_initial_step_size
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
-from pysmc.tempering.adaptive_tempering import AdaptiveTempering
-from pysmc.model.bridgestan import StanModel
-from pysmc.momentum_distribution import MVNMomentumDistribution
-from pysmc.proposal.adapt.mm.diagonalmm import DiagonalMMAdaption
-
 from sklearn.linear_model import LogisticRegression
 
 
@@ -64,13 +58,13 @@ class LogisticRegressionModel:
         """
         if len(x.shape) == 1:
             scores = x[0] + np.dot(self.data["features"], x[1:])
-            return np.sum(self.data["labels"] * scores - np.log(1 + np.exp(scores)))
+            return np.sum(self.data["labels"] * scores - np.log(1 + np.exp(scores))) - np.log(self.data["features"].shape[0])
         else:
             N = x.shape[0]
             p_logpdf_x_new = np.zeros(N)
             for i in range(N):
                 scores = x[i, 0] + np.dot(self.data["features"], x[i, 1:])
-                p_logpdf_x_new[i] = np.sum(self.data["labels"] * scores - np.log(1 + np.exp(scores)))
+                p_logpdf_x_new[i] = np.sum(self.data["labels"] * scores - np.log(1 + np.exp(scores))) - np.log(self.data["features"].shape[0])
             return np.array(p_logpdf_x_new)
 
     def logpdfgrad(self, x, phi=1.0):
@@ -82,7 +76,7 @@ class LogisticRegressionModel:
             grad_x = np.zeros_like(x)
             for i in range(x.shape[0]):
                 grad_x[i] = grad(x[i])
-            return grad_x 
+            return grad_x
 
 
 def main():
