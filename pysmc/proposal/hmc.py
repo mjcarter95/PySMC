@@ -39,8 +39,9 @@ class HMCProposal:
         self.integrator = integrator
         self.random_num_steps = random_num_steps
         self.accept_reject = accept_reject
+        self.rng = rng
 
-        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim), rng=rng)
+        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim), seed=rng)
 
     def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """
