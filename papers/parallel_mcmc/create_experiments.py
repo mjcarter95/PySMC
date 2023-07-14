@@ -12,6 +12,9 @@ TEST_SUITE_DIR = Path("/users/sgmcart3/volatile4/Stan-Test-Suite")
 PYSMC_DIR = Path("/users/sgmcart3/volatile4/pysmc")
 PYSMC_VENV_DIR = Path("/users/sgmcart3/volatile4/pysmc_env")
 
+# CHANGE THESE PATHS IF NOT AUTOMAGICALLY FOUND
+PYSMC_DIR = Path(__file__).parent.parent.parent
+TEST_SUITE_DIR = Path(PYSMC_DIR, "papers", "stan_test_suite")
 
 ## DO NOT EDIT THESE PATHS
 BENCHMARK_MODEL_DIR = Path.joinpath(TEST_SUITE_DIR, "benchmark-models")

@@ -2,10 +2,10 @@ import json
 import textwrap
 from pathlib import Path
 
-# TEST_SUITE_DIR = Path("/mnt/large_storage/big_hypotheses/stan_test_suite")
-# PYSMC_DIR = Path("/mnt/large_storage/mjc/smcs/pysmc")
-TEST_SUITE_DIR = Path("/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/Stan-Test-Suite")
-PYSMC_DIR = Path("/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc")
+
+# CHANGE THESE PATHS IF NOT AUTOMAGICALLY FOUND
+PYSMC_DIR = Path(__file__).parent.parent.parent
+TEST_SUITE_DIR = Path(PYSMC_DIR, "papers", "stan_test_suite")
 
 ## DO NOT EDIT THESE PATHS
 BENCHMARK_MODEL_DIR = Path.joinpath(TEST_SUITE_DIR, "benchmark-models")
