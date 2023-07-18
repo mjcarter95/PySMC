@@ -6,6 +6,7 @@ from scipy.stats import multivariate_normal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler

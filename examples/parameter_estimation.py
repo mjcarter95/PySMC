@@ -127,8 +127,8 @@ def main():
     hmc_smcs.sample()
 
     print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
-    print(f"HMC Estimated mean: {rw_smcs.recycled_mean_estimate[-1][:target.mid_point]}")
-    print(f"HMC Estimated Variance: {rw_smcs.recycled_mean_estimate[-1][target.mid_point:]}")
+    print(f"HMC Estimated mean: {hmc_smcs.recycled_mean_estimate[-1][:target.mid_point]}")
+    print(f"HMC Estimated Variance: {hmc_smcs.recycled_mean_estimate[-1][target.mid_point:]}")
 
 
     forward_kernel = NUTSProposal(
