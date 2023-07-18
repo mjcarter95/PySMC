@@ -181,10 +181,6 @@ class HMCSMCSampler(SMCBase):
                 self.resampled[k] = True
                 x, logw = self.resample(x, wn, self.log_likelihood[k])
 
-            # Adapt mass matrix if necessary
-            if hasattr(self.forward_kernel.momentum_proposal, "adapt_mm"):
-                self.forward_kernel.momentum_proposal.adapt_mm(x)
-
             # Propogate particles through the forward kernel
             v = self.forward_kernel.momentum_proposal.rvs(self.N_local)
 
