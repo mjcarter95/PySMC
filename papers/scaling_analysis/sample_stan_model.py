@@ -151,7 +151,7 @@ def main(args, comm, my_rank):
     # Test combinations
     for i, hyperparam in enumerate(hyperparams):
         for mc_run in range(N_MC_RUNS):
-            rng = np.random.RandomState(SEED * mc_run * my_rank)
+            rng = np.random.RandomState(SEED * mc_run * (my_rank + 1))
 
             hyperparam_str = "/".join([str(h) for h in hyperparam])
             hyperparam_output = Path.joinpath(output_dir, str(comm.Get_size()), hyperparam_str, str(mc_run))
