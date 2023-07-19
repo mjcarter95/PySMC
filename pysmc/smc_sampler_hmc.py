@@ -167,9 +167,6 @@ class HMCSMCSampler(SMCBase):
             else:
                 self.mean_estimate[k], self.variance_estimate[k] = self.estimate(x, wn)
 
-            # Estimate the mean and variance of the target distribution
-            self.mean_estimate[k], self.variance_estimate[k] = self.estimate(x, wn)
-
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N_local / 2:
