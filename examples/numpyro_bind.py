@@ -85,7 +85,7 @@ class NumPyroModel():
         # site can take on different names depending on the model...
         model = substitute(self.model, data_samples)
         
-        log_joint = jnp.zeros(())
+        log_probs = []
         
         for site in self.params.values():
             if site["type"] == "sample":
@@ -114,14 +114,13 @@ class NumPyroModel():
                 if (scale is not None) and (not is_identically_one(scale)):
                     log_prob = scale * log_prob
 
-                log_prob = jnp.sum(log_prob)
-                log_joint = log_joint + log_prob
+                log_probs.append(log_prob)
                 
-        return log_joint
+        return np.array(log_probs)
     
         
     def logpdfgrad(self, data_dict=None):
-        log_joint = []
+        log_grads = []
         
         # TODO The model should be conditioned on the data here...
         
@@ -150,12 +149,9 @@ class NumPyroModel():
                         )
                     log_prob, grad = pdfgrad(value)
                     
-                if (scale is not None) and (not is_identically_one(scale)):
-                    log_prob = scale * log_prob
-                # log_prob = jnp.sum(log_prob)
-                log_joint.append((log_joint, log_prob))
+                log_grads.append(grad)
                 
-        return log_joint
+        return np.array(log_grads)
         
         
 def model(data=None):

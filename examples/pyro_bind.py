@@ -90,7 +90,7 @@ class PyroModel():
         model = condition(self.model, data=param_dict)
         conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
         
-        log_joint = {}
+        log_probs = []
         
         for site in conditioned_trace.nodes:
             node = conditioned_trace.nodes[site]
@@ -121,13 +121,13 @@ class PyroModel():
                 if (scale is not None) and (not is_identically_one(scale)):
                     log_prob = scale * log_prob
 
-                log_joint[node["name"]] = log_prob
+                log_probs.append(log_prob)
 
-        return log_joint
+        return torch.tensor(log_probs)
     
         
     def logpdfgrad(self, param_dict=None):
-        log_joint = {}
+        log_grads = []
         
         model = condition(self.model, data=param_dict)
         conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
@@ -159,12 +159,9 @@ class PyroModel():
 
                 log_prob, grad = vjp(fn.log_prob, value, value)
 
-                if (scale is not None) and (not is_identically_one(scale)):
-                    log_prob = scale * log_prob
+                log_grads.append(grad)
 
-                log_joint[node["name"]] = (log_prob, grad)
-
-        return log_joint
+        return torch.tensor(log_grads)
         
 
 
