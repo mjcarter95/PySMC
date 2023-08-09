@@ -75,14 +75,9 @@ class NumPyroModel():
         """
         Adapted from https://github.com/pyro-ppl/numpyro/blob/master/numpyro/infer/util.py
         
-        (EXPERIMENTAL INTERFACE) Computes log of joint density for the model given
-        latent values ``params``.
-        :param dict params: dictionary of current parameter values keyed by site
-        name.
-        :return: log of joint density and a corresponding model trace
+        data_samples should be a dict with each key corresponding to an observation
+        of the model e.g. {"obs": [0,0,0,1,1]}
         """
-        # TODO not currently using any data... Should this be value below? This
-        # site can take on different names depending on the model...
         model = substitute(self.model, data_samples)
         conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
         
@@ -125,11 +120,15 @@ class NumPyroModel():
                 log_probs.append(site_probs)
                 
         log_probs = np.sum(np.array(log_probs), axis=0)
-                
+
         return log_probs
     
         
     def logpdfgrad(self, data_samples=None):
+        """
+        data_samples should be a dict with each key corresponding to an observation
+        of the model e.g. {"obs": [0,0,0,1,1]}
+        """
         model = substitute(self.model, data_samples)
         conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
 
