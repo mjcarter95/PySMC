@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from collections.abc import Iterable
 
 import autograd.numpy as np
 import matplotlib.pyplot as plt
@@ -34,8 +35,7 @@ from numpyro.handlers import trace, seed, substitute
 from jax import value_and_grad
 from jax.random import PRNGKey
 from jax.lax import broadcast_shapes
-
-# import jax.numpy as jnp
+import jax.numpy as jnp
 
 try:
     from mpi4py import MPI
@@ -59,7 +59,7 @@ class NumPyroModel():
         self.model_args = model_args
         self.model_kwargs = model_kwargs
         self.trace = trace(self.model).get_trace(*model_args, **model_kwargs)
-        self.param_names = [self.trace.nodes[name["value"]].unconstrained() for name in self.trace.param_nodes]
+        self.param_names = [name for name in self.trace]
         
         self.dim = len(self.param_names)
         
@@ -84,72 +84,93 @@ class NumPyroModel():
         # TODO not currently using any data... Should this be value below? This
         # site can take on different names depending on the model...
         model = substitute(self.model, data_samples)
+        conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
         
         log_probs = []
         
-        for site in self.params.values():
+        for site in conditioned_trace.values():
+            site_probs = []
             if site["type"] == "sample":
                 value = site["value"]
                 intermediates = site["intermediates"]
                 scale = site["scale"]
 
-                if intermediates:
-                    log_prob = site["fn"].log_prob(value, intermediates)
-                else:
-                    guide_shape = jnp.shape(value)
-                    model_shape = tuple(
-                        site["fn"].shape()
-                    )  # TensorShape from tfp needs casting to tuple
-                    try:
-                        broadcast_shapes(guide_shape, model_shape)
-                    except ValueError:
-                        raise ValueError(
-                            "Model and guide shapes disagree at site: '{}': {} vs {}".format(
-                                site["name"], model_shape, guide_shape
+                if not isinstance(value, Iterable):
+                    value = [value]
+
+                for sample in value:
+                    if intermediates:
+                        log_prob = site["fn"].log_prob(sample, intermediates)
+                    else:
+                        guide_shape = jnp.shape(sample)
+                        model_shape = tuple(
+                            site["fn"].shape()
+                        )  # TensorShape from tfp needs casting to tuple
+                        try:
+                            broadcast_shapes(guide_shape, model_shape)
+                        except ValueError:
+                            raise ValueError(
+                                "Model and guide shapes disagree at site: '{}': {} vs {}".format(
+                                    site["name"], model_shape, guide_shape
+                                )
                             )
-                        )
+                            
+                        log_prob = site["fn"].log_prob(sample)
+
+                    if (scale is not None) and (not is_identically_one(scale)):
+                        log_prob = scale * log_prob
+
+                    site_probs.append(log_prob)
                         
-                    log_prob = site["fn"].log_prob(value)
-
-                if (scale is not None) and (not is_identically_one(scale)):
-                    log_prob = scale * log_prob
-
-                log_probs.append(log_prob)
+                log_probs.append(site_probs)
                 
-        return np.array(log_probs)
+        log_probs = np.sum(np.array(log_probs), axis=0)
+                
+        return log_probs
     
         
-    def logpdfgrad(self, data_dict=None):
+    def logpdfgrad(self, data_samples=None):
+        model = substitute(self.model, data_samples)
+        conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
+
         log_grads = []
         
         # TODO The model should be conditioned on the data here...
         
-        for site in self.params.values():
+        for site in conditioned_trace.values():
             if site["type"] == "sample":
+                site_grads =[]
+                
                 value = site["value"]
                 intermediates = site["intermediates"]
                 scale = site["scale"]
                 fn = site["fn"]
                 pdfgrad = value_and_grad(fn.log_prob)
                 
-                if intermediates:
-                    log_prob, grad = pdfgrad(value, intermediates)
-                else:
-                    guide_shape = jnp.shape(value)
-                    model_shape = tuple(
-                        fn.shape()
-                    )  # TensorShape from tfp needs casting to tuple
-                    try:
-                        broadcast_shapes(guide_shape, model_shape)
-                    except ValueError:
-                        raise ValueError(
-                            "Model and guide shapes disagree at site: '{}': {} vs {}".format(
-                                site["name"], model_shape, guide_shape
+                if not isinstance(value, Iterable):
+                    value = [value]
+
+                for sample in value:
+                    if intermediates:
+                        log_prob, grad = pdfgrad(sample, intermediates)
+                    else:
+                        guide_shape = jnp.shape(sample)
+                        model_shape = tuple(
+                            fn.shape()
+                        )  # TensorShape from tfp needs casting to tuple
+                        try:
+                            broadcast_shapes(guide_shape, model_shape)
+                        except ValueError:
+                            raise ValueError(
+                                "Model and guide shapes disagree at site: '{}': {} vs {}".format(
+                                    site["name"], model_shape, guide_shape
+                                )
                             )
-                        )
-                    log_prob, grad = pdfgrad(value)
+                        log_prob, grad = pdfgrad(sample)
+                        
+                    site_grads.append(grad)
                     
-                log_grads.append(grad)
+                log_grads.append(site_grads)
                 
         return np.array(log_grads)
         
@@ -159,50 +180,9 @@ def model(data=None):
     scale = numpyro.param("scale", 0.2, constraint=constraints.positive)
     return numpyro.sample("a", dist.Normal(mu, scale), obs=data)
     
-import jax.numpy as jnp
-
-data = jnp.array([0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1])
+data = jnp.array([0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1], dtype=float)
 np_model = NumPyroModel(model)
 
-np_model.logpdf({"a": 0.3})
-print(np_model.logpdfgrad(data))
-
-from numpyro.handlers import infer_config
-
-from numpyro.distributions import constraints
-
-from numpyro.infer import Predictive, SVI, Trace_ELBO
-
-def model(data):
-
-    f = numpyro.sample("latent_fairness", dist.Beta(10, 10))
-
-    with numpyro.plate("N", data.shape[0] if data is not None else 10):
-
-        numpyro.sample("obs", dist.Bernoulli(f), obs=data)
-
-def guide(data):
-
-    alpha_q = numpyro.param("alpha_q", 15., constraint=constraints.positive)
-
-    beta_q = numpyro.param("beta_q", lambda rng_key: random.exponential(rng_key),
-
-                           constraint=constraints.positive)
-
-    numpyro.sample("latent_fairness", dist.Beta(alpha_q, beta_q))
-
-data = jnp.concatenate([jnp.ones(6), jnp.zeros(4)])
-
-optimizer = numpyro.optim.Adam(step_size=0.0005)
-
-svi = SVI(model, guide, optimizer, loss=Trace_ELBO())
-from jax import random 
-
-
-svi_result = svi.run(random.PRNGKey(0), 2000, data)
-
-params = svi_result.params
-
-x = infer_config(model)
-print(infer_config(model))
-        
+print(np_model.logpdf({"a": [0.3, 0.2]}))
+print(np_model.logpdf({"a": data}))
+print(np_model.logpdfgrad({"a": data}))
