@@ -9,6 +9,7 @@ from scipy.stats import multivariate_normal
 
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
@@ -108,7 +109,8 @@ def main(comm, my_rank):
     # Initialize samplers
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    lkernel = ForwardLKernel(target=target)
+    # lkernel = ForwardLKernel(target=target)
+    lkernel = GaussianApproxLKernel(target=target, comm=comm)
     recycling = ESSRecycling(K=K, target=target, comm=comm)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
 
@@ -191,7 +193,6 @@ def main(comm, my_rank):
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_mean_estimates.png")
-            plt.close()
 
             # Calculate RMSE of mean
             rw_rmse = np.sqrt(np.sum((rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
@@ -211,7 +212,6 @@ def main(comm, my_rank):
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_rmse.png")
-            plt.close()
 
             # Plot variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
@@ -237,7 +237,6 @@ def main(comm, my_rank):
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_var_estimates.png")
-            plt.close()
 
             # Calculate RMSE of standard deviation
             rw_rmse = np.sqrt(np.sum((np.sqrt(rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
@@ -257,7 +256,6 @@ def main(comm, my_rank):
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_var_rmse.png")
-            plt.close()
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -269,7 +267,6 @@ def main(comm, my_rank):
             ax.legend()
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_phi.png")
-            plt.close()
 
             # Plot ESS
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -282,7 +279,6 @@ def main(comm, my_rank):
             ax.legend()
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_ess.png")
-            plt.close()
 
             # Acceptance rate
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -294,7 +290,7 @@ def main(comm, my_rank):
             ax.legend()
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_acceptance_rate.png")
-            plt.close()
+            plt.show()
 
     if TEST_HMC:
         if comm is None or (comm is not None and my_rank == 0):

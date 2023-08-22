@@ -63,6 +63,10 @@ class SMCBase:
         else:
             self.N_local = self.N
 
+        if self.lkernel == "asymptotic" and self.forward_kernel.accept_reject == False:
+            warnings.warn("Warning: Accept-reject is false and therefore not a valid MCMC kernel. Setting accept-reject to true.")
+            self.forward_kernel.accept_reject = True
+
         # Hold etimated quantities and diagnostic metrics
         if hasattr(self.target, "constrained_dim"):
             self.mean_estimate = np.zeros([self.K + 1, self.target.constrained_dim])
