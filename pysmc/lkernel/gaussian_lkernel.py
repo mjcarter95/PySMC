@@ -55,21 +55,18 @@ class GaussianApproxLKernel:
 
         # Directly estimate the mean and covariance matrix of X
         if self.comm and self.comm.Get_size() > 1:
-            comm = MPI.COMM_WORLD
-            rank = comm.Get_rank()
-            size = comm.Get_size()
+            size = self.comm.Get_size()
 
             # Calculate local and global mean
-            mu_X_local = np.mean(X, axis=0)
-            mu_X = comm.allreduce(mu_X_local, op=MPI.SUM)
+            mu_X_loc = np.mean(X, axis=0)
+            mu_X = self.comm.allreduce(mu_X_loc, op=MPI.SUM)
 
             # Calculate local and global covariance
-            X_centered_local = X - mu_X
-            cov_X_local = np.dot(X_centered_local.T, X_centered_local) / (X_centered_local.shape[0] - 1)
-            X_centered_global = comm.allreduce(X_centered_local, op=MPI.SUM)
-            cov_X_sum_global = comm.allreduce(cov_X_local, op=MPI.SUM)
-            global_cov_X = cov_X_sum_global / (size * (size - 1))
-            cov_X = comm.bcast(global_cov_X, root=0)
+            X_centered_loc = X - mu_X
+            cov_X_loc = np.dot(X_centered_loc.T, X_centered_loc) / (X_centered_loc.shape[0] - 1)
+            cov_X_sum_glob = self.comm.allreduce(cov_X_loc, op=MPI.SUM)
+            global_cov_X = cov_X_sum_glob / (size * (size - 1))
+            cov_X = self.comm.bcast(global_cov_X, root=0)
         else:
             mu_X = np.mean(X, axis=0)
             cov_X = np.cov(np.transpose(X))
@@ -146,21 +143,18 @@ class GaussianApproxLKernel:
 
         # Directly estimate the mean and covariance matrix of X
         if self.comm and self.comm.Get_size() > 1:
-            comm = MPI.COMM_WORLD
-            rank = comm.Get_rank()
-            size = comm.Get_size()
+            size = self.comm.Get_size()
 
             # Calculate local and global mean
-            mu_X_local = np.mean(X, axis=0)
-            mu_X = comm.allreduce(mu_X_local, op=MPI.SUM)
+            mu_X_loc = np.mean(X, axis=0)
+            mu_X = self.comm.allreduce(mu_X_loc, op=MPI.SUM)
 
             # Calculate local and global covariance
-            X_centered_local = X - mu_X
-            cov_X_local = np.dot(X_centered_local.T, X_centered_local) / (X_centered_local.shape[0] - 1)
-            X_centered_global = comm.allreduce(X_centered_local, op=MPI.SUM)
-            cov_X_sum_global = comm.allreduce(cov_X_local, op=MPI.SUM)
-            global_cov_X = cov_X_sum_global / (size * (size - 1))
-            cov_X = comm.bcast(global_cov_X, root=0)
+            X_centered_loc = X - mu_X
+            cov_X_loc = np.dot(X_centered_loc.T, X_centered_loc) / (X_centered_loc.shape[0] - 1)
+            cov_X_sum_glob = self.comm.allreduce(cov_X_loc, op=MPI.SUM)
+            global_cov_X = cov_X_sum_glob / (size * (size - 1))
+            cov_X = self.comm.bcast(global_cov_X, root=0)
         else:
             mu_X = np.mean(X, axis=0)
             cov_X = np.cov(np.transpose(X))

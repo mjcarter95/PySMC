@@ -39,7 +39,7 @@ def main(comm, my_rank):
     rng = np.random.RandomState(16 * my_rank)
 
     # Sampler configuration
-    N = 2**7
+    N = 2**8
     K = 50
     
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
