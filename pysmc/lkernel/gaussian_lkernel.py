@@ -2,6 +2,13 @@ import numpy as np
 import warnings
 from autograd.scipy import stats as AutoStats
 
+try:
+    from mpi4py import MPI
+
+    mpi4py_installed = True
+except ImportError:
+    mpi4py_installed = False
+
 
 class GaussianApproxLKernel:
     """Gaussian L Kernel
@@ -16,17 +23,12 @@ class GaussianApproxLKernel:
     [2] https://github.com/plgreenLIRU/SMC_approx_optL
 
     Attributes:
-        N: Number of particles
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, N: int, target, comm=None):
-        self.N = N
+    def __init__(self, target, comm=None):
         self.D = target.dim
         self.comm = comm
-
-        if self.comm:
-            warnings.warn("Gaussian L-Kernel not yet parallelised, results may vary.")
 
     def calculate_rw(self, x, x_new):
         """
@@ -45,14 +47,30 @@ class GaussianApproxLKernel:
             Vectorize this function.
         """
 
-        lkernel_pdf = np.zeros(self.N)
+        N = x.shape[0]
+        lkernel_pdf = np.zeros(N)
 
         # Collect x and x_new together into X
         X = np.hstack([x, x_new])
 
         # Directly estimate the mean and covariance matrix of X
-        mu_X = np.mean(X, axis=0)
-        cov_X = np.cov(np.transpose(X))
+        if self.comm and self.comm.Get_size() > 1:
+            size = self.comm.Get_size()
+
+            # Calculate local and global mean
+            mu_X_loc = np.mean(X, axis=0)
+            mu_X = self.comm.allreduce(mu_X_loc, op=MPI.SUM)
+
+            # Calculate local and global covariance
+            X_centered_loc = X - mu_X
+            cov_X_loc = np.dot(X_centered_loc.T, X_centered_loc) / (X_centered_loc.shape[0] - 1)
+            cov_X_sum_glob = self.comm.allreduce(cov_X_loc, op=MPI.SUM)
+            global_cov_X = cov_X_sum_glob / (size * (size - 1))
+            cov_X = self.comm.bcast(global_cov_X, root=0)
+        else:
+            mu_X = np.mean(X, axis=0)
+            cov_X = np.cov(np.transpose(X))
+
 
         # Find mean of the joint distribution (p(x, x_new))
         mu_x, mu_xnew = mu_X[0:self.D], mu_X[self.D:2 * self.D]
@@ -93,7 +111,7 @@ class GaussianApproxLKernel:
 
             return logpdf
 
-        for i in range(self.N):
+        for i in range(N):
             lkernel_pdf[i] = L_logpdf_x(x[i], x_new[i])
 
         return lkernel_pdf  # type: ignore
@@ -117,14 +135,29 @@ class GaussianApproxLKernel:
             Vectorize this function.
         """
 
-        lkernel_pdf = np.zeros(self.N)
+        N = x.shape[0]
+        lkernel_pdf = np.zeros(N)
 
         # Collect v_new and x_new together into X
         X = np.hstack([-v_new, x_new])
 
         # Directly estimate the mean and covariance matrix of X
-        mu_X = np.mean(X, axis=0)
-        cov_X = np.cov(np.transpose(X))
+        if self.comm and self.comm.Get_size() > 1:
+            size = self.comm.Get_size()
+
+            # Calculate local and global mean
+            mu_X_loc = np.mean(X, axis=0)
+            mu_X = self.comm.allreduce(mu_X_loc, op=MPI.SUM)
+
+            # Calculate local and global covariance
+            X_centered_loc = X - mu_X
+            cov_X_loc = np.dot(X_centered_loc.T, X_centered_loc) / (X_centered_loc.shape[0] - 1)
+            cov_X_sum_glob = self.comm.allreduce(cov_X_loc, op=MPI.SUM)
+            global_cov_X = cov_X_sum_glob / (size * (size - 1))
+            cov_X = self.comm.bcast(global_cov_X, root=0)
+        else:
+            mu_X = np.mean(X, axis=0)
+            cov_X = np.cov(np.transpose(X))
 
         # Find mean of the joint distribution (p(v_-new, x_new))
         mu_negvnew, mu_xnew = mu_X[0:self.D], mu_X[self.D:2 * self.D]
@@ -165,7 +198,7 @@ class GaussianApproxLKernel:
 
             return logpdf
 
-        for i in range(self.N):
+        for i in range(N):
             lkernel_pdf[i] = L_logpdf_vnew(-v_new[i], x_new[i])
 
         return lkernel_pdf  # type: ignore
