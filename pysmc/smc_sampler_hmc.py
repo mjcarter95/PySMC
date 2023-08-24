@@ -215,23 +215,24 @@ class HMCSMCSampler(SMCBase):
                 rejected_x = x_new[np.all(x_new == x, axis=1)]
                 rejected_logw = logw[np.all(x_new == x, axis=1)]
 
-            if self.tempering and self.lkernel == "asymptotic":
-                # Evaluate the tempered target distribution
-                p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
-                p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
+            if self.lkernel == "asymptotic":
+                if self.tempering:
+                    # Evaluate the tempered target distribution
+                    p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
+                    p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
 
-                # Calculate new weights
-                if mh_weights:
-                    logw_new = np.where(
-                        np.all(x_new != x, axis=1),
-                        logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old,
-                        logw,
-                    )
+                    # Calculate new weights
+                    if mh_weights:
+                        logw_new = np.where(
+                            np.all(x_new != x, axis=1),
+                            logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old,
+                            logw,
+                        )
+                    else:
+                        logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
                 else:
-                    logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
-            elif self.lkernel == "asymptotic":
-                # Calculate new weights
-                logw_new = logw
+                    # Calculate new weights
+                    logw_new = logw
             else:
                 # Evaluate the target distribution, l kernel and forward kernel
                 p_logpdf_x = self.target.logpdf(x)
