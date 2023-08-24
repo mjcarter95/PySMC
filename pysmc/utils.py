@@ -26,3 +26,24 @@ def log_sum_exp(array):
     op.Free()
 
     return log_sum
+
+
+def mpi_weighted_mean_covar(x, wn, comm):
+    loc_n, D = x.shape[0], x.shape[1]
+
+    loc_mean = wn.T @ x    
+    mean = comm.allreduce(loc_mean, op=MPI.SUM)
+
+    x_shift = x - mean
+
+    if D == 1:
+        loc_covar = wn.T @ np.square(x_shift)
+    else:
+        loc_covar = np.zeros((D, D))
+        for i in range(loc_n):
+            xv = x[i][np.newaxis]
+            loc_covar += wn[i] * xv.T @ xv
+
+    covar = comm.allreduce(loc_covar, op=MPI.SUM)
+
+    return mean, covar

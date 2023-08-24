@@ -110,7 +110,7 @@ def main(comm, my_rank):
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     # lkernel = ForwardLKernel(target=target)
-    lkernel = GaussianApproxLKernel(target=target, comm=comm)
+    lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
     recycling = ESSRecycling(K=K, target=target, comm=comm)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
 
