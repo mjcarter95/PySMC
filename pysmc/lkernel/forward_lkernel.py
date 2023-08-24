@@ -13,11 +13,10 @@ class ForwardLKernel:
     Carlo Sampler with a Near-Optimal L Kernel.
 
     Attributes:
-        N: Number of particles
-        D: Dimensionality of the target distribution
+        target: Target distribution.
     """
 
-    def __init__(self, target: int):
+    def __init__(self, target):
         self.target = target
 
     def calculate_rw(self, x, x_new):
@@ -34,7 +33,7 @@ class ForwardLKernel:
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
-        raise Exception("Forward Kernel L-Kernel not implemented for random walk")
+        raise Exception("Forward Kernel L-Kernel is not defined for a random walk proposal, set lkernel=None (i.e. L=q) to obtain the expected behaviour.")
 
     def calculate_hmc(self, x, x_new, v, v_new):
         """
