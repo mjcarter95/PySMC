@@ -78,12 +78,12 @@ class GaussianApproxLKernel:
         def L_logpdf_x(x, x_cond):
 
             # Mean of approximately optimal L-kernel
-            mu = (mu_x + cov_x_xnew @ np.linalg.inv(cov_xnew_xnew) @
+            mu = (mu_x + cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @
                     (x_cond - mu_xnew))
 
             # Variance of approximately optimal L-kernel
             cov = (cov_x_x - cov_x_xnew @
-                    np.linalg.inv(cov_xnew_xnew) @ cov_xnew_x)
+                    np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x)
 
             # Add ridge to avoid singularities
             cov += np.eye(self.D) * 1e-6
@@ -153,12 +153,12 @@ class GaussianApproxLKernel:
         def L_logpdf_vnew(negvnew, x_new):
 
             # Mean of approximately optimal L-kernel
-            mu = (mu_negvnew + cov_negvnew_xnew @ np.linalg.inv(cov_xnew_xnew) @
+            mu = (mu_negvnew + cov_negvnew_xnew @ np.linalg.pinv(cov_xnew_xnew) @
                     (x_new - mu_xnew))
 
             # Variance of approximately optimal L-kernel
             cov = (cov_negvnew_negv - cov_negvnew_xnew @
-                    np.linalg.inv(cov_xnew_xnew) @ cov_xnew_negvnew)
+                    np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew)
 
             # Add ridge to avoid singularities
             cov += np.eye(self.D) * 1e-6
