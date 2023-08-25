@@ -105,7 +105,7 @@ class RWSMCSampler(SMCBase):
             rejected_logw = np.zeros(self.N_local)
 
         # Calculate the initial temperature
-        phi_old, phi_new = 0.0, 1.0
+        phi_old, phi_new = (0.0, 1.0) if self.tempering else (1.0, 1.0)
         if self.tempering:
             if isinstance(self.tempering, AdaptiveTempering):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
@@ -188,10 +188,10 @@ class RWSMCSampler(SMCBase):
             if self.tempering:
                 phi_old = phi_new
                 if isinstance(self.tempering, AdaptiveTempering):
-                    p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
-                    args = [x, p_logpdf_x_phi, phi_old]
+                    p_logpdf_x_new_phi_old = self.target.logpdf(x_new, phi=phi_old)
+                    args = [x_new, p_logpdf_x_new_phi_old, phi_old]
                 elif isinstance(self.tempering, LinearTempering):
-                    args = [0, self.K+1]
+                    args = [k, self.K+1]
                 phi_new = self.tempering.calculate_phi(args)
                 if self.verbose and (
                     (self.comm and mpi4py_installed and self.comm.rank == 0)

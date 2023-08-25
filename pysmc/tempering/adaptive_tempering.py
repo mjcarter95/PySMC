@@ -17,6 +17,9 @@ class AdaptiveTempering():
         self.alpha = alpha  # ESS threshold
         self.comm = comm # MPI communicator
 
+        if self.comm:
+            raise NotImplementedError("Adaptive tempering is not implemented for MPI")
+
     def calculate_phi(self, args):
         """
         Description
@@ -43,19 +46,13 @@ class AdaptiveTempering():
             # Normalise the weights
             index = ~np.isneginf(logw)
 
-            if self.comm and mpi4py_installed:
-                log_likelihood = log_sum_exp(logw[index])
-            else:
-                log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
+            log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
 
             # Normalise the weights
             wn = np.exp(logw[index] - log_likelihood)
 
             # Calculate the ESS
-            if self.comm and mpi4py_installed:
-                ESS = 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
-            else:
-                ESS = 1 / np.sum(np.square(wn))
+            ESS = 1 / np.sum(np.square(wn))
             
             return ESS - self.N * self.alpha 
 
@@ -63,8 +60,5 @@ class AdaptiveTempering():
             return 1.0
 
         opt_lambda = bisect(_ess, old_phi, 1)
-
-        if self.comm and mpi4py_installed:
-            opt_lambda = self.comm.bcast(opt_lambda, root=0)
 
         return opt_lambda
