@@ -9,6 +9,8 @@ try:
 except ImportError:
     mpi4py_installed = False
 
+from pysmc.utils import log_sum_exp, mpi_weighted_mean_covar
+
 
 class GaussianApproxLKernel:
     """Gaussian L Kernel
@@ -26,8 +28,9 @@ class GaussianApproxLKernel:
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, target, comm=None):
+    def __init__(self, target, N: int, comm=None):
         self.D = target.dim
+        self.N = N
         self.comm = comm
 
     def calculate_rw(self, x, x_new):
@@ -47,30 +50,17 @@ class GaussianApproxLKernel:
             Vectorize this function.
         """
 
-        N = x.shape[0]
-        lkernel_pdf = np.zeros(N)
+        lkernel_pdf = np.zeros(x.shape[0])
 
         # Collect x and x_new together into X
         X = np.hstack([x, x_new])
 
         # Directly estimate the mean and covariance matrix of X
         if self.comm and self.comm.Get_size() > 1:
-            size = self.comm.Get_size()
-
-            # Calculate local and global mean
-            mu_X_loc = np.mean(X, axis=0)
-            mu_X = self.comm.allreduce(mu_X_loc, op=MPI.SUM)
-
-            # Calculate local and global covariance
-            X_centered_loc = X - mu_X
-            cov_X_loc = np.dot(X_centered_loc.T, X_centered_loc) / (X_centered_loc.shape[0] - 1)
-            cov_X_sum_glob = self.comm.allreduce(cov_X_loc, op=MPI.SUM)
-            global_cov_X = cov_X_sum_glob / (size * (size - 1))
-            cov_X = self.comm.bcast(global_cov_X, root=0)
+            mu_X, cov_X = mpi_weighted_mean_covar(X, np.ones(x.shape[0]) / self.N, self.comm)
         else:
             mu_X = np.mean(X, axis=0)
             cov_X = np.cov(np.transpose(X))
-
 
         # Find mean of the joint distribution (p(x, x_new))
         mu_x, mu_xnew = mu_X[0:self.D], mu_X[self.D:2 * self.D]
@@ -88,12 +78,12 @@ class GaussianApproxLKernel:
         def L_logpdf_x(x, x_cond):
 
             # Mean of approximately optimal L-kernel
-            mu = (mu_x + cov_x_xnew @ np.linalg.inv(cov_xnew_xnew) @
+            mu = (mu_x + cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @
                     (x_cond - mu_xnew))
 
             # Variance of approximately optimal L-kernel
             cov = (cov_x_x - cov_x_xnew @
-                    np.linalg.inv(cov_xnew_xnew) @ cov_xnew_x)
+                    np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x)
 
             # Add ridge to avoid singularities
             cov += np.eye(self.D) * 1e-6
@@ -111,7 +101,7 @@ class GaussianApproxLKernel:
 
             return logpdf
 
-        for i in range(N):
+        for i in range(x.shape[0]):
             lkernel_pdf[i] = L_logpdf_x(x[i], x_new[i])
 
         return lkernel_pdf  # type: ignore
@@ -135,26 +125,14 @@ class GaussianApproxLKernel:
             Vectorize this function.
         """
 
-        N = x.shape[0]
-        lkernel_pdf = np.zeros(N)
+        lkernel_pdf = np.zeros(x.shape[0])
 
         # Collect v_new and x_new together into X
         X = np.hstack([-v_new, x_new])
 
         # Directly estimate the mean and covariance matrix of X
         if self.comm and self.comm.Get_size() > 1:
-            size = self.comm.Get_size()
-
-            # Calculate local and global mean
-            mu_X_loc = np.mean(X, axis=0)
-            mu_X = self.comm.allreduce(mu_X_loc, op=MPI.SUM)
-
-            # Calculate local and global covariance
-            X_centered_loc = X - mu_X
-            cov_X_loc = np.dot(X_centered_loc.T, X_centered_loc) / (X_centered_loc.shape[0] - 1)
-            cov_X_sum_glob = self.comm.allreduce(cov_X_loc, op=MPI.SUM)
-            global_cov_X = cov_X_sum_glob / (size * (size - 1))
-            cov_X = self.comm.bcast(global_cov_X, root=0)
+            mu_X, cov_X = mpi_weighted_mean_covar(X, np.ones(x.shape[0]) / self.N, self.comm)
         else:
             mu_X = np.mean(X, axis=0)
             cov_X = np.cov(np.transpose(X))
@@ -175,12 +153,12 @@ class GaussianApproxLKernel:
         def L_logpdf_vnew(negvnew, x_new):
 
             # Mean of approximately optimal L-kernel
-            mu = (mu_negvnew + cov_negvnew_xnew @ np.linalg.inv(cov_xnew_xnew) @
+            mu = (mu_negvnew + cov_negvnew_xnew @ np.linalg.pinv(cov_xnew_xnew) @
                     (x_new - mu_xnew))
 
             # Variance of approximately optimal L-kernel
             cov = (cov_negvnew_negv - cov_negvnew_xnew @
-                    np.linalg.inv(cov_xnew_xnew) @ cov_xnew_negvnew)
+                    np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew)
 
             # Add ridge to avoid singularities
             cov += np.eye(self.D) * 1e-6
@@ -198,7 +176,7 @@ class GaussianApproxLKernel:
 
             return logpdf
 
-        for i in range(N):
+        for i in range(x.shape[0]):
             lkernel_pdf[i] = L_logpdf_vnew(-v_new[i], x_new[i])
 
         return lkernel_pdf  # type: ignore
