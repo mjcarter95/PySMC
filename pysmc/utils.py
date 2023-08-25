@@ -41,7 +41,7 @@ def mpi_weighted_mean_covar(x, wn, comm):
     else:
         loc_covar = np.zeros((D, D))
         for i in range(loc_n):
-            xv = x[i][np.newaxis]
+            xv = x_shift[i][np.newaxis]
             loc_covar += wn[i] * xv.T @ xv
 
     covar = comm.allreduce(loc_covar, op=MPI.SUM)
