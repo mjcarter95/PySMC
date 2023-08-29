@@ -130,7 +130,7 @@ def main(comm, my_rank):
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            lkernel= None if isinstance(lkernel, ForwardLKernel) else lkernel,
+            lkernel=lkernel,
             recycling=recycling,
             verbose=VERBOSE,
             rng=rng,
@@ -208,7 +208,7 @@ def main(comm, my_rank):
             ax.plot(rw_recycled_rmse, label="Recycled")
             ax.plot(tempered_rw_rmse, linestyle="--", label="Tempered, Unrecycled")
             ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Tempered, Recycled")
-            ax.set_title("RW RMSE")
+            ax.set_title("RW RMSE of Estimated Mean")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
@@ -239,7 +239,7 @@ def main(comm, my_rank):
             fig.suptitle(f"RW SD Estimates")
 
             plt.tight_layout()
-            plt.savefig(f"{model_name}_rw_var_estimates.png")
+            plt.savefig(f"{model_name}_rw_sd_estimates.png")
 
             # Calculate RMSE of standard deviation
             rw_rmse = np.sqrt(np.sum((np.sqrt(rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
@@ -252,13 +252,13 @@ def main(comm, my_rank):
             ax.plot(rw_recycled_rmse, label="Recycled")
             ax.plot(tempered_rw_rmse, linestyle="--", label="Tempered, Unrecycled")
             ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Tempered, Recycled")
-            ax.set_title("RW RMSE")
+            ax.set_title("RW RMSE of Estimated Standard Deviation")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
 
             plt.tight_layout()
-            plt.savefig(f"{model_name}_rw_var_rmse.png")
+            plt.savefig(f"{model_name}_rw_sd_rmse.png")
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -404,7 +404,7 @@ def main(comm, my_rank):
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
-            fig.suptitle(f"HMC RMSE of Mean Estimates")
+            fig.suptitle(f"HMC RMSE of Estimated Mean")
             plt.tight_layout()
             plt.savefig(f"{model_name}_hmc_mean_rmse.png")
 
@@ -431,7 +431,7 @@ def main(comm, my_rank):
             fig.suptitle(f"HMC Standard Deviation Estimates")
 
             plt.tight_layout()
-            plt.savefig(f"{model_name}_hmc_var_estimates.png")
+            plt.savefig(f"{model_name}_hmc_sd_estimates.png")
 
             # Calculate RMSE of variance estimates#
             hmc_rmse = np.sqrt(np.mean((np.sqrt(hmc_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
@@ -448,9 +448,9 @@ def main(comm, my_rank):
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
-            fig.suptitle(f"HMC RMSE of Variance Estimates")
+            fig.suptitle(f"HMC RMSE of Estimated Standard Deviation")
             plt.tight_layout()
-            plt.savefig(f"{model_name}_hmc_var_rmse.png")
+            plt.savefig(f"{model_name}_hmc_sd_rmse.png")
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -591,7 +591,7 @@ def main(comm, my_rank):
             ax.plot(tempered_nuts_rmse, linestyle="--", label="Tempered, Unrecycled")
             ax.plot(tempered_nuts_recycled_rmse, linestyle="--", label="Tempered, Recycled")
 
-            fig.suptitle(f"NUTS RMSE")
+            fig.suptitle(f"NUTS RMSE of Estimated Mean")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
@@ -623,7 +623,7 @@ def main(comm, my_rank):
             fig.suptitle(f"NUTS Standard Deviation Estimates")
 
             plt.tight_layout()
-            plt.savefig(f"{model_name}_nuts_var_estimates.png")
+            plt.savefig(f"{model_name}_nuts_sd_estimates.png")
 
             # Calculate RMSE for standard deviation
             nuts_rmse = np.sqrt(np.mean((np.sqrt(nuts_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
@@ -639,12 +639,12 @@ def main(comm, my_rank):
             ax.plot(tempered_nuts_recycled_rmse, linestyle="--", label="Tempered, Recycled")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
-            fig.suptitle(f"NUTS RMSE of Variance Estimates")
+            fig.suptitle(f"NUTS RMSE of Estimated Standard Deviation")
             ax.legend()
 
             plt.tight_layout()
 
-            plt.savefig(f"{model_name}_nuts_var_rmse.png")
+            plt.savefig(f"{model_name}_nuts_sd_rmse.png")
             plt.close()
 
             # Plot temperature schedule
