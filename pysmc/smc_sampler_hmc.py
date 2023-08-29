@@ -58,8 +58,8 @@ class HMCSMCSampler(SMCBase):
             target,
             forward_kernel,
             sample_proposal,
-            tempering,
             lkernel,
+            tempering,
             recycling,
             verbose,
             rng,
@@ -215,13 +215,13 @@ class HMCSMCSampler(SMCBase):
                 rejected_x = x_new[np.all(x_new == x, axis=1)]
                 rejected_logw = logw[np.all(x_new == x, axis=1)]
 
+            # Calculate the new weights
             if self.lkernel == "asymptotic":
                 if self.tempering:
                     # Evaluate the tempered target distribution
                     p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
                     p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
 
-                    # Calculate new weights
                     if mh_weights:
                         logw_new = np.where(
                             np.all(x_new != x, axis=1),
@@ -231,23 +231,18 @@ class HMCSMCSampler(SMCBase):
                     else:
                         logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
                 else:
-                    # Calculate new weights
                     logw_new = logw
             else:
                 # Evaluate the target distribution, l kernel and forward kernel
                 p_logpdf_x = self.target.logpdf(x)
                 p_logpdf_xnew = self.target.logpdf(x_new)
 
-                # Calculate new weights
-                if self.lkernel:
-                    lkernel_logpdf = self.lkernel.calculate_hmc(x, x_new, v, v_new)
-                    q_logpdf = self.forward_kernel.logpdf(v)
+                lkernel_logpdf = self.lkernel.calculate_hmc(x, x_new, v, v_new)
+                q_logpdf = self.forward_kernel.logpdf(v)
 
-                    logw_new = (
-                        logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
-                    )
-                else:
-                    logw_new = logw + p_logpdf_xnew - p_logpdf_x
+                logw_new = (
+                    logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
+                )
 
             # Calculate Bias Normalising recycling constant
             if isinstance(self.recycling, BNCRecycling) and k > 0:

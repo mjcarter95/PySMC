@@ -4,6 +4,8 @@ import autograd.numpy as np
 from tqdm import tqdm
 
 from pysmc.smc_base import SMCBase
+from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.recycling.bnc import BNCRecycling
 from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.ess import ESSRecycling
@@ -56,8 +58,8 @@ class RWSMCSampler(SMCBase):
             target,
             forward_kernel,
             sample_proposal,
-            tempering,
             lkernel,
+            tempering,
             recycling,
             verbose,
             rng,
@@ -204,13 +206,13 @@ class RWSMCSampler(SMCBase):
                 rejected_x = x_new[np.all(x_new == x, axis=1)]
                 rejected_logw = logw[np.all(x_new == x, axis=1)]
 
+            # Calculate the new weights
             if self.lkernel == "asymptotic":
                 if self.tempering:
                     # Evaluate the tempered target distribution
                     p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
                     p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
 
-                    # Calculate new weights
                     if mh_weights:
                         logw_new = np.where(
                             np.all(x_new != x, axis=1),
@@ -220,22 +222,20 @@ class RWSMCSampler(SMCBase):
                     else:
                         logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
                 else:
-                    # Calculate new weights
                     logw_new = logw
             else:
                 # Evaluate the target distribution, l kernel and forward kernel
                 p_logpdf_x = self.target.logpdf(x)
                 p_logpdf_xnew = self.target.logpdf(x_new)
 
-                # Calculate new weights
-                if self.lkernel:
+                if isinstance(self.lkernel, GaussianApproxLKernel):
                     lkernel_logpdf = self.lkernel.calculate_rw(x, x_new)
                     q_logpdf = self.forward_kernel.logpdf(x, x_new)
 
                     logw_new = (
                         logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
                     )
-                else:
+                elif isinstance(self.lkernel, ForwardLKernel):
                     logw_new = logw + p_logpdf_xnew - p_logpdf_x
 
             # Calculate Bias Normalising recycling constant

@@ -52,4 +52,4 @@ class ForwardLKernel:
         """
 
 
-        return AutoStats.multivariate_normal.logpdf(-v_new, mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim))
+        return AutoStats.multivariate_normal.logpdf(np.multiply(-1, v_new), mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim))
