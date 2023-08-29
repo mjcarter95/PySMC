@@ -33,7 +33,7 @@ class ForwardLKernel:
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
-        raise Exception("Forward Kernel L-Kernel is not defined for a random walk proposal, set lkernel=None (i.e. L=q) to obtain the expected behaviour.")
+        raise NotImplementedError("Random walk proposal not implemented for Forward Kernel L Kernel")
 
     def calculate_hmc(self, x, x_new, v, v_new):
         """
