@@ -169,7 +169,7 @@ class HMCSMCSampler(SMCBase):
 
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
-            if resample and self.ess[k] < self.N_local / 2:
+            if resample and self.ess[k] < self.N / 2:
                 if self.verbose and (
                     (self.comm and mpi4py_installed and self.comm.rank == 0)
                     or not self.comm
