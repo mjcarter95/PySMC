@@ -44,6 +44,8 @@ try:
 except ImportError:
     mpi4py_installed = False
     comm = None
+    
+import pandas as pd
 
 sns.set_style("whitegrid")
 
@@ -60,128 +62,306 @@ class NumPyroModel():
         self.model_kwargs = model_kwargs
         self.trace = trace(self.model).get_trace(*model_args, **model_kwargs)
         self.param_names = [name for name in self.trace]
+        self.observed_node = None
         
-        self.dim = len(self.param_names)
+        # Initialize max dimensionality to a low value and take from the obs
+        # parameters
+        max_dimensionality = 1
+
+        # Loop through the parameters to find the maximum dimensionality
+        for param_name, param_value in self.trace.items():
+            if param_value["type"] == "sample":
+                # TODO This just takes the largest observation, what if there's multiple?
+                if param_value["is_observed"]:  # Check if the parameter is observed
+                    param_shape = param_value["value"].shape
+                    
+                    if len(param_shape) > 0:
+                        param_dimensionality = param_shape[-1]  # Get the last dimension size
+                        max_dimensionality = max(max_dimensionality, param_dimensionality)
+                        
+                        self.observed_node = param_name
+                        
+                        break 
+                    
+                else:
+                    param_shape = param_value["value"].shape
+                    
+                    if len(param_shape) > 0:
+                        param_dimensionality = param_shape[-1]  # Get the last dimension size
+                        max_dimensionality = max(max_dimensionality, param_dimensionality)
+
+                        self.observed_node = param_name
+
+        self.dim = max_dimensionality
         
         # TODO following StanModel
-        if len(self.param_names) == 0:
-            self.param_names = [k for k, v in self.params.items() if v["type"] != "plate"]
-            self.constrained_dim = self.dim 
+        # if len(self.param_names) == 0:
+        #     self.param_names = [k for k, v in self.params.items() if v["type"] != "plate"]
+        #     self.constrained_dim = self.dim 
         
-        else:
-            self.constrained_dim = len(self.param_names)
+        # else:
+        #     self.constrained_dim = len(self.param_names)
     
-    def logpdf(self, data_samples=None):
+    def logpdf(self, data_samples=None, phi=1):
         """
         Adapted from https://github.com/pyro-ppl/numpyro/blob/master/numpyro/infer/util.py
         
         data_samples should be a dict with each key corresponding to an observation
         of the model e.g. {"obs": [0,0,0,1,1]}
         """
-        model = substitute(self.model, data_samples)
+        original_trace = trace(self.model).get_trace(*self.model_args, **self.model_kwargs)
+        
+        data_dict = {}
+        index = 0 # Could pop values off original list, but adds more side effects
+        
+        if data_samples.ndim == 1:
+            data_samples = data_samples.reshape(1, -1)
+            
+        data_dict[self.observed_node] = data_samples
+        
+        # for node in original_trace:
+        #     if original_trace[node]["type"] == "sample":
+        #         data_dict[node] = data_samples[:, index]
+                # index += 1 
+        
+        model = substitute(self.model, data_dict)
         conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
         
-        log_probs = []
+        # log_probs = []
         
-        for site in conditioned_trace.values():
-            site_probs = []
-            if site["type"] == "sample":
-                value = site["value"]
-                intermediates = site["intermediates"]
-                scale = site["scale"]
+        
+        site = conditioned_trace[self.observed_node]
+        
+        # for site in conditioned_trace.values():
+        #     site_probs = []
 
-                if not isinstance(value, Iterable):
-                    value = [value]
+        #     if site["type"] == "sample":
+        samples = site["value"]
+        intermediates = site["intermediates"]
+        scale = site["scale"]
 
-                for sample in value:
-                    if intermediates:
-                        log_prob = site["fn"].log_prob(sample, intermediates)
-                    else:
-                        guide_shape = jnp.shape(sample)
-                        model_shape = tuple(
-                            site["fn"].shape()
-                        )  # TensorShape from tfp needs casting to tuple
-                        try:
-                            broadcast_shapes(guide_shape, model_shape)
-                        except ValueError:
-                            raise ValueError(
-                                "Model and guide shapes disagree at site: '{}': {} vs {}".format(
-                                    site["name"], model_shape, guide_shape
-                                )
-                            )
-                            
-                        log_prob = site["fn"].log_prob(sample)
+        if not isinstance(samples, Iterable):
+            samples = [samples]
 
-                    if (scale is not None) and (not is_identically_one(scale)):
-                        log_prob = scale * log_prob
-
-                    site_probs.append(log_prob)
-                        
-                log_probs.append(site_probs)
+        # for sample in samples:
+        if intermediates:
+            log_prob = site["fn"].log_prob(samples, intermediates)
+        else:
+            guide_shape = jnp.shape(samples)
+            model_shape = tuple(
+                site["fn"].shape()
+            )  # TensorShape from tfp needs casting to tuple
+            try:
+                broadcast_shapes(guide_shape, model_shape)
+            except ValueError:
+                raise ValueError(
+                    "Model and guide shapes disagree at site: '{}': {} vs {}".format(
+                        site["name"], model_shape, guide_shape
+                    )
+                )
                 
-        log_probs = np.sum(np.array(log_probs), axis=0)
+            log_prob = site["fn"].log_prob(samples)
 
-        return log_probs
+        if (scale is not None) and (not is_identically_one(scale)):
+            log_prob = scale * log_prob
+
+        # log_probs.append(log_prob)
+                
+        # log_probs = np.sum(np.array(log_probs), axis=0)
+
+        return log_prob
     
         
-    def logpdfgrad(self, data_samples=None):
+    def logpdfgrad(self, data_samples=None, phi=1):
         """
         data_samples should be a dict with each key corresponding to an observation
         of the model e.g. {"obs": [0,0,0,1,1]}
         """
-        model = substitute(self.model, data_samples)
+        original_trace = trace(self.model).get_trace(*self.model_args, **self.model_kwargs)
+        
+        data_dict = {}
+        index = 0 # Could pop values off original list, but adds more side effects
+        
+        if data_samples.ndim == 1:
+            data_samples = data_samples.reshape(1, -1)
+        
+        data_dict[self.observed_node] = data_samples
+        
+        # for node in original_trace:
+        #     if original_trace[node]["type"] == "sample":
+        #         data_dict[node] = data_samples[index]
+        #         index += 1 
+                
+        model = substitute(self.model, data_dict)
         conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
 
         log_grads = []
         
-        # TODO The model should be conditioned on the data here...
+        site = conditioned_trace[self.observed_node]
         
-        for site in conditioned_trace.values():
-            if site["type"] == "sample":
-                site_grads =[]
-                
-                value = site["value"]
-                intermediates = site["intermediates"]
-                scale = site["scale"]
-                fn = site["fn"]
-                pdfgrad = value_and_grad(fn.log_prob)
-                
-                if not isinstance(value, Iterable):
-                    value = [value]
+        # for site in conditioned_trace.values():
+        #     if site["type"] == "sample":
 
-                for sample in value:
-                    if intermediates:
-                        log_prob, grad = pdfgrad(sample, intermediates)
-                    else:
-                        guide_shape = jnp.shape(sample)
-                        model_shape = tuple(
-                            fn.shape()
-                        )  # TensorShape from tfp needs casting to tuple
-                        try:
-                            broadcast_shapes(guide_shape, model_shape)
-                        except ValueError:
-                            raise ValueError(
-                                "Model and guide shapes disagree at site: '{}': {} vs {}".format(
-                                    site["name"], model_shape, guide_shape
-                                )
-                            )
-                        log_prob, grad = pdfgrad(sample)
-                        
-                    site_grads.append(grad)
-                    
-                log_grads.append(site_grads)
-                
-        return np.array(log_grads)
+        samples = site["value"]
+        intermediates = site["intermediates"]
+        scale = site["scale"]
+        fn = site["fn"]
+        pdfgrad = grad(fn.log_prob)
+
+        if not isinstance(samples, Iterable):
+            samples = np.array([samples])
+
+        if intermediates:
+            gradient = np.array([pdfgrad(sample, intermediates)[1] for sample in samples])
+
+        else:
+            guide_shape = jnp.shape(samples)
+            model_shape = tuple(
+                fn.shape()
+            )  # TensorShape from tfp needs casting to tuple
+            try:
+                broadcast_shapes(guide_shape, model_shape)
+            except ValueError:
+                raise ValueError(
+                    "Model and guide shapes disagree at site: '{}': {} vs {}".format(
+                        site["name"], model_shape, guide_shape
+                    )
+                )
+
+            gradient = np.array([pdfgrad(sample)[1] for sample in samples])
+
+        return gradient
         
-        
-def model(data=None):
-    mu = numpyro.param("mu", 0)
-    scale = numpyro.param("scale", 0.2, constraint=constraints.positive)
-    return numpyro.sample("a", dist.Normal(mu, scale), obs=data)
+def numpyro_normal_model(data=None, mu=0, sigma=1):
+    mu = numpyro.param("mu", mu)
+    scale = numpyro.param("sigma", sigma, constraint=numpyro.distributions.constraints.positive)
+    sample = numpyro.sample("a", numpyro.distributions.Normal(mu, scale), obs=data)
+    return sample
+
+def numpyro_multivariate_normal_model(data=None, mu=None, cov=None):
+    dim = len(mu)
+    mu = numpyro.param("mu", mu)
+    # We need to ensure that the covariance matrix is positive definite.
+    # One way to do this is to parameterize the Cholesky factor of the covariance matrix.
+    # This ensures that the covariance matrix remains positive definite.
+    chol = numpyro.param("chol", np.linalg.cholesky(cov), constraint=numpyro.distributions.constraints.lower_cholesky)
+
+    # Sample from a multivariate normal distribution using the Cholesky factorization of the covariance matrix.
+    sample = numpyro.sample("a", dist.MultivariateNormal(mu, cov), obs=data)
+
+    return sample
+
+def main():
+    # data = jnp.linspace(-20, 20, 200)
+
+    # # for data in datas:
+    # np_model = NumPyroModel(numpyro_normal_model, (data, ))
+
+    # print("Input data for normal distribution with mean 0 and s.d. of 1")
+    # print(data)
+    # np_logpdf = np_model.logpdf(data)
+    # print("NumPyro evaluations of log pdf")
+    # print(np_logpdf)
+
+    # np_logpdf_grad = np_model.logpdfgrad(data)
+    # print("NumPyro evaluations of gradient of log pdf")
+    # print(np_logpdf_grad)
+
+    # import numpy as np
+
+    # # Define the normal curve function as a Python function
+    # def normal_curve(x, mu, sigma):
+    #     return np.log(1 / (sigma * np.sqrt(2 * np.pi)) * np.exp(-0.5 * ((x - mu) / sigma)**2))
+
+    # mu = 0
+    sigma = 1
+
+    # # Calculate the gradient (numerical derivative) at the specific point using finite differences
+    # epsilon = 1e-6  # Small step size for finite differences
+    # fd_gradients_at_point = np.array([(normal_curve(point + epsilon, mu, sigma) - normal_curve(point - epsilon, mu, sigma)) / (2 * epsilon) for point in data])
+    # np_probsat_pint = np.array([normal_curve(p, mu, sigma) for p in data])
+    # print("Computed with finite differences gradients are:")
+    # print("{}".format(fd_gradients_at_point))
+
+    # import sympy as sp
+
+    # # Define the symbols and variables
+    # x = sp.symbols('x')
+
+    # # Define the normal curve function
+    # normal_curve = sp.log(1 / (sigma * sp.sqrt(2 * sp.pi)) * sp.exp(-0.5 * ((x - mu) / sigma)**2))
+
+    # # Differentiate the normal curve function symbolically
+    # derivative = sp.diff(normal_curve, x)
+
+    # # Calculate the gradient (derivative) at a specific point
+    # # point = 1.5
+    # sm_gradients_at_point = [derivative.subs(x, point).evalf() for point in data]
+
+    # print("Computed symbolically gradients are:")
+    # print("{}".format(sm_gradients_at_point))
+
+    # df = pd.DataFrame([data, np_logpdf[0], np_probsat_pint, np_logpdf_grad[0], fd_gradients_at_point, sm_gradients_at_point]).T
+    # df.columns = ["X", "numpyro log pdf", "true log pdf", "numpyro gradient", "analytic gradient", "symbolic gradient"]
+    # print(df)
+
+    # import matplotlib.pyplot as plt
+
+    # # Define the normal curve function as a Python function
+    # def normal_curve(x, mu, sigma):
+    #     return 1 / (sigma * np.sqrt(2 * np.pi)) * np.exp(-0.5 * ((x - mu) / sigma)**2)
+
+    # xs = np.linspace(-2, 2, 100)
+    # ys = [normal_curve(x, mu, sigma ) for x in xs]
+
+    # plt.plot(xs, ys, label="True Distribution")
+    # plt.plot(data, np_logpdf[0], label="numpyro estimate")
+    # plt.plot(data, fd_gradients_at_point, label="analytical gradient")
+    # plt.plot(data, sm_gradients_at_point, label="symbolic gradient")
+    # plt.plot(data, np_logpdf_grad[0], label="numpyro gradient")
+
+    # plt.legend()
+    # plt.title("NormalDistribution")
+    # plt.savefig("img/gaussian")
+    # plt.show()
     
-data = jnp.array([0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1], dtype=float)
-np_model = NumPyroModel(model)
+    # Now another test with multivariate
+    mu = np.array([-4, 2, 0.01])
+    cov = np.eye(len(mu))
+    N = 10
+    
+    data = np.array([np.linspace(-0.5 * mu[k], 1.5*mu[k], N) for k in range(len(mu))]).T
+    
+    from scipy.stats import multivariate_normal
+    
+    np_model = NumPyroModel(numpyro_multivariate_normal_model, (data, mu, cov))
+    
+    print(f"Input data for normal distribution with mean {mu} and cov {cov}")
+    print(data)
+    
+    np_logpdf = np_model.logpdf(data)
+    print("NumPyro evaluations of log pdf")
+    print(np_logpdf)
 
-print(np_model.logpdf({"a": [0.3, 0.2]}))
-print(np_model.logpdf({"a": data}))
-print(np_model.logpdfgrad({"a": data}))
+    np_logpdf_grad = np_model.logpdfgrad(data)
+    print("NumPyro evaluations of gradient of log pdf")
+    print(np_logpdf_grad)
+    
+    def multivariate_normal_curve(x, mean, cov):
+        mv_normal = multivariate_normal(mean=mean, cov=cov)
+        return mv_normal.logpdf(x)
+    
+    np_probsat_point = np.array([multivariate_normal_curve(p, mu, cov) for p in data])
+    
+    # Calculate the gradient (numerical derivative) at the specific point using finite differences
+    epsilon = 1e-6  # Small step size for finite differences
+    fd_gradients_at_point = np.array([[(multivariate_normal_curve(point + np.array([0 if i != j else epsilon for j in range(len(mu)) ]), mu, cov) - multivariate_normal_curve(point -  np.array([0 if i != j else epsilon for j in range(len(mu))]), mu, cov)) / (2 * epsilon) for i in range(len(mu))] for point in data])
+    
+    print("Computed with numpy, probs are:")
+    print("{}".format(np_probsat_point))
+    
+    print("Computed with finite differences gradients are:")
+    print("{}".format(fd_gradients_at_point))
+    
+if __name__ == "__main__":
+    main()
