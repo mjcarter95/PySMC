@@ -33,7 +33,7 @@ from pyro.poutine.handlers import trace, condition
 from pyro.poutine.subsample_messenger import _Subsample
 
 import torch
-from torch.autograd.functional import vjp
+from torch.autograd.functional import jvp, jvp
 # from jax import value_and_grad
 # from jax.random import PRNGKey
 # from jax.lax import broadcast_shapes
@@ -75,19 +75,27 @@ class PyroModel():
         # else:
         #     self.constrained_dim = len(self.param_names)
     
-    def logpdf(self, param_dict=None):
+    def logpdf(self, data=None):
         """
         Adapted from https://github.com/pyro-ppl/numpyro/blob/master/numpyro/infer/util.py
         
         (EXPERIMENTAL INTERFACE) Computes log of joint density for the model given
         latent values ``params``.
-        :param dict params: dictionary of current parameter values keyed by site
-        name.
+        :param data: list of observations which will be associated with each 
+        sample site through the model trace in turn
         :return: log of joint density and a corresponding model trace
         """
-        # TODO not currently using any data... Should this be value below? This
-        # site can take on different names depending on the model...
-        model = condition(self.model, data=param_dict)
+        original_trace = trace(self.model).get_trace(*self.model_args, **self.model_kwargs)
+        
+        data_dict = {}
+        index = 0 # Could pop values off original list, but adds more side effects
+        
+        for node in original_trace.nodes:
+            if original_trace.nodes[node]["type"] == "sample":
+                data_dict[node] = data[index]
+                index += 1 
+
+        model = condition(self.model, data=data_dict)
         conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
         
         log_probs = []
@@ -123,13 +131,23 @@ class PyroModel():
 
                 log_probs.append(log_prob)
 
-        return torch.tensor(log_probs)
+        return torch.stack(log_probs)
     
         
-    def logpdfgrad(self, param_dict=None):
+    def logpdfgrad(self, data=None):
+        original_trace = trace(self.model).get_trace(*self.model_args, **self.model_kwargs)
+        
+        data_dict = {}
+        index = 0 # Could pop values off original list, but adds more side effects
+        
+        for node in original_trace.nodes:
+            if original_trace.nodes[node]["type"] == "sample":
+                data_dict[node] = data[index]
+                index += 1 
+                
         log_grads = []
         
-        model = condition(self.model, data=param_dict)
+        model = condition(self.model, data=data_dict)
         conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
         
         for site in conditioned_trace.nodes:
@@ -157,29 +175,27 @@ class PyroModel():
                         )
                     )
 
-                log_prob, grad = vjp(fn.log_prob, value, value)
+                # When passed in as a vector gives the wrong gradients...
+                grad = torch.tensor([jvp(fn.log_prob, v)[1] for v in value])
 
                 log_grads.append(grad)
 
-        return torch.tensor(log_grads)
-        
-
+        return torch.stack(log_grads)
 
 def main():
     def simple_model(data):
         mu = pyro.param("mu", torch.tensor(0.))
-        scale = pyro.param("scale", torch.tensor(0.2), constraint=constraints.positive)
+        scale = pyro.param("scale", torch.tensor(1), constraint=constraints.positive)
 
-        with pyro.plate("data", len(data)):
-            a = pyro.sample("a", dist.Normal(mu, scale))
+        a = pyro.sample("a", dist.Normal(mu, scale), obs=data)
 
         return a
 
-    data = torch.tensor([0., -0.1, 0.1, 0.2, 0.0])
+    data = torch.tensor([np.linspace(-2, 2, 20)])
     p_model = PyroModel(simple_model, model_args=(data,))
 
-    print(p_model.logpdf({"a": data}))
-    print(p_model.logpdfgrad({"a": data}))
+    print(p_model.logpdf(data))
+    print(p_model.logpdfgrad(data))
 
     print()
 
@@ -276,4 +292,5 @@ def main():
 
     print()
 
-main()
+if __name__ == "__main__":
+    main()
