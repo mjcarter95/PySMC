@@ -40,8 +40,8 @@ def main(comm, my_rank):
 
     # Sampler configuration
     N = 2**8
-    K = 50
-    
+    K = 100
+
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
     model_name = "arma"
 
