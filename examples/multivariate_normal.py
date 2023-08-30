@@ -37,8 +37,8 @@ class Target():
 
 
 def main():
-    N = 2 ** 13
-    K = 100
+    N = 2 ** 3
+    K = 3
     dim = 5
     num_steps = 5
     step_size = 0.1
@@ -71,7 +71,6 @@ def main():
         lkernel=None,
         recycling=recycling,
         verbose=False,
-        seed=0,
         comm = comm,
     )
 
@@ -98,7 +97,6 @@ def main():
         lkernel=lkernel,
         recycling=recycling,
         verbose=False,
-        seed=0,
         comm = comm,
     )
 
@@ -125,7 +123,6 @@ def main():
         lkernel=lkernel,
         recycling=recycling,
         verbose=False,
-        seed=0,
         comm = comm,
     )
 

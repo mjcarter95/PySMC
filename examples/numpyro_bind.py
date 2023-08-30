@@ -32,7 +32,7 @@ from numpyro.distributions.util import is_identically_one
 import numpyro.distributions.constraints as constraints
 from numpyro.handlers import trace, seed, substitute
 
-from jax import value_and_grad
+from jax import value_and_grad, grad, jacfwd, vmap
 from jax.random import PRNGKey
 from jax.lax import broadcast_shapes
 import jax.numpy as jnp
@@ -206,7 +206,7 @@ class NumPyroModel():
         intermediates = site["intermediates"]
         scale = site["scale"]
         fn = site["fn"]
-        pdfgrad = grad(fn.log_prob)
+        pdfgrad = jacfwd(fn.log_prob)
 
         if not isinstance(samples, Iterable):
             samples = np.array([samples])
@@ -228,7 +228,8 @@ class NumPyroModel():
                     )
                 )
 
-            gradient = np.array([pdfgrad(sample)[1] for sample in samples])
+            # TODO This is using way more memory than necessary
+            gradient = pdfgrad(samples)[np.arange(samples.shape[0]), np.arange(samples.shape[0]), :]
 
         return gradient
         
