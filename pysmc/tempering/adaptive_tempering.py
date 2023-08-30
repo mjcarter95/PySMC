@@ -1,24 +1,13 @@
 import autograd.numpy as np
 from scipy.optimize import bisect
-
-try:
-    from mpi4py import MPI
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
-
-from pysmc.utils import log_sum_exp
+from scipy.special import logsumexp
 
 
 class AdaptiveTempering():
-    def __init__(self, N, target, alpha=0.5, comm=None):
+    def __init__(self, N, target, alpha=0.5):
         self.N = N  # Number of particles
         self.target = target  # Target
         self.alpha = alpha  # ESS threshold
-        self.comm = comm # MPI communicator
-
-        if self.comm:
-            raise NotImplementedError("Adaptive tempering is not implemented for MPI")
 
     def calculate_phi(self, args):
         """
@@ -46,7 +35,7 @@ class AdaptiveTempering():
             # Normalise the weights
             index = ~np.isneginf(logw)
 
-            log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
+            log_likelihood = logsumexp(logw[index])
 
             # Normalise the weights
             wn = np.exp(logw[index] - log_likelihood)
