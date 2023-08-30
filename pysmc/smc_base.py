@@ -1,6 +1,7 @@
 import warnings
 
 import autograd.numpy as np
+from scipy.special import logsumexp
 
 try:
     from mpi4py import MPI
@@ -103,7 +104,7 @@ class SMCBase:
         if self.comm and mpi4py_installed:
             log_likelihood = log_sum_exp(logw[index])
         else:
-            log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
+            log_likelihood = logsumexp(logw[index])
 
         # Normalise the weights
         wn = np.zeros_like(logw)
@@ -156,14 +157,11 @@ class SMCBase:
                 _wn = self.comm.gather(wn, root=0)
 
                 if self.rank == 0:
-                    if self.rank == 0:
-                        _x = np.vstack(_x)
-                        _wn = np.hstack(_wn)
-                        i = np.linspace(0, self.N - 1, self.N, dtype=int)
-                        i_new = self.rng.choice(i, self.N, p=_wn)
-                        _x_new = _x[i_new]
-                    else:
-                        _x_new = None
+                    _x = np.vstack(_x)
+                    _wn = np.hstack(_wn)
+                    i = np.linspace(0, self.N - 1, self.N, dtype=int)
+                    i_new = self.rng.choice(i, self.N, p=_wn)
+                    _x_new = _x[i_new]
 
                     sendbuf = [_x_new[i:i+self.N_local] for i in range(0, self.N, self.N_local)]
 
