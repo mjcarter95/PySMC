@@ -26,7 +26,7 @@ from pysmc.model.bridgestan import StanModel
 
 sns.set_style("whitegrid")
 
-N_MC_RUNS = 10  # Set the number of Monte Carlo runs to perform
+N_MC_RUNS = 25  # Set the number of Monte Carlo runs to perform
 
 ###############################################################################
 ##    MODIFY THE FUNCTION BELOW TO SPECIFY THE SAMPLER CONFIGURATIONS        ##
@@ -329,7 +329,8 @@ def main(args, comm, my_rank):
                     recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
                     recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
                     recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
-    
+
+
 if __name__ == "__main__":
     args = parse_args()
 
