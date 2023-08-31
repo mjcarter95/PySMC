@@ -1,6 +1,7 @@
 import warnings
 
 import autograd.numpy as np
+from scipy.special import logsumexp
 
 try:
     from mpi4py import MPI
@@ -27,8 +28,8 @@ class SMCBase:
         target,
         forward_kernel,
         sample_proposal,
+        lkernel="asymptotic",
         tempering=None,
-        lkernel=None,
         recycling=None,
         verbose: bool = False,
         rng = np.random.default_rng(),
@@ -62,6 +63,10 @@ class SMCBase:
             self.N = self.N_rounded
         else:
             self.N_local = self.N
+
+        if self.lkernel == "asymptotic" and self.forward_kernel.accept_reject == False:
+            warnings.warn("Warning: Accept-reject is false and therefore not a valid MCMC kernel. Setting accept-reject to true.")
+            self.forward_kernel.accept_reject = True
 
         # Hold etimated quantities and diagnostic metrics
         if hasattr(self.target, "constrained_dim"):
@@ -99,7 +104,7 @@ class SMCBase:
         if self.comm and mpi4py_installed:
             log_likelihood = log_sum_exp(logw[index])
         else:
-            log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
+            log_likelihood = logsumexp(logw[index])
 
         # Normalise the weights
         wn = np.zeros_like(logw)
@@ -152,14 +157,11 @@ class SMCBase:
                 _wn = self.comm.gather(wn, root=0)
 
                 if self.rank == 0:
-                    if self.rank == 0:
-                        _x = np.vstack(_x)
-                        _wn = np.hstack(_wn)
-                        i = np.linspace(0, self.N - 1, self.N, dtype=int)
-                        i_new = self.rng.choice(i, self.N, p=_wn)
-                        _x_new = _x[i_new]
-                    else:
-                        _x_new = None
+                    _x = np.vstack(_x)
+                    _wn = np.hstack(_wn)
+                    i = np.linspace(0, self.N - 1, self.N, dtype=int)
+                    i_new = self.rng.choice(i, self.N, p=_wn)
+                    _x_new = _x[i_new]
 
                     sendbuf = [_x_new[i:i+self.N_local] for i in range(0, self.N, self.N_local)]
 

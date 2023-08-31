@@ -44,8 +44,8 @@ class HMCSMCSampler(SMCBase):
         target,
         forward_kernel,
         sample_proposal,
+        lkernel="asymptotic",
         tempering=None,
-        lkernel=None,
         recycling=None,
         verbose: bool = False,
         rng = np.random.default_rng(),
@@ -58,8 +58,8 @@ class HMCSMCSampler(SMCBase):
             target,
             forward_kernel,
             sample_proposal,
-            tempering,
             lkernel,
+            tempering,
             recycling,
             verbose,
             rng,
@@ -111,7 +111,7 @@ class HMCSMCSampler(SMCBase):
             rejected_logw = np.zeros(self.N_local)
 
         # Calculate the initial temperature
-        phi_old, phi_new = 0.0, 1.0
+        phi_old, phi_new = (0.0, 1.0) if self.tempering else (1.0, 1.0)
         if self.tempering:
             if isinstance(self.tempering, AdaptiveTempering):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
@@ -169,7 +169,7 @@ class HMCSMCSampler(SMCBase):
 
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
-            if resample and self.ess[k] < self.N_local / 2:
+            if resample and self.ess[k] < self.N / 2:
                 if self.verbose and (
                     (self.comm and mpi4py_installed and self.comm.rank == 0)
                     or not self.comm
@@ -200,10 +200,10 @@ class HMCSMCSampler(SMCBase):
             if self.tempering:
                 phi_old = phi_new
                 if isinstance(self.tempering, AdaptiveTempering):
-                    p_logpdf_x_phi = self.target.logpdf(x, phi=phi_new)
-                    args = [x, p_logpdf_x_phi, phi_new]
+                    p_logpdf_x_new_phi_old = self.target.logpdf(x_new, phi=phi_new)
+                    args = [x_new, p_logpdf_x_new_phi_old, phi_new]
                 elif isinstance(self.tempering, LinearTempering):
-                    args = [k, self.K]
+                    args = [k, self.K+1]
                 phi_new = self.tempering.calculate_phi(args)
                 if self.verbose and (
                     (self.comm and self.comm.rank == 0) or not self.comm
@@ -215,38 +215,34 @@ class HMCSMCSampler(SMCBase):
                 rejected_x = x_new[np.all(x_new == x, axis=1)]
                 rejected_logw = logw[np.all(x_new == x, axis=1)]
 
-            if self.tempering and self.lkernel == "asymptotic":
-                # Evaluate the tempered target distribution
-                p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
-                p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
+            # Calculate the new weights
+            if self.lkernel == "asymptotic":
+                if self.tempering:
+                    # Evaluate the tempered target distribution
+                    p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
+                    p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
 
-                # Calculate new weights
-                if mh_weights:
-                    logw_new = np.where(
-                        np.all(x_new != x, axis=1),
-                        logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old,
-                        logw,
-                    )
+                    if mh_weights:
+                        logw_new = np.where(
+                            np.all(x_new != x, axis=1),
+                            logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old,
+                            logw,
+                        )
+                    else:
+                        logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
                 else:
-                    logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
-            elif self.lkernel == "asymptotic":
-                # Calculate new weights
-                logw_new = logw
+                    logw_new = logw
             else:
                 # Evaluate the target distribution, l kernel and forward kernel
                 p_logpdf_x = self.target.logpdf(x)
                 p_logpdf_xnew = self.target.logpdf(x_new)
 
-                # Calculate new weights
-                if self.lkernel:
-                    lkernel_logpdf = self.lkernel.calculate_hmc(x, x_new, v, v_new)
-                    q_logpdf = self.forward_kernel.logpdf(v)
+                lkernel_logpdf = self.lkernel.calculate_hmc(x, x_new, v, v_new)
+                q_logpdf = self.forward_kernel.logpdf(v)
 
-                    logw_new = (
-                        logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
-                    )
-                else:
-                    logw_new = logw + p_logpdf_xnew - p_logpdf_x
+                logw_new = (
+                    logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
+                )
 
             # Calculate Bias Normalising recycling constant
             if isinstance(self.recycling, BNCRecycling) and k > 0:
