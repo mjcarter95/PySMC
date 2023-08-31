@@ -101,13 +101,29 @@ def parse_args():
     args = argparse.ArgumentParser()
     args.add_argument("--model", type=str, default="arma")
     args.add_argument("--model-dir", type=str, default=f"{Path.cwd().parent}/stan_models/arma")
-    args.add_argument("--standard-dir", type=str, default=f"{Path.cwd().parent}/stan_models/arma")
     args.add_argument("--output-dir", type=str, default=f"{Path.cwd().parent}/output/arma")
     args.add_argument("--num-steps", type=int, default=5)
     args.add_argument("--step-size", type=float, default=0.5)
+    args.add_argument("--rw-step-size", type=float, default=0.5)
+    args.add_argument("--alpha", type=float, default=0.5)
     args.add_argument("--compile-job", action="store_true")
 
     return args.parse_args()
+
+
+def sample(smcs, hyperparam, limit=5):
+    if limit == 0:
+        raise RuntimeError("Error in sampling")
+    try:
+        smcs.sample(
+            resample=hyperparam[7],
+            mh_weights=hyperparam[11],
+            rejected_samples=hyperparam[10],
+            show_progress=False,
+        )
+    except:
+        print("Error in sampling")
+        sample(smcs, limit - 1)
 
 
 def sample_model(smcs, hyperparam, limit=10):
@@ -145,16 +161,15 @@ def main(args, comm, my_rank):
 
     hyperparams = smcs_hyperparams()
 
-    if comm is not None and my_rank == 0:
-        print(f"Number of combinations: {len(hyperparams)}")
+    print(f"Number of combinations: {len(hyperparams)}")
 
     # Test combinations
     for i, hyperparam in enumerate(hyperparams):
         for mc_run in range(N_MC_RUNS):
-            rng = np.random.RandomState(SEED * mc_run * (my_rank + 1))
+            rng = np.random.RandomState(SEED * (mc_run + 1) + (my_rank + 1))
 
             hyperparam_str = "/".join([str(h) for h in hyperparam])
-            hyperparam_output = Path.joinpath(output_dir, str(comm.Get_size()), hyperparam_str, str(mc_run))
+            hyperparam_output = Path.joinpath(output_dir, hyperparam_str, str(mc_run))
 
             # Check if all outputs exist
             mean_out = Path.joinpath(hyperparam_output, "mean_estimates.csv")
@@ -167,8 +182,7 @@ def main(args, comm, my_rank):
             N = hyperparam[0]
             K = hyperparam[1]
 
-            if comm is not None and my_rank == 0:
-                print(f"[{mc_run}] Sampling {args.model} ({target.dim} dimensions) with {N} particles for {K} iterations")
+            print(f"[{mc_run}] Sampling {args.model} ({target.dim} dimensions) with {N} particles for {K} iterations")
 
             # Set recycling scheme
             if hyperparam[2]:
@@ -180,6 +194,8 @@ def main(args, comm, my_rank):
                     recycling = NCRecycling(K=K, target=target, comm=comm)
                 elif hyperparam[2] == "bnc":
                     recycling = BNCRecycling(K=K, target=target, comm=comm)
+                else:
+                    raise ValueError(f"Recycling scheme {hyperparam[2]} not supported")
             else:
                 recycling = None
 
@@ -191,6 +207,8 @@ def main(args, comm, my_rank):
                     lkernel = ForwardLKernel(target=target)
                 elif hyperparam[3] == "asymptotic":
                     lkernel = "asymptotic"
+                else:
+                    raise ValueError(f"L-kernel {hyperparam[3]} not supported")
             else:
                 lkernel = None
 
@@ -199,17 +217,23 @@ def main(args, comm, my_rank):
                 momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
             elif hyperparam[4] == "studentt":
                 momentum_proposal = multivariate_t(loc=np.zeros(target.dim), df=4, seed=rng)
+            else:
+                raise ValueError(f"Momentum proposal {hyperparam[4]} not supported")
 
             # Set sample proposal
             if hyperparam[5] == "gaussian":
                 sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
             elif hyperparam[5] == "studentt":
                 sample_proposal = multivariate_t(loc=np.zeros(target.dim), df=4, seed=rng)
+            else:
+                raise ValueError(f"Sample proposal {hyperparam[5]} not supported")
 
             # Set tempering
             if hyperparam[9]:
                 if hyperparam[9] == "adaptive":
-                    tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
+                    tempering = AdaptiveTempering(N=N, target=target, alpha=args.alpha)
+                else:
+                    raise ValueError(f"Tempering scheme {hyperparam[9]} not supported")
             else:
                 tempering = None
 
@@ -218,6 +242,7 @@ def main(args, comm, my_rank):
                 forward_kernel = RandomWalkProposal(
                     target=target,
                     accept_reject=hyperparam[8],
+                    cov=args.rw_step_size,
                     rng=rng,
                 )
 
@@ -227,7 +252,8 @@ def main(args, comm, my_rank):
                     target=target,
                     forward_kernel=forward_kernel,
                     sample_proposal=sample_proposal,
-                    lkernel= None if isinstance(lkernel, ForwardLKernel) else lkernel,
+                    tempering=tempering,
+                    lkernel=lkernel,
                     recycling=recycling,
                     verbose=VERBOSE,
                     rng=rng,
@@ -235,11 +261,8 @@ def main(args, comm, my_rank):
                 )
 
             elif hyperparam[6] == "hmc" or hyperparam[6] == "nuts":
-                integrator = LeapfrogIntegrator(target=target, step_size=args.step_size)
-                integrator.step_size = guess_initial_step_size(target, integrator, step_size=args.step_size, threshold=0.8, n_leapfrog_steps=5, comm=comm)
-
                 if hyperparam[6] == "hmc":
-                    
+                    integrator = LeapfrogIntegrator(target=target, step_size=args.step_size)
 
                     forward_kernel = HMCProposal(
                         target=target,
@@ -250,6 +273,8 @@ def main(args, comm, my_rank):
                         rng=rng,
                     )
                 elif hyperparam[6] == "nuts":
+                    integrator = LeapfrogIntegrator(target=target, step_size=args.step_size)
+
                     forward_kernel = NUTSProposal(
                         target=target,
                         momentum_proposal=momentum_proposal,
@@ -271,6 +296,8 @@ def main(args, comm, my_rank):
                     rng=rng,
                     comm=comm,
                 )
+            else:
+                raise ValueError(f"Markov kernel {hyperparam[6]} not supported")
 
             sample_model(smcs, hyperparam)
 

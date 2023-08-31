@@ -26,7 +26,7 @@ from pysmc.model.bridgestan import StanModel
 
 sns.set_style("whitegrid")
 
-N_MC_RUNS = 5  # Set the number of Monte Carlo runs to perform
+N_MC_RUNS = 10  # Set the number of Monte Carlo runs to perform
 
 ###############################################################################
 ##    MODIFY THE FUNCTION BELOW TO SPECIFY THE SAMPLER CONFIGURATIONS        ##
@@ -40,7 +40,7 @@ def smcs_hyperparams():
     lkernels = ["gauss", "forward", "asymptotic"]  # 3
     momentum_proposal = ["gaussian"]  # 4
     sample_proposal = ["gaussian"]  # 5
-    markov_kernel = ["nuts"]  # 6
+    markov_kernel = ["rw", "nuts"]  # 6
     resampling = [True]  # 7
     accept_reject = [True, False]  # 8 
     tempering = [None, "adaptive"]  # 9
@@ -106,6 +106,8 @@ def parse_args():
     args.add_argument("--output-dir", type=str, default=f"{Path.cwd().parent}/output/arma")
     args.add_argument("--num-steps", type=int, default=5)
     args.add_argument("--step-size", type=float, default=0.5)
+    args.add_argument("--rw-step-size", type=float, default=0.5)
+    args.add_argument("--alpha", type=float, default=0.5)
     args.add_argument("--compile-job", action="store_true")
 
     return args.parse_args()
@@ -166,7 +168,7 @@ def main(args, comm, my_rank):
     # Test combinations
     for i, hyperparam in enumerate(hyperparams):
         for mc_run in range(N_MC_RUNS):
-            rng = np.random.RandomState(SEED * mc_run * (my_rank + 1))
+            rng = np.random.RandomState(SEED * (mc_run + 1) + (my_rank + 1))
 
             hyperparam_str = "/".join([str(h) for h in hyperparam])
             hyperparam_output = Path.joinpath(output_dir, hyperparam_str, str(mc_run))
@@ -194,6 +196,8 @@ def main(args, comm, my_rank):
                     recycling = NCRecycling(K=K, target=target, comm=comm)
                 elif hyperparam[2] == "bnc":
                     recycling = BNCRecycling(K=K, target=target, comm=comm)
+                else:
+                    raise ValueError(f"Recycling scheme {hyperparam[2]} not supported")
             else:
                 recycling = None
 
@@ -205,6 +209,8 @@ def main(args, comm, my_rank):
                     lkernel = ForwardLKernel(target=target)
                 elif hyperparam[3] == "asymptotic":
                     lkernel = "asymptotic"
+                else:
+                    raise ValueError(f"L-kernel {hyperparam[3]} not supported")
             else:
                 lkernel = None
 
@@ -213,17 +219,23 @@ def main(args, comm, my_rank):
                 momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
             elif hyperparam[4] == "studentt":
                 momentum_proposal = multivariate_t(loc=np.zeros(target.dim), df=4, seed=rng)
+            else:
+                raise ValueError(f"Momentum proposal {hyperparam[4]} not supported")
 
             # Set sample proposal
             if hyperparam[5] == "gaussian":
                 sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
             elif hyperparam[5] == "studentt":
                 sample_proposal = multivariate_t(loc=np.zeros(target.dim), df=4, seed=rng)
+            else:
+                raise ValueError(f"Sample proposal {hyperparam[5]} not supported")
 
             # Set tempering
             if hyperparam[9]:
                 if hyperparam[9] == "adaptive":
-                    tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
+                    tempering = AdaptiveTempering(N=N, target=target, alpha=args.alpha)
+                else:
+                    raise ValueError(f"Tempering scheme {hyperparam[9]} not supported")
             else:
                 tempering = None
 
@@ -232,6 +244,7 @@ def main(args, comm, my_rank):
                 forward_kernel = RandomWalkProposal(
                     target=target,
                     accept_reject=hyperparam[8],
+                    cov=args.rw_step_size,
                     rng=rng,
                 )
 
@@ -241,7 +254,8 @@ def main(args, comm, my_rank):
                     target=target,
                     forward_kernel=forward_kernel,
                     sample_proposal=sample_proposal,
-                    lkernel= None if isinstance(lkernel, ForwardLKernel) else lkernel,
+                    tempering=tempering,
+                    lkernel=lkernel,
                     recycling=recycling,
                     verbose=VERBOSE,
                     rng=rng,
@@ -284,6 +298,8 @@ def main(args, comm, my_rank):
                     rng=rng,
                     comm=comm,
                 )
+            else:
+                raise ValueError(f"Markov kernel {hyperparam[6]} not supported")
 
             sample_model(smcs, hyperparam)
 

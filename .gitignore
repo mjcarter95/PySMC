@@ -17,3 +17,7 @@ build
 # BrigeStan files
 *.so
 *.hpp
+
+# Submodules
+bridgestan
+papers/stan_test_suite
