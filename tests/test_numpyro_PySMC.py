@@ -51,9 +51,9 @@ np_normal_model = NumPyroModel(numpyro_multivariate_normal_model, (None, mu, cov
 print("Testing SMC sampler")
 
 N = 2 ** 3
-K = 3
+K = 10
 num_steps = 4
-step_size = 0.1
+step_size = 0.1 
 comm = None
 
 target = np_normal_model
@@ -81,7 +81,7 @@ rw_smcs.sample(resample="centralised")
 
 print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
 print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
-print("RW SD: ", np.sqrt(rw_smcs.recycled_variance_estimate[-1]))
+print("RW SD: \n", np.sqrt(rw_smcs.recycled_variance_estimate[-1]))
 
 forward_kernel = HMCProposal(
         target=target,
