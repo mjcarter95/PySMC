@@ -31,7 +31,55 @@ def hmc_accept_reject(target_lpdf, x, x_prime, v, v_prime, phi=1.0, rng=np.rando
         return True
 
 
-def guess_initial_step_size(target, integrator, step_size=1.0, threshold=0.5, adapt_rate=0.8, n_samples=50, n_leapfrog_steps=5, rng=np.random.default_rng(), comm=None):
+def guess_initial_rw_cov(
+    target,
+    step_size = 0.5,
+    min_step_size = 1e-5,
+    alpha = 0.5,
+    alpha_tol = 0.03,
+    scale_factor = 0.25,
+    chain_length = 5,
+    n_chains = 2,
+    rng=np.random.default_rng(),
+):
+    proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+    forward_kernel = multivariate_normal(mean=np.zeros(target.dim), cov=np.multiply(np.eye(target.dim), step_size), seed=rng)
+
+    while True:
+        acceptance_rates = []
+        for j in range(n_chains):
+            chain = [proposal.rvs()]
+            accepted = []
+            for i in range(chain_length):
+                chain.append(chain[-1] + forward_kernel.rvs())
+                log_acceptance_ratio = target.logpdf(chain[-1]) - target.logpdf(chain[-2]) + forward_kernel.logpdf(chain[-2] - chain[-1]) - forward_kernel.logpdf(chain[-1] - chain[-2])
+                if np.log(rng.uniform()) < log_acceptance_ratio:
+                    accepted.append(True)
+                else:
+                    accepted.append(False)
+                    break
+
+            acceptance_rates.append(np.mean(accepted))
+
+        acceptance_rate = np.mean(acceptance_rates)
+
+        if acceptance_rate < alpha - alpha_tol:
+            step_size *= 1 - scale_factor
+        elif acceptance_rate > alpha + alpha_tol:
+            step_size *= 1 + scale_factor
+        else:
+            break
+        
+        if step_size < min_step_size:
+            step_size = min_step_size
+            break
+
+    print(f"Found initial step size: {step_size}")
+
+    return step_size
+
+
+def guess_initial_hmc_step_size(target, integrator, step_size=1.0, threshold=0.5, adapt_rate=0.8, n_samples=50, n_leapfrog_steps=5, rng=np.random.default_rng(), comm=None):
     """
     Guess the initial step size for the leapfrog integrator.
 
@@ -94,19 +142,3 @@ def guess_initial_step_size(target, integrator, step_size=1.0, threshold=0.5, ad
         print(f"Found initial step size: {step_size}")
 
     return step_size
-
-
-# def adapt_step_size(self, x_cond, x_new):
-#     Tol = 1e-4
-
-#     index = np.all(x_new != x_cond, axis=1)
-#     x_shift = x_new[index] - x_cond[index]
-
-#     if len(x_shift) == 0:
-#         h_new = self.step_size
-#     else:
-#         h_new = self.step_size * np.abs(Tol / np.linalg.norm(x_shift, axis=1)) ** 0.25
-#         if np.any(np.isnan(h_new)) or np.any(np.isinf(h_new)):
-#             h_new = self.step_size
-    
-#     self.step_size = np.mean(h_new)
