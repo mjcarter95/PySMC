@@ -42,24 +42,30 @@ def monte_carlo_moments_estimators(x, return_sd=True):
         K (x[1]) is the number of estimates per Monte Carlo run, and
         D (x[2]) is the dimensionality of the model.
     """
-    if len(x.shape) == 3 and x.shape[0] > 1:
-        # Calculate mean of tensors
-        mean = np.mean(x, axis=0)   # (K, D) mean over M MC runs
+    if len(x.shape) != 3:
+        raise ValueError("Input must be a 3D tensor of shape (M, K, D) where M is the number of Monte Carlo runs, K is the number of estimates per Monte Carlo run, and D is the dimensionality of the model.")
 
-        # Calculate variance of tensors
-        variance = np.zeros([x.shape[1], x.shape[2]])  # (K, D) matrix of variance at each iteration k over M MC runs
+    if x.shape[0] > 1:
+        # Calculate mean of tensors
+        mean = np.zeros([x.shape[1], x.shape[2]])
         for m in range(x.shape[0]):
             for k in range(x.shape[1]):
-                variance[k] += np.square(x[m, k, :] - mean[k, :])
-        
-        variance /= x.shape[1]
+                mean[k] += x[m, k, :]
+        mean /= x.shape[0]
+
+        # Calculate variance of tensors
+        variance = np.zeros([x.shape[1], x.shape[2]])
+        for m in range(x.shape[0]):
+            for k in range(x.shape[1]):
+                variance[k] += (x[m, k, :] - mean[k])**2
+        variance /= x.shape[0]
 
         if return_sd:
-            return mean, np.sqrt(variance)
+            variance = np.sqrt(variance)
 
         return mean, variance
     else:
-        return x[0], np.zeros(x[0].shape)
+        return x[0], np.zeros([x.shape[1], x.shape[2]])
 
 
 def monte_carlo_moments_statistics(x, return_sd=True):
@@ -81,20 +87,14 @@ def mse_mean_var(x, ground_truth, log_scale=False, return_sd=False):
         K is the number of SMC iterations, and
         D is the dimensionality of the model.
     """
-    x_shift = np.square(x - ground_truth[:x.shape[2]])
+
     mse_per_run_iter = np.zeros([x.shape[0], x.shape[1]])
     for i in range(x.shape[0]):
         for j in range(x.shape[1]):
-            mse_per_run_iter[i, j] = np.mean(x_shift[i, j, :])
+            mse_per_run_iter[i, j] = np.mean(np.square(x[i, j, :] - ground_truth))
 
     mse_mean = np.mean(mse_per_run_iter, axis=0)
     mse_var = np.var(mse_per_run_iter, axis=0)
-    
-    if return_sd:
-        mse_var = np.sqrt(mse_var)
-
-    if log_scale:
-        return np.log(mse_mean), np.log(mse_var)
 
     return mse_mean, mse_var
 
@@ -178,6 +178,8 @@ def main(args):
             print(mc_run)
             print(e)
             continue
+
+        print(f"Read {len(mean_estimates)} Monte Carlo runs for {model_name}")
 
         # Convert to numpy arrays
         mean_estimates = np.array(mean_estimates)
