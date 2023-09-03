@@ -23,6 +23,7 @@ from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.model.bridgestan import StanModel
+from pysmc.postprocessing.ess_tempering import estimate_and_recycle
 
 sns.set_style("whitegrid")
 
@@ -40,7 +41,7 @@ def smcs_hyperparams():
     lkernels = ["gauss", "forward", "asymptotic"]  # 3
     momentum_proposal = ["gaussian"]  # 4
     sample_proposal = ["gaussian"]  # 5
-    markov_kernel = ["rw", "nuts"]  # 6
+    markov_kernel = ["nuts"]  # 6
     resampling = [True]  # 7
     accept_reject = [True, False]  # 8 
     tempering = [None, "adaptive"]  # 9
@@ -113,29 +114,23 @@ def parse_args():
     return args.parse_args()
 
 
-def sample(smcs, hyperparam, limit=5):
-    if limit == 0:
-        raise RuntimeError("Error in sampling")
-    try:
-        smcs.sample(
-            resample=hyperparam[7],
-            mh_weights=hyperparam[11],
-            rejected_samples=hyperparam[10],
-            show_progress=False,
-        )
-    except:
-        print("Error in sampling")
-        sample(smcs, limit - 1)
-
-
 def sample_model(smcs, hyperparam, limit=10):
     try:
-        smcs.sample(
-            resample=hyperparam[7],
-            mh_weights=hyperparam[11],
-            rejected_samples=hyperparam[10],
-            show_progress=False,
-        )
+        if smcs.tempering is not None:
+            smcs.sample(
+                save_samples=True,
+                resample=hyperparam[7],
+                mh_weights=hyperparam[11],
+                rejected_samples=hyperparam[10],
+                show_progress=False,
+            )
+        else:
+            smcs.sample(
+                resample=hyperparam[7],
+                mh_weights=hyperparam[11],
+                rejected_samples=hyperparam[10],
+                show_progress=False,
+            )
     except Exception as e:
         if limit == 0:
             print(f"Failed to sample model:\n{e}")
@@ -169,6 +164,7 @@ def main(args, comm, my_rank):
     for i, hyperparam in enumerate(hyperparams):
         for mc_run in range(N_MC_RUNS):
             rng = np.random.RandomState(SEED * (mc_run + 1) + (my_rank + 1))
+            print(SEED * (mc_run + 1) + (my_rank + 1))
 
             hyperparam_str = "/".join([str(h) for h in hyperparam])
             hyperparam_output = Path.joinpath(output_dir, hyperparam_str, str(mc_run))
@@ -302,6 +298,13 @@ def main(args, comm, my_rank):
                 raise ValueError(f"Markov kernel {hyperparam[6]} not supported")
 
             sample_model(smcs, hyperparam)
+
+            if tempering is not None:
+                print(smcs.mean_estimate)
+                print(smcs.recycled_mean_estimate)
+                smcs = estimate_and_recycle(target, smcs)
+                print(smcs.mean_estimate)
+                print(smcs.recycled_mean_estimate)
 
             if smcs.run_time is not None:
                 # Save results
