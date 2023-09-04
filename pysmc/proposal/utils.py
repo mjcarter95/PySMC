@@ -79,7 +79,17 @@ def guess_initial_rw_cov(
     return step_size
 
 
-def guess_initial_hmc_step_size(target, integrator, step_size=1.0, threshold=0.5, adapt_rate=0.8, n_samples=50, n_leapfrog_steps=5, rng=np.random.default_rng(), comm=None):
+def guess_initial_hmc_step_size(
+        target,
+        integrator,
+        step_size=1.0,
+        threshold=0.5,
+        adapt_rate=0.8,
+        n_samples=50,
+        n_leapfrog_steps=5,
+        rng=np.random.default_rng(),
+        min_step_size = 1e-5,
+        comm=None):
     """
     Guess the initial step size for the leapfrog integrator.
 
@@ -99,7 +109,6 @@ def guess_initial_hmc_step_size(target, integrator, step_size=1.0, threshold=0.5
     if comm is None or comm.Get_rank() == 0:
         print(f"Adapting initial step-size with {n_samples} samples, {n_leapfrog_steps} leapfrog steps and threshold {threshold}")
 
-    min_step_size = 1e-3
     dist = multivariate_normal(np.zeros(target.dim), np.eye(target.dim), seed=rng)
 
     while True:
