@@ -1,11 +1,8 @@
 import argparse
 import autograd.numpy as np
 import itertools
-import json
 import pandas as pd
-import matplotlib.pyplot as plt
 import seaborn as sns
-from mpi4py import MPI
 from pathlib import Path
 
 from scipy.stats import multivariate_normal, multivariate_t
@@ -26,10 +23,11 @@ from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.model.bridgestan import StanModel
+from pysmc.postprocessing.ess_tempering import estimate_and_recycle
 
 sns.set_style("whitegrid")
 
-N_MC_RUNS = 5  # Set the number of Monte Carlo runs to perform
+N_MC_RUNS = 25  # Set the number of Monte Carlo runs to perform
 
 ###############################################################################
 ##    MODIFY THE FUNCTION BELOW TO SPECIFY THE SAMPLER CONFIGURATIONS        ##
@@ -55,7 +53,6 @@ def smcs_hyperparams():
     filters = [
         [(3, "gauss"), (9, "adaptive")],
         [(3, "forward"), (9, "adaptive")],
-        [(6, "rw"), (3, "forwards-proposal")],
         [(9, "adaptive"), (8, False)],
     ]
 
@@ -114,29 +111,23 @@ def parse_args():
     return args.parse_args()
 
 
-def sample(smcs, hyperparam, limit=5):
-    if limit == 0:
-        raise RuntimeError("Error in sampling")
-    try:
-        smcs.sample(
-            resample=hyperparam[7],
-            mh_weights=hyperparam[11],
-            rejected_samples=hyperparam[10],
-            show_progress=False,
-        )
-    except:
-        print("Error in sampling")
-        sample(smcs, limit - 1)
-
-
 def sample_model(smcs, hyperparam, limit=10):
     try:
-        smcs.sample(
-            resample=hyperparam[7],
-            mh_weights=hyperparam[11],
-            rejected_samples=hyperparam[10],
-            show_progress=False,
-        )
+        if smcs.tempering is not None:
+            smcs.sample(
+                save_samples=True,
+                resample=hyperparam[7],
+                mh_weights=hyperparam[11],
+                rejected_samples=hyperparam[10],
+                show_progress=False,
+            )
+        else:
+            smcs.sample(
+                resample=hyperparam[7],
+                mh_weights=hyperparam[11],
+                rejected_samples=hyperparam[10],
+                show_progress=False,
+            )
     except Exception as e:
         if limit == 0:
             print(f"Failed to sample model:\n{e}")
@@ -170,6 +161,7 @@ def main(args, comm, my_rank):
     for i, hyperparam in enumerate(hyperparams):
         for mc_run in range(N_MC_RUNS):
             rng = np.random.RandomState(SEED * (mc_run + 1) + (my_rank + 1))
+            print(SEED * (mc_run + 1) + (my_rank + 1))
 
             hyperparam_str = "/".join([str(h) for h in hyperparam])
             hyperparam_output = Path.joinpath(output_dir, hyperparam_str, str(mc_run))
@@ -304,47 +296,38 @@ def main(args, comm, my_rank):
 
             sample_model(smcs, hyperparam)
 
+            if tempering is not None:
+                smcs = estimate_and_recycle(target, smcs)
+
             if smcs.run_time is not None:
                 # Save results
-                if comm is None or (comm is not None and comm.rank == 0):
-                    mean_estimates = pd.DataFrame(smcs.mean_estimate)
-                    mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
-                    variance_estimates = pd.DataFrame(smcs.variance_estimate)
-                    variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
-                    log_likelihoods = pd.DataFrame(smcs.log_likelihood)
-                    log_likelihoods.to_csv(Path.joinpath(hyperparam_output, "log_likelihoods.csv"), index=False, header=False)
-                    ess = pd.DataFrame(smcs.ess)
-                    ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
-                    acceptance_rates = pd.DataFrame(smcs.acceptance_rate)
-                    acceptance_rates.to_csv(Path.joinpath(hyperparam_output, "acceptance_rates.csv"), index=False, header=False)
-                    phi = pd.DataFrame(smcs.phi)
-                    phi.to_csv(Path.joinpath(hyperparam_output, "phi.csv"), index=False, header=False)
-                    resampled = pd.DataFrame(smcs.resampled)
-                    resampled.to_csv(Path.joinpath(hyperparam_output, "resampled.csv"), index=False, header=False)
-                    with open(Path.joinpath(hyperparam_output, "runtime.txt"), "w") as f:
-                        f.write(str(smcs.run_time))
-                    
-                    if recycling:
-                        recycling_constants = pd.DataFrame(smcs.recycling_constant)
-                        recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"), index=False, header=False)
-                        recycled_mean_estimates = pd.DataFrame(smcs.recycled_mean_estimate)
-                        recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
-                        recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
-                        recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
+                mean_estimates = pd.DataFrame(smcs.mean_estimate)
+                mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
+                variance_estimates = pd.DataFrame(smcs.variance_estimate)
+                variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
+                log_likelihoods = pd.DataFrame(smcs.log_likelihood)
+                log_likelihoods.to_csv(Path.joinpath(hyperparam_output, "log_likelihoods.csv"), index=False, header=False)
+                ess = pd.DataFrame(smcs.ess)
+                ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
+                acceptance_rates = pd.DataFrame(smcs.acceptance_rate)
+                acceptance_rates.to_csv(Path.joinpath(hyperparam_output, "acceptance_rates.csv"), index=False, header=False)
+                phi = pd.DataFrame(smcs.phi)
+                phi.to_csv(Path.joinpath(hyperparam_output, "phi.csv"), index=False, header=False)
+                resampled = pd.DataFrame(smcs.resampled)
+                resampled.to_csv(Path.joinpath(hyperparam_output, "resampled.csv"), index=False, header=False)
+                with open(Path.joinpath(hyperparam_output, "runtime.txt"), "w") as f:
+                    f.write(str(smcs.run_time))
+                
+                if recycling:
+                    recycling_constants = pd.DataFrame(smcs.recycling_constant)
+                    recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"), index=False, header=False)
+                    recycled_mean_estimates = pd.DataFrame(smcs.recycled_mean_estimate)
+                    recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
+                    recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
+                    recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
 
-            if comm:
-                comm.Barrier()
 
-    
 if __name__ == "__main__":
-    comm = None
-    my_rank = 0
-    # if my_rank == 0:
-    #     print(f"Running with MPI, there are {comm.Get_size()} processes.")
-
     args = parse_args()
 
-    main(args, comm, my_rank)
-
-    if comm is not None:
-        MPI.Finalize()
+    main(args, comm=None, my_rank=0)
