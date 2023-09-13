@@ -36,17 +36,15 @@ class ForwardLKernel:
 
         raise NotImplementedError("Random walk proposal not implemented for Forward Kernel L Kernel")
 
-    def calculate_hmc(self, x, x_new, v, v_new):
+    def calculate_hmc(self, v_new, _):
         """
         Description:
             Calculate the Forward Kernel approximation of the optimal L-kernel
             for a Hamiltonian Monte Carlo (HMC) proposal.
 
         Args:
-            x: Current particle positions.
-            x_new: New particle positions.
-            v: Current particle velocities.
             v_new: New particle velocities.
+            x_new: New particle positions.
 
         Returns:
             log_pdf: The forward kernel approximation of the optimal L-kernel.

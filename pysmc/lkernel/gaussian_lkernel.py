@@ -106,17 +106,15 @@ class GaussianApproxLKernel:
 
         return lkernel_pdf  # type: ignore
 
-    def calculate_hmc(self, x, x_new, v, v_new):
+    def calculate_hmc(self, v_new, x_new):
         """
         Description:
             Calculate the Forward Kernel approximation of the optimal L-kernel
             for a Hamiltonian Monte Carlo (HMC) proposal.
 
         Args:
-            x: Current particle positions.
-            x_new: New particle positions.
-            v: Current particle velocities.
             v_new: New particle velocities.
+            x_new: New particle positions.
 
         Returns:
             log_pdf: The forward kernel approximation of the optimal L-kernel.
@@ -125,14 +123,14 @@ class GaussianApproxLKernel:
             Vectorize this function.
         """
 
-        lkernel_pdf = np.zeros(x.shape[0])
+        lkernel_pdf = np.zeros(x_new.shape[0])
 
         # Collect v_new and x_new together into X
         X = np.hstack([-v_new, x_new])
 
         # Directly estimate the mean and covariance matrix of X
         if self.comm and self.comm.Get_size() > 1:
-            mu_X, cov_X = mpi_weighted_mean_covar(X, np.ones(x.shape[0]) / self.N, self.comm)
+            mu_X, cov_X = mpi_weighted_mean_covar(X, np.ones(x_new.shape[0]) / self.N, self.comm)
         else:
             mu_X = np.mean(X, axis=0)
             cov_X = np.cov(np.transpose(X))
@@ -176,7 +174,7 @@ class GaussianApproxLKernel:
 
             return logpdf
 
-        for i in range(x.shape[0]):
+        for i in range(x_new.shape[0]):
             lkernel_pdf[i] = L_logpdf_vnew(-v_new[i], x_new[i])
 
         return lkernel_pdf  # type: ignore

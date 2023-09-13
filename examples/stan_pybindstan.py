@@ -180,10 +180,10 @@ def main():
     # tempering = AdaptiveTempering(N=N, target=target, alpha=0.5, comm=comm)
     tempering = LinearTempering()
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    lkernel = ForwardLKernel(target=target)
+    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+    lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
     # lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
     recycling = CESSRecycling(K=K, target=target, comm=comm)
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
     if TEST_RW:

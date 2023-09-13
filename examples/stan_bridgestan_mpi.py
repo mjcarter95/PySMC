@@ -102,10 +102,10 @@ def main(comm, my_rank):
 
     # Initialize samplers
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    fp_lkernel = ForwardLKernel(target=target)
+    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+    fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
     recycling = ESSRecycling(K=K, target=target, comm=comm)
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
 
     if TEST_RW:
         if my_rank == 0:
