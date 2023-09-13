@@ -39,10 +39,10 @@ class AdaptiveTempering():
             # Normalise the weights
             index = ~np.isneginf(logw)
 
-            log_likelihood = logsumexp(logw[index])
+            smc_log_likelihood = logsumexp(logw[index])
 
             # Normalise the weights
-            wn = np.exp(logw[index] - log_likelihood)
+            wn = np.exp(logw[index] - smc_log_likelihood)
 
             # Calculate the ESS
             ESS = 1 / np.sum(np.square(wn))
