@@ -237,7 +237,7 @@ class HMCSMCSampler(SMCBase):
                 p_logpdf_x = self.target.logpdf(x)
                 p_logpdf_xnew = self.target.logpdf(x_new)
 
-                lkernel_logpdf = self.lkernel.calculate_hmc(x, x_new, v, v_new)
+                lkernel_logpdf = self.lkernel.calculate_hmc(v_new, x_new)
                 q_logpdf = self.forward_kernel.logpdf(v)
 
                 logw_new = (

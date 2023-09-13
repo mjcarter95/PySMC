@@ -102,9 +102,9 @@ def main():
     # Initialize samplers
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.95)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    lkernel = ForwardLKernel(target=target)
-    recycling = ESSRecycling(K=K, target=target)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+    lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
+    recycling = ESSRecycling(K=K, target=target)
 
     if TEST_RW:
         print("\nTesting RW")

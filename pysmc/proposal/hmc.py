@@ -41,8 +41,6 @@ class HMCProposal:
         self.accept_reject = accept_reject
         self.rng = rng
 
-        self.dist = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim), seed=rng)
-
     def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
         """
         Description:
@@ -95,4 +93,4 @@ class HMCProposal:
             log_prob: Log probability of the forward kernel.
         """
 
-        return self.dist.logpdf(v)
+        return self.momentum_proposal.logpdf(v)

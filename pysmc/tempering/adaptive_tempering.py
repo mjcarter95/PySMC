@@ -28,9 +28,13 @@ class AdaptiveTempering():
 
         x_new, p_logpdf_x_new_phi_old, old_phi = args
 
+        # Precalculate the log prior and likelihood for efficiency
+        log_prior = self.target.logpdf(x_new, phi=0.0)
+        log_likelihood = self.target.logpdf(x_new, phi=1.0) - log_prior
+
         def _ess(new_phi):
             # Calculate logw at the new temperature
-            logw = self.target.logpdf(x_new, phi=new_phi) - p_logpdf_x_new_phi_old
+            logw = (new_phi * log_likelihood + log_prior) - p_logpdf_x_new_phi_old
 
             # Normalise the weights
             index = ~np.isneginf(logw)
@@ -42,12 +46,12 @@ class AdaptiveTempering():
 
             # Calculate the ESS
             ESS = 1 / np.sum(np.square(wn))
-            
+
             return ESS - self.N * self.alpha 
 
         if _ess(1.0) >= 0:
             return 1.0
 
-        opt_lambda = bisect(_ess, old_phi, 1)
+        opt_lambda = bisect(_ess, old_phi, 1.0)
 
         return opt_lambda

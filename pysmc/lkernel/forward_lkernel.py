@@ -16,8 +16,9 @@ class ForwardLKernel:
         target: Target distribution.
     """
 
-    def __init__(self, target):
+    def __init__(self, target, momentum_proposal=None):
         self.target = target
+        self.momentum_proposal = momentum_proposal
 
     def calculate_rw(self, x, x_new):
         """
@@ -35,21 +36,21 @@ class ForwardLKernel:
 
         raise NotImplementedError("Random walk proposal not implemented for Forward Kernel L Kernel")
 
-    def calculate_hmc(self, x, x_new, v, v_new):
+    def calculate_hmc(self, v_new, _):
         """
         Description:
             Calculate the Forward Kernel approximation of the optimal L-kernel
             for a Hamiltonian Monte Carlo (HMC) proposal.
 
         Args:
-            x: Current particle positions.
-            x_new: New particle positions.
-            v: Current particle velocities.
             v_new: New particle velocities.
+            x_new: New particle positions.
 
         Returns:
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
+        if self.momentum_proposal is None:
+            raise ValueError("Momentum proposal must be specified for HMC proposals.")
 
-        return AutoStats.multivariate_normal.logpdf(np.multiply(-1, v_new), mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim))
+        return self.momentum_proposal.logpdf(np.multiply(-1, v_new))
