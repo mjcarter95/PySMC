@@ -74,26 +74,26 @@ class GaussianApproxLKernel:
                             cov_X[self.D:2 * self.D, 0:self.D],
                             cov_X[self.D:2 * self.D, self.D:2 * self.D])
 
+        # Variance of approximately optimal L-kernel
+        cov = (cov_x_x - cov_x_xnew @
+                np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x)
+
+        # Add ridge to avoid singularities
+        cov += np.eye(self.D) * 1e-6
+
+        # Log det covariance matrix
+        sign, logdet = np.linalg.slogdet(cov)
+        log_det_cov = sign * logdet
+
+        # Inverse covariance matrix
+        inv_cov = np.linalg.inv(cov)
+
         # Define new L-kernel
         def L_logpdf_x(x, x_cond):
 
             # Mean of approximately optimal L-kernel
             mu = (mu_x + cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @
                     (x_cond - mu_xnew))
-
-            # Variance of approximately optimal L-kernel
-            cov = (cov_x_x - cov_x_xnew @
-                    np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x)
-
-            # Add ridge to avoid singularities
-            cov += np.eye(self.D) * 1e-6
-
-            # Log det covariance matrix
-            sign, logdet = np.linalg.slogdet(cov)
-            log_det_cov = sign * logdet
-
-            # Inverse covariance matrix
-            inv_cov = np.linalg.inv(cov)
 
             # Find log pdf
             logpdf = (-0.5 * log_det_cov -
@@ -147,27 +147,27 @@ class GaussianApproxLKernel:
                             cov_X[self.D:2 * self.D, 0:self.D],
                             cov_X[self.D:2 * self.D, self.D:2 * self.D])
 
+        # Variance of approximately optimal L-kernel
+        cov = (cov_negvnew_negv - cov_negvnew_xnew @
+                np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew)
+
+        # Add ridge to avoid singularities
+        cov += np.eye(self.D) * 1e-6
+
+        # Log det covariance matrix
+        sign, logdet = np.linalg.slogdet(cov)
+        log_det_cov = sign * logdet
+
+        # Inverse covariance matrix
+        inv_cov = np.linalg.inv(cov)
+
         # Define new L-kernel
         def L_logpdf_vnew(negvnew, x_new):
 
             # Mean of approximately optimal L-kernel
             mu = (mu_negvnew + cov_negvnew_xnew @ np.linalg.pinv(cov_xnew_xnew) @
                     (x_new - mu_xnew))
-
-            # Variance of approximately optimal L-kernel
-            cov = (cov_negvnew_negv - cov_negvnew_xnew @
-                    np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew)
-
-            # Add ridge to avoid singularities
-            cov += np.eye(self.D) * 1e-6
-
-            # Log det covariance matrix
-            sign, logdet = np.linalg.slogdet(cov)
-            log_det_cov = sign * logdet
-
-            # Inverse covariance matrix
-            inv_cov = np.linalg.inv(cov)
-
+            
             # Find log pdf
             logpdf = (-0.5 * log_det_cov -
                         0.5 * (negvnew - mu).T @ inv_cov @ (negvnew - mu))
