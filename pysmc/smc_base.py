@@ -11,11 +11,12 @@ except ImportError:
     mpi4py_installed = False
 
 try:
-    from smccomponents.resample.systematic.mpi import resample as systematic_resample
+    from smccomponents.resample import continuous as systematic_resample
 
-    mpi_systematic_resampling_installed = True
-except ImportError:
-    mpi_systematic_resampling_installed = False    
+    smccomponents_installed = True
+except ImportError as e:
+    print(e)
+    smccomponents_installed = False    
 
 from pysmc.utils import log_sum_exp
 
@@ -149,7 +150,7 @@ class SMCBase:
 
         # Resample x
         if self.comm and mpi4py_installed:
-            if mpi_systematic_resampling_installed:
+            if smccomponents_installed:
                 x_new, logw_new = systematic_resample.resample(x, wn, self.N, self.N_local, self.comm, log_likelihood=log_likelihood, rng=self.rng)
                 return x_new, logw_new
             else:
