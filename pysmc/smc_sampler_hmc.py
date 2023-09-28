@@ -95,7 +95,7 @@ class HMCSMCSampler(SMCBase):
         num_steps = np.zeros(self.N_local)
 
         # Calculate the initial temperature
-        phi_old, phi_new = (0.0, 1.0) if self.tempering else (1.0, 1.0)
+        phi_old, phi_new = (0.0, 0.0) if self.tempering else (1.0, 1.0)
         if self.tempering:
             if isinstance(self.tempering, AdaptiveTempering):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
