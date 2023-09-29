@@ -15,5 +15,6 @@ setup(
         "matplotlib>=3.7",
         "scipy>=1.10",
         "tqdm>=4.65",
+        "mpi4py",
     ],
 )
