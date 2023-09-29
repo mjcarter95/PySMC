@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from collections.abc import Iterable
+from functools import partial
 
 import autograd.numpy as np
 import matplotlib.pyplot as plt
@@ -29,13 +30,28 @@ import numpyro
 import numpyro.distributions as dist
 from numpyro.distributions.util import is_identically_one
 
+from numpyro.diagnostics import hpdi
+from numpyro.infer import MCMC, NUTS, BarkerMH
 import numpyro.distributions.constraints as constraints
 from numpyro.handlers import trace, seed, substitute
+from numpyro.infer.util import (_get_model_transforms, 
+                                _guess_max_plate_nesting, 
+                                _validate_model,
+                                get_potential_fn,
+                                transform_fn,
+                                helpful_support_errors,
+                                potential_energy,
+                                initialize_model,
+                                sum_rightmost,
+                                ParamInfo)
+from numpyro.distributions.transforms import biject_to
+from numpyro.infer.initialization import init_to_uniform
 
-from jax import value_and_grad, grad, jacfwd, vmap
+from jax import value_and_grad, grad, jacfwd, vmap, random
 from jax.random import PRNGKey
 from jax.lax import broadcast_shapes
 import jax.numpy as jnp
+from jax.tree_util import tree_flatten, tree_map
 
 try:
     from mpi4py import MPI
@@ -55,190 +71,163 @@ TEST_NUTS = False
 RAND_SEED = None
 VERBOSE = False
 
+
 class NumPyroModel():
-    def __init__(self, model, model_args=(), model_kwargs={}):
-        self.model = seed(model, PRNGKey(0))
-        self.model_args = model_args
-        self.model_kwargs = model_kwargs
-        self.trace = trace(self.model).get_trace(*model_args, **model_kwargs)
-        self.param_names = [name for name in self.trace]
-        self.sampled_nodes = []
-        self.sampled_node_dims = []
-        
-        # Initialize max dimensionality to a low value and take from the obs
-        # parameters
-        max_dimensionality = 0
+    def __init__(self, 
+                 model, 
+                 model_args=(), 
+                 model_kwargs={},
+                 rng_key=None,
+                 jit_model_args=False,
+                 init_params=None,
+                 init_strategy=init_to_uniform,
+                 forward_mode_differentiation=False,
+                 dynamic_args=True):
 
-        # Loop through the parameters to find the total dimensionality
-        for param_name, param_value in self.trace.items():
-            if param_value["type"] == "sample":
-                self.sampled_nodes.append(param_name)
-                
-                param_shape = param_value["value"].shape
-                
-                # TODO Is this an unnecessary if statement?
-                if len(param_shape) > 0:
-                    param_dimensionality = param_shape[-1]  # Get the last dimension size
-                else:
-                    param_dimensionality = 1 
-                    
-                max_dimensionality +=  param_dimensionality
-                self.sampled_node_dims.append(param_dimensionality)
-                
-        # Should be at least 1
-        self.dim = max_dimensionality if max_dimensionality != 0 else 1
+        self._model = model
+        self._model_args = model_args
+        self._model_kwargs = model_kwargs    
+        self.rng_key = PRNGKey(0) if rng_key is None else rng_key
+        self.jit_model_args = jit_model_args
+        self._init_strategy = init_strategy
+        self._forward_mode_differentiation = forward_mode_differentiation
+        self.dynamic_args = dynamic_args
+        seeded_model = seed(model, self.rng_key if jnp.ndim(self.rng_key) == 1 else self.rng_key[0])
         
-        # TODO following StanModel, still need to work out constraints more
-        # if len(self.param_names) == 0:
-        #     self.param_names = [k for k, v in self.params.items() if v["type"] != "plate"]
-        #     self.constrained_dim = self.dim 
+        # Get the model properties
+        (
+            inv_transforms,
+            replay_model,
+            has_enumerate_support,
+            model_trace,
+        ) = _get_model_transforms(seeded_model, model_args, model_kwargs)
         
-        # else:
-        #     self.constrained_dim = len(self.param_names)
+        (
+            new_init_params,
+            potential_fn,
+            postprocess_fn,
+            model_trace,
+        ) = initialize_model(
+            self.rng_key,
+            self._model,
+            dynamic_args=True,
+            init_strategy=self._init_strategy,
+            model_args=model_args,
+            model_kwargs=model_kwargs,
+            forward_mode_differentiation=self._forward_mode_differentiation,
+        )
+        
+        if init_params is None:
+            init_params = new_init_params
+            
+        # z is initial parameters of unobserved samples
+        z = init_params[0] if isinstance(init_params, ParamInfo) else init_params
+            
+        self._potential_fn_gen = potential_fn
+        self._postprocess_fn = postprocess_fn
+        
+        # Take all the continuous sampled distributions
+        self.constrained_values = {
+            k: v["value"]
+            for k, v in model_trace.items()
+            if v["type"] == "sample"
+            and not v["is_observed"]
+            and not v["fn"].support.is_discrete
+        }
+
+        # If we have discrete variables
+        if has_enumerate_support:
+            from numpyro.contrib.funsor import config_enumerate, enum
+
+            if not isinstance(model, enum):
+                max_plate_nesting = _guess_max_plate_nesting(model_trace)
+                _validate_model(model_trace, plate_warning="error")
+                self.model = enum(config_enumerate(model), -max_plate_nesting - 1)
+        else:
+            # Mostly check the plate broadcasting is correct for each sample
+            _validate_model(model_trace, plate_warning="loose")
+        
+        self.potential_fn = potential_fn
+        self.postprocess_fn = postprocess_fn
+
+        self.prototype_params = transform_fn(inv_transforms, self.constrained_values, invert=True)
+
+        # TODO Could probably be optimized in the transpiler
+        for k, v in list(self.prototype_params.items()):
+            if v.shape == ():
+                self.prototype_params[k] = v.reshape(1)
+                
+        self.dim = sum([v.size for v in self.prototype_params.values()])
+
+        print()
+
+    def logpdf(self, data = [], phi=1):
+        params = {}
+        col_index = 0
+        
+        if len(data.shape) < 2:
+            data = data.reshape(1, -1)
+            
+        for param in self.constrained_values:
+            # Take the length of the initialised values
+            n_cols = len(self.prototype_params[param]) if len(self.prototype_params[param].shape) > 1 else 1
+            params[param] = data[:, col_index:col_index + n_cols]
+            col_index += n_cols
+
+        # Seed with rng key
+        seeded_model = seed(self._model, self.rng_key if jnp.ndim(self.rng_key) == 1 else self.rng_key[0])
+        
+        # Create a vectorizable fn
+        potential_fn = partial(
+            potential_energy, seeded_model, self._model_args, self._model_kwargs
+        )
+        
+        # Map the log_prob to the params TODO easy optimisations in this line
+        pe = vmap(potential_fn)(params)
+
+        return -pe
+
+    def logpdfgrad(self, data=[], phi=1):
+        params = {}
+        col_index = 0
+        if len(data.shape) < 2:
+            data = data.reshape(1, -1)
+            
+        for param in self.constrained_values:
+            # Take the length of the initialised values
+            n_cols = len(self.prototype_params[param]) if len(self.prototype_params[param].shape) > 1 else 1
+            params[param] = data[:, col_index:col_index + n_cols]
+            col_index += n_cols
+        
+        # Seed with rng key
+        seeded_model = seed(self._model, self.rng_key if jnp.ndim(self.rng_key) == 1 else self.rng_key[0])
+        
+        # NLL is negative of potential_energy, so will create a neg fn 
+        nll = lambda *x: -potential_energy(*x)
+        
+        # Create a vectorizable fn
+        potential_fn = partial(
+            nll, seeded_model, self._model_args, self._model_kwargs
+        )
+        
+        if self._forward_mode_differentiation:
+            pe = potential_fn(params)
+            z_grad = vmap(jacfwd(potential_fn))(params)
+        else:
+            pe, z_grad = vmap(value_and_grad(potential_fn))(params)
+        
+        gradient_matrix = []
+        
+        
+        for param in self.constrained_values:
+            gradient_matrix.append(z_grad[param])
+            
+        return jnp.hstack(gradient_matrix)
+        
     
-    def logpdf(self, data_samples=None, phi=1):
-        """
-        Adapted from https://github.com/pyro-ppl/numpyro/blob/master/numpyro/infer/util.py
-        
-        data_samples should be a dict with each key corresponding to an observation
-        of the model e.g. {"obs": [0,0,0,1,1]}
-        """
-        original_trace = trace(self.model).get_trace(*self.model_args, **self.model_kwargs)
-        
-        data_dict = {}
-        index = 0 # Could pop values off original list, but adds more side effects
-        
-        if data_samples.ndim == 1:
-            data_samples = data_samples.reshape(1, -1)
-            
-        sample_index = 0
-        
-        for i, node in enumerate(self.sampled_nodes):
-            data_dict[node] = data_samples[:, sample_index: sample_index + self.sampled_node_dims[i]]
-            sample_index += self.sampled_node_dims[i]
-
-        # for node in original_trace:
-        #     if original_trace[node]["type"] == "sample":
-        #         data_dict[node] = data_samples[:, index]
-                # index += 1 
-        
-        model = substitute(self.model, data_dict)
-        conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
-        
-        log_probs = np.zeros((len(data_samples), len(self.sampled_nodes)))
-        
-        for i, node in enumerate(self.sampled_nodes):
-            site = conditioned_trace[node]
-        
-        # for site in conditioned_trace.values():
-        #     site_probs = []
-
-        #     if site["type"] == "sample":
-            samples = site["value"]
-            intermediates = site["intermediates"]
-            scale = site["scale"]
-
-            if not isinstance(samples, Iterable):
-                samples = [samples]
-
-            # for sample in samples:
-            if intermediates:
-                log_prob = site["fn"].log_prob(samples, intermediates)
-            else:
-                guide_shape = jnp.shape(samples)
-                model_shape = tuple(
-                    site["fn"].shape()
-                )  # TensorShape from tfp needs casting to tuple
-                try:
-                    broadcast_shapes(guide_shape, model_shape)
-                except ValueError:
-                    raise ValueError(
-                        "Model and guide shapes disagree at site: '{}': {} vs {}".format(
-                            site["name"], model_shape, guide_shape
-                        )
-                    )
-                    
-                log_prob = site["fn"].log_prob(samples)
-
-            if (scale is not None) and (not is_identically_one(scale)):
-                log_prob = scale * log_prob
-
-            log_probs[:, i] = log_prob.T
-                    
-        log_probs = np.sum(log_probs, axis=1)
-
-        return log_probs
-    
-        
-    def logpdfgrad(self, data_samples=None, phi=1):
-        """
-        data_samples should be a dict with each key corresponding to an observation
-        of the model e.g. {"obs": [0,0,0,1,1]}
-        """
-        original_trace = trace(self.model).get_trace(*self.model_args, **self.model_kwargs)
-        
-        data_dict = {}
-        index = 0 # Could pop values off original list, but adds more side effects
-        
-        if data_samples.ndim == 1:
-            data_samples = data_samples.reshape(1, -1)
-        
-        sample_index = 0
-        
-        for i, node in enumerate(self.sampled_nodes):
-            data_dict[node] = data_samples[:, sample_index: sample_index + self.sampled_node_dims[i]]
-            sample_index += self.sampled_node_dims[i]
-                
-        model = substitute(self.model, data_dict)
-        conditioned_trace = trace(model).get_trace(*self.model_args, **self.model_kwargs)
-
-        log_grads = np.zeros((len(data_samples), self.dim))
-        grad_index = 0
-        
-        for i, node in enumerate(self.sampled_nodes):
-            site = conditioned_trace[node]
-            
-            samples = site["value"]
-            
-            scale = site["scale"]
-            fn = site["fn"]
-            pdfgrad = jacfwd(fn.log_prob)
-
-            # Can probably remove next two lines TODO
-            if not isinstance(samples, Iterable):
-                samples = np.array([samples])
-
-            # Not sure what intermediates are rn 
-            intermediates = site["intermediates"]
-            if intermediates:
-                gradient = np.array([pdfgrad(sample, intermediates)[1] for sample in samples])
-
-            else:
-                guide_shape = jnp.shape(samples)
-                model_shape = tuple(
-                    fn.shape()
-                )  # TensorShape from tfp needs casting to tuple
-                try:
-                    broadcast_shapes(guide_shape, model_shape)
-                except ValueError:
-                    raise ValueError(
-                        "Model and guide shapes disagree at site: '{}': {} vs {}".format(
-                            site["name"], model_shape, guide_shape
-                        )
-                    )
-
-                # TODO This is using way more memory than necessary
-                gradient = pdfgrad(samples)[np.arange(samples.shape[0]), np.arange(samples.shape[0]), :]
-                
-                log_grads[:, grad_index: grad_index + self.sampled_node_dims[i]] = gradient
-                
-                grad_index += self.sampled_node_dims[i]
-
-        return log_grads
-        
-def numpyro_normal_model(data=None, mu=0, sigma=1):
+def numpyro_normal_model(data=None, mu=0, cov=1):
     mu = numpyro.param("mu", mu)
-    scale = numpyro.param("sigma", sigma, constraint=numpyro.distributions.constraints.positive)
+    scale = numpyro.param("cov", cov, constraint=numpyro.distributions.constraints.positive)
     sample = numpyro.sample("a", numpyro.distributions.Normal(mu, scale), obs=data)
     return sample
 
@@ -259,38 +248,18 @@ def numpyro_bimodal_multivariate_normal_model(data=None, mu=None, cov=None):
     dim = len(mu)
     mu = numpyro.param("mu", mu)
     chol = numpyro.param("chol", np.linalg.cholesky(cov), constraint=numpyro.distributions.constraints.lower_cholesky)
-    sample = numpyro.sample("a", dist.MultivariateNormal(mu, cov), obs=data[:, :dim])
+    sample = numpyro.sample("a", dist.MultivariateNormal(mu, cov))
     
     # Next add a second multivariate normal
     mewtwo = numpyro.param("mu_2", mu + 4)
-    sample_2 = numpyro.sample("b", dist.MultivariateNormal(mewtwo, cov), obs=data[:, dim:] + 4)
+    sample_2 = numpyro.sample("b", dist.MultivariateNormal(mewtwo, cov))
     
-    ret = jnp.concatenate((sample, sample_2), axis=1)
+    ret = jnp.concatenate((sample.reshape(-1, 1), sample_2.reshape(-1, 1)), axis=1)
     
     return ret
-
+    
 def main():
-    # data = jnp.linspace(-20, 20, 200)
-
-    # # for data in datas:
-    # np_model = NumPyroModel(numpyro_normal_model, (data, ))
-
-    # print("Input data for normal distribution with mean 0 and s.d. of 1")
-    # print(data)
-    # np_logpdf = np_model.logpdf(data)
-    # print("NumPyro evaluations of log pdf")
-    # print(np_logpdf)
-
-    # np_logpdf_grad = np_model.logpdfgrad(data)
-    # print("NumPyro evaluations of gradient of log pdf")
-    # print(np_logpdf_grad)
-
-    # import numpy as np
-
-    # # Define the normal curve function as a Python function
-    # def normal_curve(x, mu, sigma):
-    #     return np.log(1 / (sigma * np.sqrt(2 * np.pi)) * np.exp(-0.5 * ((x - mu) / sigma)**2))
-
+    
     # mu = 0
     sigma = 1
 
@@ -350,11 +319,29 @@ def main():
     
     data = np.array([np.linspace(-0.5 * mu[k], 1.5*mu[k], N) for k in range(len(mu))]).T
     
-    data = np.concatenate((data, data), axis=1)
+    # Comment out below line if testing a unimodal multivariate model.
+    data = np.concatenate((data, data + 4), axis=1)
     
-    from scipy.stats import multivariate_normal
+    # print("Now with numpyro with adaptive step size")
+
+    # data = jnp.linspace(1, 3, 10).reshape(1, -1)
+
+    nuts_kernel = NUTS(numpyro_bimodal_multivariate_normal_model, adapt_step_size=True)
+    mcmc = MCMC(nuts_kernel, num_samples=20, num_warmup=5)
+    rng_key=PRNGKey(0)
+
+    mcmc.run(rng_key=rng_key, 
+             data=data, 
+             mu=mu, 
+             cov=cov)
     
-    np_model = NumPyroModel(numpyro_bimodal_multivariate_normal_model, (data, mu, cov))
+    posterior_samples = mcmc.get_samples()
+
+    print(posterior_samples)
+    np_model = NumPyroModel(numpyro_bimodal_multivariate_normal_model, 
+                            model_kwargs=dict(data=data, 
+                                              mu=mu, 
+                                              cov=cov))
     
     print(f"Input data for bimodal normal distribution with mean {mu} {mu + 4} and cov {cov}")
     print(data)
@@ -367,11 +354,14 @@ def main():
     print("NumPyro evaluations of gradient of log pdf")
     print(np_logpdf_grad)
     
-    def multivariate_normal_curve(x, mean, cov):
+    def multivariate_normal_curve(x, mean, cov, expanded=False):
         mv_normal = multivariate_normal(mean=mean, cov=cov)
         mv_normal2 = multivariate_normal(mean=mean + 4, cov=cov)
 
-        return mv_normal.logpdf(x[:3]) + mv_normal2.logpdf(x[3:])
+        if expanded:
+            return mv_normal.logpdf(x[:3]), mv_normal2.logpdf(x[3:])
+        else:
+            return mv_normal.logpdf(x[:3]) + mv_normal2.logpdf(x[3:])
     
     np_probsat_point = np.array([multivariate_normal_curve(p, mu, cov) for p in data])
     
@@ -384,6 +374,8 @@ def main():
     
     print("Computed with finite differences gradients are:")
     print("{}".format(fd_gradients_at_point))
+    
+    print(np.array([multivariate_normal_curve(p, mu, cov, expanded=True) for p in data]))
     
 if __name__ == "__main__":
     main()
