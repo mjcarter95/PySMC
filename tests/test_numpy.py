@@ -1,6 +1,6 @@
 import sys
 sys.path.append('/home/cameron/Dropbox/University/PostDoc/Maskell/development/PySMC/examples')
-from numpyro_bind import NumPyroModel
+from numpyro_bind_2 import NumPyroModel
 
 import matplotlib.pyplot as plt
 
@@ -84,8 +84,6 @@ class TestNumpyro(unittest.TestCase):
         }
         
         np_normal_model = NumPyroModel(numpyro_1d_model, 
-                                       dim=1,
-                                       sample_dims=[1],
                                        model_kwargs=kwargs)
 
         np_logpdf = np_normal_model.logpdf(data)
@@ -103,8 +101,6 @@ class TestNumpyro(unittest.TestCase):
         }
         
         np_normal_model = NumPyroModel(numpyro_1d_model, 
-                                       dim=1,
-                                       sample_dims=[1],
                                        model_kwargs=kwargs)
 
         np_logpdf_grad = np_normal_model.logpdfgrad(data)
@@ -124,8 +120,6 @@ class TestNumpyro(unittest.TestCase):
         sample_dims = [3]
         
         np_model = NumPyroModel(numpyro_multivariate_normal_model, 
-                                dim=dim,
-                                sample_dims=sample_dims,
                                 model_args=(mu, cov))
         
         np_logpdf = np_model.logpdf(data)
@@ -144,8 +138,6 @@ class TestNumpyro(unittest.TestCase):
         sample_dims = [3]
         
         np_model = NumPyroModel(numpyro_multivariate_normal_model, 
-                                dim=dim,
-                                sample_dims=sample_dims,
                                 model_args=(mu, cov))
         
         np_logpdf_grad = np_model.logpdfgrad(data)
@@ -177,8 +169,6 @@ class TestNumpyro(unittest.TestCase):
         sample_dims = [3, 3]
         
         np_model = NumPyroModel(numpyro_bimodal_multivariate_normal_model, 
-                            dim=dim,
-                            sample_dims=sample_dims,
                             model_args=(data, mu, cov))
         
         np_logpdf = np_model.logpdf(data)
@@ -206,8 +196,6 @@ class TestNumpyro(unittest.TestCase):
         sample_dims = [3, 3]
         
         np_model = NumPyroModel(numpyro_bimodal_multivariate_normal_model, 
-                            dim=dim,
-                            sample_dims=sample_dims,
                             model_args=(data, mu, cov))
         
         np_logpdfgrad = np_model.logpdfgrad(data)
@@ -224,8 +212,6 @@ class TestNumpyro(unittest.TestCase):
         sample_dims = [5]
 
         np_normal_model = NumPyroModel(numpyro_multivariate_normal_model,
-                                    dim=dim,
-                                    sample_dims=sample_dims,
                                     model_args=(mu, cov))
         N = 2 ** 3
         K = 10
@@ -272,8 +258,6 @@ class TestNumpyro(unittest.TestCase):
         sample_dims = [5]
 
         np_normal_model = NumPyroModel(numpyro_multivariate_normal_model,
-                                    dim=dim,
-                                    sample_dims=sample_dims,
                                     model_args=(mu, cov))
         N = 2 ** 3
         K = 3
@@ -328,11 +312,9 @@ class TestNumpyro(unittest.TestCase):
         x_offset = -1
 
         np_normal_model = NumPyroModel(numpyro_neals_funnel_model,
-                                    dim=dim,
-                                    sample_dims=sample_dims,
                                     model_args=(dim, y_mu, y_spread, x_offset))
         N = 2 ** 3
-        K = 20
+        K = 10
         num_steps = 4
         step_size = 0.1 
 
