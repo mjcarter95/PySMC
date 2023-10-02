@@ -6,7 +6,6 @@
 ![GitHub contributors](https://img.shields.io/github/contributors/mjcarter95/PySMC)
 ![GitHub stars](https://img.shields.io/github/stars/mjcarter95/PySMC?style=social)
 ![GitHub forks](https://img.shields.io/github/forks/mjcarter95/PySMC?style=social)
-![Twitter Follow](https://img.shields.io/twitter/follow/mjcarter955?style=social)
 
 PySMC allows users to sample from probability distributions of interest using a Sequential Monte Carlo sampler.
 
@@ -31,7 +30,7 @@ python3 -m pip install -e .
 **NOTE**:
 - A Pythonic interface to Stan, such as [BridgeStan](https://github.com/roualdes/bridgestan) or [PyBindStan](https://github.com/mjcarter95/PyBindStan), must be installed in order to sample from Stan models. We recommend using BridgeStan.
 - MPI must be installed on your system to run in parallel. When running in parallel, the number of processes and samples used must be a power of two.
-- Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module, request access from Alessandro Varsi or Matthew Carter. If this module is not installed, resampling will occur centrally on rank zero.
+- Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module. If this module is not installed, resampling will occur centrally on rank zero.
 
 ## Using PySMC
 
@@ -107,8 +106,7 @@ target = StanModel(model_name=args.model, model_path=str(model_path), data_path=
 **Reproducible outputs wth Numpys `base_rng`**
 
 ```
-SEED = 42
-rng = np.random.default_rng(SEED)
+rng = np.random.default_rng(42)
 
 sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
 momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
@@ -125,7 +123,7 @@ rw_smcs = RWSMCSampler(
     target=target,
     forward_kernel=forward_kernel,
     sample_proposal=sample_proposal,
-    lkernel= None if isinstance(lkernel, ForwardLKernel) else lkernel,
+    lkernel=lkernel,
     recycling=recycling,
     verbose=VERBOSE,
     rng=rng,
@@ -148,7 +146,7 @@ Alternatively see the GitHub documentation on [creating a pull request](https://
 
 ## Contact
 
-If you want to contact me you can reach me at <m (dot) j (dot) carter (at) liverpool (dot) ac (dot) uk>.
+If you want to contact me you can reach me at <mcarter (at) liverpool (dot) ac (dot) uk>.
 
 ## Citation
 
