@@ -9,8 +9,8 @@ def rw_accept_reject(target_logpdf, forward_kernel_logpdf, x_cond, x_proposed, p
     log_acceptance_ratio = (
         target_logpdf(x_proposed, phi=phi)
         - target_logpdf(x_cond, phi=phi)
-        + forward_kernel_logpdf(x_proposed, x_cond)
-        - forward_kernel_logpdf(x_cond, x_proposed)
+        + forward_kernel_logpdf(x_cond, x_proposed)
+        - forward_kernel_logpdf(x_proposed, x_cond)
     )
 
     # Accept or reject the proposed sample
