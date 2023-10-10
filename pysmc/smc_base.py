@@ -196,11 +196,9 @@ class SMCBase:
             variance_estimate: Estimated variance of the target distribution.
         """
 
-        if hasattr(self.target, "constrained_dim"):
-            dim = self.target.constrained_dim
+        if hasattr(self.target, "constrain"):
             _x = self.target.constrain(x)
         else:
-            dim = self.target.dim
             _x = x.copy()
 
         if self.comm and mpi4py_installed:
