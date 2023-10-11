@@ -139,10 +139,6 @@ class GaussianApproxLKernel:
             # Directly estimate the mean and covariance matrix of X
             # Calculate local and global mean
             glo_ind = i + self.comm.rank * x.shape[0]
-            # current_x = x[i]
-            # current_X = X_all[glo_ind, 0:x.shape[1]]
-            # if (current_x != current_X).any():
-            #     print(f"warning: problem in leave-one-out --- x: {current_x} -- X:{current_X}")
             X_all_loo = np.concatenate([X_all[0:glo_ind, :], X_all[glo_ind+1:, :]], axis=0)
 
             mu_X = np.mean(X_all_loo, axis=0)
