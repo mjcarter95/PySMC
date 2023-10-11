@@ -24,8 +24,8 @@ from mpi4py import MPI
 sns.set_style("whitegrid")
 
 TEST_RW = True
-TEST_HMC = True
-TEST_NUTS = True
+TEST_HMC = False
+TEST_NUTS = False
 VERBOSE = False
 
 
@@ -105,6 +105,7 @@ def main(comm, my_rank):
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
+    gauss_lkernel_loo = GaussianApproxLKernel(target=target, N=N, comm=comm, mode='LOO')
     recycling = ESSRecycling(K=K, target=target, comm=comm)
 
     if TEST_RW:
@@ -123,7 +124,8 @@ def main(comm, my_rank):
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            lkernel=gauss_lkernel,
+            lkernel=gauss_lkernel_loo, # test gaussian l-kernel with Leave-one-out scheme.
+            #lkernel=gauss_lkernel,
             recycling=recycling,
             verbose=VERBOSE,
             rng=rng,
@@ -134,6 +136,7 @@ def main(comm, my_rank):
 
         if my_rank == 0:
             print(f"\nFinished sampling in {gauss_rw_smcs.run_time} seconds")
+            print(f"{gauss_rw_smcs.mean_estimate[-1]}")
 
         forward_kernel = RandomWalkProposal(
             target=target,
@@ -159,6 +162,7 @@ def main(comm, my_rank):
 
         if my_rank == 0:
             print(f"\nFinished sampling in {fp_rw_smcs.run_time} seconds")
+            print(f"{fp_rw_smcs.mean_estimate[-1]}")
 
         if (comm is not None and my_rank == 0) or comm is None:
             ## Create RW plots

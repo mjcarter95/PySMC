@@ -27,12 +27,21 @@ class GaussianApproxLKernel:
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, target, N: int, comm=None):
+    def __init__(self, target, N: int, comm=None, mode='standard'):
         self.D = target.dim
         self.N = N
         self.comm = comm
+        self.mode = mode
 
     def calculate_rw(self, x, x_new):
+        if self.mode == 'standard':
+            lkernel_pdf = self.calculate_rw_standard(x, x_new)
+        elif self.mode == 'LOO':
+            lkernel_pdf = self.calculate_rw_loo(x, x_new)
+
+        return lkernel_pdf
+
+    def calculate_rw_standard(self, x, x_new):
         """
         Description:
             Calculate the Forward Kernel approximation of the optimal L-kernel
@@ -102,6 +111,73 @@ class GaussianApproxLKernel:
         for i in range(x.shape[0]):
             lkernel_pdf[i] = L_logpdf_x(x[i], x_new[i])
 
+        return lkernel_pdf  # type: ignore
+
+    def calculate_rw_loo(self, x, x_new):
+        """
+        Description:
+            Calculate the Forward Kernel approximation of the optimal L-kernel
+            for a random walk proposal using Leave-one-out scheme.
+
+        Args:
+            x: Current particle positions.
+            x_new: New particle positions.
+
+        Returns:
+            log_pdf: The forward kernel approximation of the optimal L-kernel.
+
+        Todo:
+            Vectorize this function.
+        """
+
+        lkernel_pdf = np.zeros(x.shape[0])
+        # Collect x and x_new together into X
+        X = np.hstack([x, x_new])
+        X_all = self.comm.allgather(X)
+        X_all = np.concatenate(X_all, axis=0)
+        for i in range(x.shape[0]):
+            # Directly estimate the mean and covariance matrix of X
+            # Calculate local and global mean
+            glo_ind = i + self.comm.rank * x.shape[0]
+            # current_x = x[i]
+            # current_X = X_all[glo_ind, 0:x.shape[1]]
+            # if (current_x != current_X).any():
+            #     print(f"warning: problem in leave-one-out --- x: {current_x} -- X:{current_X}")
+            X_all_loo = np.concatenate([X_all[0:glo_ind, :], X_all[glo_ind+1:, :]], axis=0)
+
+            mu_X = np.mean(X_all_loo, axis=0)
+            cov_X = np.cov(np.transpose(X_all_loo))
+
+            # Find mean of the joint distribution (p(x, x_new))
+            mu_x, mu_xnew = mu_X[0:self.D], mu_X[self.D:2 * self.D]
+
+            # Find covariance matrix of joint distribution (p(x, x_new))
+            (cov_x_x,
+            cov_x_xnew,
+            cov_xnew_x,
+            cov_xnew_xnew) = (cov_X[0:self.D, 0:self.D],
+                              cov_X[0:self.D, self.D:2 * self.D],
+                              cov_X[self.D:2 * self.D, 0:self.D],
+                              cov_X[self.D:2 * self.D, self.D:2 * self.D])
+
+            # Mean of approximately optimal L-kernel
+            mu = (mu_x + cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ (x_new[i] - mu_xnew))
+
+            # Variance of approximately optimal L-kernel
+            cov = (cov_x_x - cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x)
+
+            # Add ridge to avoid singularities
+            cov += np.eye(self.D) * 1e-10
+
+            # Log det covariance matrix
+            sign, logdet = np.linalg.slogdet(cov)
+            log_det_cov = sign * logdet
+
+            # Inverse covariance matrix
+            inv_cov = np.linalg.inv(cov)
+
+            # Find log pdf
+            lkernel_pdf[i] = (-0.5 * log_det_cov - 0.5 * (x[i] - mu).T @ inv_cov @ (x[i] - mu))
         return lkernel_pdf  # type: ignore
 
     def calculate_hmc(self, v_new, x_new):
