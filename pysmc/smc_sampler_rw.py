@@ -93,6 +93,8 @@ class RWSMCSampler(SMCBase):
 
         # Draw initial samples from the sample proposal distribution
         x = self.sample_proposal.rvs(self.N_local)
+        if self.target.dim == 1:
+            x = x[:, np.newaxis]
         x_new = np.zeros([self.N_local, self.target.dim])
 
         # Calculate the initial temperature

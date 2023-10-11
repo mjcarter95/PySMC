@@ -117,7 +117,11 @@ def guess_initial_hmc_step_size(
             break
 
         x = dist.rvs(n_samples)
+        if target.dim == 1:
+            x = x[:, np.newaxis]
         v = dist.rvs(n_samples)
+        if target.dim == 1:
+            v = v[:, np.newaxis]
 
         with np.errstate(all='ignore'):
             grad_x = target.logpdfgrad(x)

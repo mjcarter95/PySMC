@@ -92,6 +92,8 @@ class HMCSMCSampler(SMCBase):
 
         # Draw initial samples from the sample proposal distribution
         x = self.sample_proposal.rvs(self.N_local)
+        if self.target.dim == 1:
+            x = x[:, np.newaxis]
         x_new = np.zeros([self.N_local, self.target.dim])
 
         # Tensors to hold velocities, gradients and number of leapfrog steps
@@ -184,6 +186,8 @@ class HMCSMCSampler(SMCBase):
 
             # Propogate particles through the forward kernel
             v = self.forward_kernel.momentum_proposal.rvs(self.N_local)
+            if self.target.dim == 1:
+                v = v[:, np.newaxis]
 
             grad_x = self.target.logpdfgrad(x, phi=phi_new)
             x_new, v_new, num_steps = self.forward_kernel.rvs(x, v, grad_x, phi=phi_new)

@@ -24,8 +24,8 @@ from mpi4py import MPI
 sns.set_style("whitegrid")
 
 TEST_RW = True
-TEST_HMC = False
-TEST_NUTS = False
+TEST_HMC = True
+TEST_NUTS = True
 VERBOSE = False
 
 
@@ -37,7 +37,7 @@ def main(comm, my_rank):
     K = 100
 
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "arma"
+    model_name = "bi_modal_toy"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -168,7 +168,10 @@ def main(comm, my_rank):
             ## Create RW plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(gauss_rw_smcs.mean_estimate[:, i], label="Gaussian Approximation, Unrecycled")
@@ -212,7 +215,10 @@ def main(comm, my_rank):
 
             # Plot variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(np.sqrt(gauss_rw_smcs.variance_estimate[:, i]), label="Gaussian Approximation, Unrecycled")
@@ -357,7 +363,10 @@ def main(comm, my_rank):
             ## Create HMC plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(gauss_hmc_smcs.mean_estimate[:, i], label="Gaussian Approximation, Unrecycled")
@@ -401,7 +410,10 @@ def main(comm, my_rank):
 
             # Plot standard deviation from variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(np.sqrt(gauss_hmc_smcs.variance_estimate[:, i]), label="Gaussian Approximation, Unrecycled")
@@ -539,7 +551,10 @@ def main(comm, my_rank):
             ## Create NUTS plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(gauss_nuts_smcs.mean_estimate[:, i], label="Gaussian Approximation, Unrecycled")
@@ -583,11 +598,14 @@ def main(comm, my_rank):
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_mean_rmse.png")
-            plt.close()
+            # plt.close()
 
             # Plot standard deviation from variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(np.sqrt(gauss_nuts_smcs.variance_estimate[:, i]), label="Gaussian Approximation, Unrecycled")
@@ -630,7 +648,7 @@ def main(comm, my_rank):
             plt.tight_layout()
 
             plt.savefig(f"{model_name}_nuts_sd_rmse.png")
-            plt.close()
+            # plt.close()
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
