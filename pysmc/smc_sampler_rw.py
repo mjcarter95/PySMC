@@ -90,24 +90,8 @@ class RWSMCSampler(SMCBase):
         x = self.sample_proposal.rvs(self.N_local)
         x_new = np.zeros([self.N_local, self.target.dim])
 
-        # Calculate the initial weights
-        logw = np.zeros(self.N_local)
-        logw_new = np.zeros(self.N_local)
-        p_logpdf_x = self.target.logpdf(x)
-        q0_logpdf_x = self.sample_proposal.logpdf(x)
-        logw = p_logpdf_x - q0_logpdf_x
-
-        # Save initial samples
-        if save_samples:
-            self.x_saved[0] = x
-            self.logw_saved[0] = logw
-
-        if rejected_samples:
-            rejected_x = np.zeros([self.N_local, self.target.dim])
-            rejected_logw = np.zeros(self.N_local)
-
         # Calculate the initial temperature
-        phi_old, phi_new = (0.0, 1.0) if self.tempering else (1.0, 1.0)
+        phi_old, phi_new = (0.0, 0.0) if self.tempering else (1.0, 1.0)
         if self.tempering:
             if isinstance(self.tempering, AdaptiveTempering):
                 p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
@@ -120,6 +104,21 @@ class RWSMCSampler(SMCBase):
                 or not self.comm
             ):
                 print(f"Initial temperature: {phi_new}")
+
+        # Calculate the initial weights
+        logw_new = np.zeros(self.N_local)
+        p_logpdf_x = self.target.logpdf(x, phi=phi_new)
+        q0_logpdf_x = self.sample_proposal.logpdf(x)
+        logw = p_logpdf_x - q0_logpdf_x
+
+        # Save initial samples
+        if save_samples:
+            self.x_saved[0] = x
+            self.logw_saved[0] = logw
+
+        if rejected_samples:
+            rejected_x = np.zeros([self.N_local, self.target.dim])
+            rejected_logw = np.zeros(self.N_local)
 
         # Only create the tqdm progress bar on rank zero
         if not self.comm or (self.comm and self.rank == 0):

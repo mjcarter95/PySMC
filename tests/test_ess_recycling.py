@@ -40,7 +40,7 @@ def test_ess_recycling():
 
     lr = np.array(lr)
 
-    ess_recycling = ESSRecycling(10, target)
+    ess_recycling = ESSRecycling(9, target)
     recycled_mean = ess_recycling.recycle_mean(mean_ests, lr)
     recycled_var = ess_recycling.recycle_variance(var_ests, mean_ests, recycled_mean, lr)
 

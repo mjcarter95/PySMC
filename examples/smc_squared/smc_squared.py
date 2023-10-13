@@ -37,11 +37,16 @@ class SMCSquared:
         Run particle filter where x[0] is F and x[1] is R
         """
 
-        F = x[0]
+        F = np.array([[x[0]]])
         Q = self.Q
-        H = x[1]
+        H = np.array([[x[1]]])
         R = self.R
 
+        # Check that the transition and measurement matrices are positive
+        if np.any(F < 1) or np.any(H < 1):
+            return -np.inf
+
+        # Initialise the transition and measurement models
         transition_model = lgssm.TransitionModel(F, Q)
         measurement_model = lgssm.MeasurementModel(H, R)
 

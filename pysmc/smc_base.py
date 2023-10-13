@@ -11,11 +11,12 @@ except ImportError:
     mpi4py_installed = False
 
 try:
-    from smccomponents.resample.systematic.mpi import resample as systematic_resample
+    from smccomponents.resample import continuous as systematic_resample
 
-    mpi_systematic_resampling_installed = True
-except ImportError:
-    mpi_systematic_resampling_installed = False    
+    smccomponents_installed = True
+except ImportError as e:
+    print(e)
+    smccomponents_installed = False    
 
 from pysmc.utils import log_sum_exp
 
@@ -149,7 +150,7 @@ class SMCBase:
 
         # Resample x
         if self.comm and mpi4py_installed:
-            if mpi_systematic_resampling_installed:
+            if smccomponents_installed:
                 x_new, logw_new = systematic_resample.resample(x, wn, self.N, self.N_local, self.comm, log_likelihood=log_likelihood, rng=self.rng)
                 return x_new, logw_new
             else:
@@ -175,8 +176,8 @@ class SMCBase:
             x_new = x[i_new]
 
         # Determine new weights
-        # logw_new = np.log(np.ones(self.N)) - self.N
-        logw_new = (np.ones(self.N) * log_likelihood) - np.log(self.N)
+        # logw_new = np.log(np.ones(self.N_local)) - np.log(self.N)
+        logw_new = (np.ones(self.N_local) * log_likelihood) - np.log(self.N)
 
         return x_new, logw_new
 
@@ -195,11 +196,9 @@ class SMCBase:
             variance_estimate: Estimated variance of the target distribution.
         """
 
-        if hasattr(self.target, "constrained_dim"):
-            dim = self.target.constrained_dim
+        if hasattr(self.target, "constrain"):
             _x = self.target.constrain(x)
         else:
-            dim = self.target.dim
             _x = x.copy()
 
         if self.comm and mpi4py_installed:
