@@ -19,7 +19,7 @@ from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.model.bridgestan import StanModel
-from pysmc.postprocessing.ess_tempering import estimate_and_recycle
+from pysmc.tempering.postprocessing import estimate_and_recycle
 
 sns.set_style("whitegrid")
 
