@@ -176,8 +176,8 @@ class SMCBase:
             x_new = x[i_new]
 
         # Determine new weights
-        # logw_new = np.log(np.ones(self.N)) - self.N
-        logw_new = (np.ones(self.N) * log_likelihood) - np.log(self.N)
+        # logw_new = np.log(np.ones(self.N_local)) - np.log(self.N)
+        logw_new = (np.ones(self.N_local) * log_likelihood) - np.log(self.N)
 
         return x_new, logw_new
 
