@@ -80,13 +80,13 @@ class SMCBase:
             self.recycled_mean_estimate = np.zeros([self.K + 1, self.target.dim])
             self.variance_estimate = np.zeros([self.K + 1, self.target.dim])
             self.recycled_variance_estimate = np.zeros([self.K + 1, self.target.dim])
-        self.resampled = [False] * (self.K + 1)
-        self.ess = np.zeros(self.K + 1)
-        self.log_likelihood = np.zeros(self.K + 1)
-        self.recycling_constant = np.zeros(self.K + 1)
-        self.phi = np.zeros(self.K + 1)
-        self.acceptance_rate = np.zeros(self.K)
-        self.run_time = None
+        self.resampled = [False] * (self.K + 1)  # Whether samples have been resampled
+        self.ess = np.zeros(self.K + 1)  # Effective sample size
+        self.log_likelihood = np.zeros(self.K + 1)  # Log likelihood
+        self.recycling_constant = np.zeros(self.K + 1)  # Recycling constant
+        self.phi = np.zeros(self.K + 1)  # Phi
+        self.acceptance_rate = np.zeros(self.K)  # Acceptance rate
+        self.run_time = None  # Run time
 
     def normalise_weights(self, logw):
         """
@@ -132,7 +132,7 @@ class SMCBase:
 
         return ess
 
-    def resample(self, x, wn, log_likelihood):
+    def resample(self, x, wn, log_likelihood, k):
         """
         Resamples samples and their weights from the specified indexes. If running the SMC sampler
         in parallel using MPI, we resample locally on rank zero and then scatter the resampled
@@ -173,6 +173,8 @@ class SMCBase:
         else:
             i = np.linspace(0, self.N_local-1, self.N_local, dtype=int)
             i_new = self.rng.choice(i, self.N_local, p=wn)
+            if hasattr(self, "ancestor_indices"):
+                self.ancestor_indices[k + 1] = i_new
             x_new = x[i_new]
 
         # Determine new weights

@@ -72,6 +72,7 @@ class HMCSMCSampler(SMCBase):
         mh_weights=False,
         rejected_samples=False,
         save_samples=False,
+        trace_ancestors=False,
         show_progress=True,
     ):
         """
@@ -84,6 +85,10 @@ class HMCSMCSampler(SMCBase):
         if save_samples:
             self.x_saved = np.zeros([self.K + 1, self.N_local, self.target.dim])
             self.logw_saved = np.zeros([self.K + 1, self.N_local])
+
+        # Tensor to hold ancestor indices from resampling
+        if trace_ancestors:
+            self.ancestor_indices = np.zeros([self.K + 1, self.N], dtype=int)
 
         # Draw initial samples from the sample proposal distribution
         x = self.sample_proposal.rvs(self.N_local)
@@ -175,7 +180,7 @@ class HMCSMCSampler(SMCBase):
                 ):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
                 self.resampled[k] = True
-                x, logw = self.resample(x, wn, self.log_likelihood[k])
+                x, logw = self.resample(x, wn, self.log_likelihood[k], k)
 
             # Propogate particles through the forward kernel
             v = self.forward_kernel.momentum_proposal.rvs(self.N_local)
