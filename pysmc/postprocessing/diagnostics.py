@@ -23,7 +23,10 @@ def create_trace_plot(smcs, parameters=None, plot_samples=[], plot_name=None, ou
         output_dir.mkdir(parents=True)
 
     if not hasattr(smcs, "x_saved"):
-        raise AttributeError("SMC sampler does not contain saved samples.")
+        raise AttributeError("SMC sampler does not contain saved samples. Please set save_samples=True when calling sample.")
+
+    if not hasattr(smcs, "ancestor_indices"):
+        raise AttributeError("SMC sampler does not contain ancestor indices. Please set trace_ancestors=True when calling sample.")
 
     # x_saved is a matrix shape [K, N, D], for each N create a plot with D subplots
     # which shows the trace of the sample over K iterations
@@ -55,7 +58,7 @@ def create_trace_plot(smcs, parameters=None, plot_samples=[], plot_name=None, ou
             axs[i].set_ylabel(f"{p}")
             axs[i].set_xlabel("Iteration")
             axs[i].legend()
-        # set title
+
         fig.suptitle(f"{plot_name} - Sample {n}")
         plt.tight_layout()
         indexed_plot_name = lambda i: f"trace_plot_{i}.png" if plot_name is None else f"{plot_name}_{i}.png"
