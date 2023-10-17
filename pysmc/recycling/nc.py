@@ -7,6 +7,7 @@ except ImportError:
     mpi4py_installed = False
 
 from pysmc.utils import log_sum_exp
+from scipy.special import logsumexp
 
 
 class NCRecycling:
@@ -40,7 +41,7 @@ class NCRecycling:
         if self.comm and mpi4py_installed:
             log_likelihood = log_sum_exp(logw[index])
         else:
-            log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
+            log_likelihood = logsumexp(logw[index])
 
         return log_likelihood 
 
@@ -63,18 +64,10 @@ class NCRecycling:
         for k in range(self.K):
             ld = np.zeros((k + 1,))
             _constants = np.exp(constants[: k + 1] - np.max(constants[: k + 1]))
-            # Round elements that are very close to zero to zero, and very close to one to one
-            _constants[_constants < 1e-12] = 1
-            _constants[_constants > 1 - 1e-12] = 1
-
-            if np.sum(_constants) == 1:
-                _constants = np.ones_like(_constants)
-
-            _constants = _constants / np.sum(_constants)
 
             _sum = np.sum(_constants)
             for i in range(k + 1):
-                ld[i] = _constants[i]
+                ld[i] = _constants[i] / _sum
             recycled_estimates[k] = ld @ mean_estimates[: k + 1, :]
 
         return recycled_estimates  # type: ignore
