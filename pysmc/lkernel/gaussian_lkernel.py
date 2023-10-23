@@ -1,6 +1,5 @@
 import numpy as np
-import warnings
-from autograd.scipy import stats as AutoStats
+from scipy.stats import multivariate_normal
 
 try:
     from mpi4py import MPI
@@ -9,7 +8,7 @@ try:
 except ImportError:
     mpi4py_installed = False
 
-from pysmc.utils import log_sum_exp, mpi_weighted_mean_covar
+from pysmc.utils import mpi_weighted_mean_covar
 
 
 class GaussianApproxLKernel:
@@ -96,8 +95,7 @@ class GaussianApproxLKernel:
                     (x_cond - mu_xnew))
 
             # Find log pdf
-            logpdf = (-0.5 * log_det_cov -
-                        0.5 * (x - mu).T @ inv_cov @ (x - mu))
+            logpdf = multivariate_normal.logpdf(x, mu, cov)
 
             return logpdf
 
@@ -154,13 +152,6 @@ class GaussianApproxLKernel:
         # Add ridge to avoid singularities
         cov += np.eye(self.D) * 1e-6
 
-        # Log det covariance matrix
-        sign, logdet = np.linalg.slogdet(cov)
-        log_det_cov = sign * logdet
-
-        # Inverse covariance matrix
-        inv_cov = np.linalg.inv(cov)
-
         # Define new L-kernel
         def L_logpdf_vnew(negvnew, x_new):
 
@@ -169,8 +160,7 @@ class GaussianApproxLKernel:
                     (x_new - mu_xnew))
             
             # Find log pdf
-            logpdf = (-0.5 * log_det_cov -
-                        0.5 * (negvnew - mu).T @ inv_cov @ (negvnew - mu))
+            logpdf = multivariate_normal.logpdf(negvnew, mu, cov)
 
             return logpdf
 
