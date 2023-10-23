@@ -40,8 +40,10 @@ class RandomWalkProposal:
 
         # Propose a new sample
         N = len(x_cond)
-        x_proposed = x_cond + self.dist.rvs(N)
-
+        rnd_values = self.dist.rvs(N)
+        if self.target.dim == 1:
+            rnd_values = rnd_values[:, np.newaxis]
+        x_proposed = x_cond + rnd_values
 
         if self.accept_reject:
             accepted = rw_accept_reject(

@@ -6,6 +6,7 @@ from tqdm import tqdm
 from pysmc.smc_base import SMCBase
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
+from pysmc.lkernel.gaussian_mixture_lkernel import GaussianMixtureApproxLKernel
 from pysmc.recycling.bnc import BNCRecycling
 from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.ess import ESSRecycling
@@ -93,6 +94,8 @@ class RWSMCSampler(SMCBase):
 
         # Draw initial samples from the sample proposal distribution
         x = self.sample_proposal.rvs(self.N_local)
+        if self.target.dim == 1:
+            x = x[:, np.newaxis]
         x_new = np.zeros([self.N_local, self.target.dim])
 
         # Calculate the initial temperature
@@ -232,7 +235,8 @@ class RWSMCSampler(SMCBase):
                 p_logpdf_x = self.target.logpdf(x)
                 p_logpdf_xnew = self.target.logpdf(x_new)
 
-                if isinstance(self.lkernel, GaussianApproxLKernel):
+                if (isinstance(self.lkernel, GaussianApproxLKernel) or
+                        isinstance(self.lkernel, GaussianMixtureApproxLKernel)):
                     lkernel_logpdf = self.lkernel.calculate_rw(x, x_new)
                     q_logpdf = self.forward_kernel.logpdf(x, x_new)
 

@@ -18,6 +18,8 @@ class MomentumDistribution:
             v: Sampled momentum.
         """
         v = self.dist.rvs(N)
+        if self.target.dim == 1:
+            v = v[:, np.newaxis]
 
         return v
 

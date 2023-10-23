@@ -37,7 +37,7 @@ def main(comm, my_rank):
     K = 100
 
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "arma"
+    model_name = "bi_modal_toy"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -105,6 +105,7 @@ def main(comm, my_rank):
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
+    gauss_lkernel_loo = GaussianApproxLKernel(target=target, N=N, comm=comm, mode='LOO')
     recycling = ESSRecycling(K=K, target=target, comm=comm)
 
     if TEST_RW:
@@ -123,7 +124,8 @@ def main(comm, my_rank):
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            lkernel=gauss_lkernel,
+            lkernel=gauss_lkernel_loo, # test gaussian l-kernel with Leave-one-out scheme.
+            #lkernel=gauss_lkernel,
             recycling=recycling,
             verbose=VERBOSE,
             rng=rng,
@@ -134,6 +136,7 @@ def main(comm, my_rank):
 
         if my_rank == 0:
             print(f"\nFinished sampling in {gauss_rw_smcs.run_time} seconds")
+            print(f"{gauss_rw_smcs.mean_estimate[-1]}")
 
         forward_kernel = RandomWalkProposal(
             target=target,
@@ -159,12 +162,16 @@ def main(comm, my_rank):
 
         if my_rank == 0:
             print(f"\nFinished sampling in {fp_rw_smcs.run_time} seconds")
+            print(f"{fp_rw_smcs.mean_estimate[-1]}")
 
         if (comm is not None and my_rank == 0) or comm is None:
             ## Create RW plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(gauss_rw_smcs.mean_estimate[:, i], label="Gaussian Approximation, Unrecycled")
@@ -208,7 +215,10 @@ def main(comm, my_rank):
 
             # Plot variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(np.sqrt(gauss_rw_smcs.variance_estimate[:, i]), label="Gaussian Approximation, Unrecycled")
@@ -353,7 +363,10 @@ def main(comm, my_rank):
             ## Create HMC plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(gauss_hmc_smcs.mean_estimate[:, i], label="Gaussian Approximation, Unrecycled")
@@ -397,7 +410,10 @@ def main(comm, my_rank):
 
             # Plot standard deviation from variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(np.sqrt(gauss_hmc_smcs.variance_estimate[:, i]), label="Gaussian Approximation, Unrecycled")
@@ -535,7 +551,10 @@ def main(comm, my_rank):
             ## Create NUTS plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(gauss_nuts_smcs.mean_estimate[:, i], label="Gaussian Approximation, Unrecycled")
@@ -579,11 +598,14 @@ def main(comm, my_rank):
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_mean_rmse.png")
-            plt.close()
+            # plt.close()
 
             # Plot standard deviation from variance estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-            ax = ax.flatten()
+            if isinstance(ax, np.ndarray):
+                ax = ax.flatten()
+            else:
+                ax = [ax]
 
             for i in range(num_plots):
                 ax[i].plot(np.sqrt(gauss_nuts_smcs.variance_estimate[:, i]), label="Gaussian Approximation, Unrecycled")
@@ -626,7 +648,7 @@ def main(comm, my_rank):
             plt.tight_layout()
 
             plt.savefig(f"{model_name}_nuts_sd_rmse.png")
-            plt.close()
+            # plt.close()
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
