@@ -59,7 +59,7 @@ def create_trace_plot(smcs, parameters=None, plot_samples=[], plot_name=None, ou
             axs[i].set_xlabel("Iteration")
             axs[i].legend()
 
-        fig.suptitle(f"{plot_name} - Sample {n}")
+        fig.suptitle(f"{plot_name} - rw cov: {smcs.forward_kernel.cov}*I - Sample {n}")
         plt.tight_layout()
         indexed_plot_name = lambda i: f"trace_plot_{i}.png" if plot_name is None else f"{plot_name}_{i}.png"
         plt.savefig(Path(output_dir, indexed_plot_name(n)))
