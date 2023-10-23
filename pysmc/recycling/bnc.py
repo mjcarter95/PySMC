@@ -8,6 +8,7 @@ except ImportError:
     mpi4py_installed = False
 
 from pysmc.utils import log_sum_exp
+from scipy.special import logsumexp
 
 
 class BNCRecycling:
@@ -44,7 +45,7 @@ class BNCRecycling:
             if self.comm and mpi4py_installed:
                 log_likelihood = log_sum_exp(logw[index])
             else:
-                log_likelihood = np.max(logw[index]) + np.log(np.sum(np.exp(logw[index] - np.max(logw[index]))))
+                log_likelihood = logsumexp(logw[index])
         else:
             lpdf = self.target.logpdf(x_k)
             qlpdf = self.dist.logpdf(x_k - x_k_minus_1)
@@ -55,9 +56,7 @@ class BNCRecycling:
             if self.comm and mpi4py_installed:
                 log_likelihood = log_sum_exp(adjusted_weights[index])
             else:
-                log_likelihood = np.max(adjusted_weights[index]) + np.log(
-                    np.sum(np.exp(adjusted_weights[index] - np.max(adjusted_weights[index])))
-                )
+                log_likelihood = logsumexp(adjusted_weights[index])
 
         return log_likelihood
 

@@ -38,6 +38,11 @@ class CESSRecycling:
         index = ~np.isneginf(logw)
 
         if k == 0:
+            if self.comm and mpi4py_installed:
+                return 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
+            else:
+                return 1 / np.sum(np.square(wn))  # type: ignore
+        else:
             if self.comm:
                 numer = self.comm.allreduce(np.square(np.sum(wn_old[index] * np.exp(logw[index]))))
                 denom = self.comm.allreduce(np.sum(np.square(wn_old[index]) * np.square(np.exp(logw[index]))))
@@ -46,11 +51,6 @@ class CESSRecycling:
                 denom = np.sum(wn_old[index] * np.square(np.exp(logw[index])))
 
             return numer / denom
-        else:
-            if self.comm and mpi4py_installed:
-                return 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
-            else:
-                return 1 / np.sum(np.square(wn))  # type: ignore
 
     def recycle_mean(self, mean_estimates, constants):
         """

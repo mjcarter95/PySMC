@@ -20,17 +20,18 @@ from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.model.bridgestan import StanModel
 from pysmc.tempering.postprocessing import estimate_and_recycle
+from pysmc.postprocessing.diagnostics import create_trace_plot
 
 sns.set_style("whitegrid")
 
 TEST_RW = True
-TEST_HMC = True
-TEST_NUTS = True
+TEST_HMC = False
+TEST_NUTS = False
 VERBOSE = False
 
 
 def main():
-    rng = np.random.RandomState()
+    rng = np.random.RandomState(10)
 
     # Sampler configuration
     N = 2**8
@@ -104,6 +105,7 @@ def main():
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
+    gauss_lkernel = GaussianApproxLKernel(target=target, N=N)
     recycling = ESSRecycling(K=K, target=target)
 
     if TEST_RW:
@@ -129,10 +131,29 @@ def main():
             rng=rng,
         )
 
-        rw_smcs.sample()
+        rw_smcs.sample(
+            save_samples=True,
+            trace_ancestors=True,
+        )
 
         print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
         print(f"{rw_smcs.mean_estimate[-1]}")
+
+        create_trace_plot(rw_smcs, parameters=target.param_names, plot_name=f"{model_name}_fp", output_dir=Path.cwd(), plot_samples=[i for i in range(0, N, 10)])
+
+        gauss_rw_smcs = RWSMCSampler(
+            K=K,
+            N=N,
+            target=target,
+            forward_kernel=forward_kernel,
+            sample_proposal=sample_proposal,
+            lkernel=gauss_lkernel,
+            recycling=recycling,
+            verbose=VERBOSE,
+            rng=rng,
+        )
+
+        gauss_rw_smcs.sample()
 
         forward_kernel = RandomWalkProposal(
             target=target,
@@ -161,6 +182,17 @@ def main():
         tempered_rw_smcs = estimate_and_recycle(target, tempered_rw_smcs)
 
         print(f"\nFinished sampling in {tempered_rw_smcs.run_time} seconds")
+
+        # Plot log likelihood on a single plot
+        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        ax.plot(rw_smcs.log_likelihood, label="FP")
+        ax.plot(gauss_rw_smcs.log_likelihood, linestyle=":", label="Gaussian")
+        ax.plot(tempered_rw_smcs.log_likelihood, linestyle="--", label="Tempered")
+        ax.set_xlabel("Iteration")
+        ax.set_ylabel("Log Likelihood")
+        ax.legend()
+        plt.tight_layout()
+        plt.savefig(f"{model_name}_rw_log_likelihood.png")
 
         ## Create RW plots
         # Plot mean estimates
