@@ -70,6 +70,7 @@ class HMCSMCSampler(SMCBase):
         self,
         resample=True,
         mh_weights=False,
+        uniform_initial_weights=False,
         rejected_samples=False,
         save_samples=False,
         trace_ancestors=False,
@@ -77,6 +78,15 @@ class HMCSMCSampler(SMCBase):
     ):
         """
         Sample from the target distribution using an SMC sampler.
+
+        Args:
+            resample: Whether to resample at each iteration.
+            mh_weights: Whether to use Metropolis-Hastings weights.
+            uniform_initial_weights: Whether to use uniform initial weights.
+            rejected_samples: Whether to save the rejected samples.
+            save_samples: Whether to save the samples drawn at each iteration.
+            trace_ancestors: Whether to save the ancestor indices from resampling (NOTE: must be run sequentially for now).
+            show_progress: Whether to show the progress bar.
         """
 
         start_time = time()
@@ -118,9 +128,12 @@ class HMCSMCSampler(SMCBase):
 
         # Calculate the initial weights
         logw_new = np.zeros(self.N_local)
-        p_logpdf_x = self.target.logpdf(x, phi=phi_new)
-        q0_logpdf_x = self.sample_proposal.logpdf(x)
-        logw = p_logpdf_x - q0_logpdf_x
+        if uniform_initial_weights:
+            logw = np.zeros(self.N) - np.log(self.N)
+        else:
+            p_logpdf_x = self.target.logpdf(x, phi=phi_new)
+            q0_logpdf_x = self.sample_proposal.logpdf(x)
+            logw = p_logpdf_x - q0_logpdf_x
 
         # Save initial samples
         if save_samples:
