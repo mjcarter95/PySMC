@@ -1,13 +1,3 @@
-import autograd.numpy as np
-from scipy.optimize import bisect
-
-try:
-    from mpi4py import MPI
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
-
-
 class LinearTempering():
     def calculate_phi(self, args):
         """

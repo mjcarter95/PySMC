@@ -26,7 +26,7 @@ sns.set_style("whitegrid")
 
 TEST_RW = True
 TEST_HMC = False
-TEST_NUTS = False
+TEST_NUTS = True
 VERBOSE = False
 
 
@@ -607,7 +607,7 @@ def main():
         ax.set_xlabel("Iteration")
         ax.set_ylabel("Log MSE")
         ax.legend()
-
+        ax.set_yscale("log")
         plt.tight_layout()
         plt.savefig(f"{model_name}_nuts_mean_rmse.png")
         plt.close()
