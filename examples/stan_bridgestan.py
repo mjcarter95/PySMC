@@ -13,7 +13,7 @@ from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.proposal.adaption.step_size import guess_initial_hmc_step_size, guess_initial_rw_cov
+from pysmc.proposal.adaption.initialisation import guess_initial_hmc_step_size, guess_initial_rw_cov
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
@@ -24,9 +24,9 @@ from pysmc.postprocessing.diagnostics import create_trace_plot
 
 sns.set_style("whitegrid")
 
-TEST_RW = True
+TEST_RW = False
 TEST_HMC = False
-TEST_NUTS = True
+TEST_NUTS = False
 VERBOSE = False
 
 
