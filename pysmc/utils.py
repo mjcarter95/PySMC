@@ -1,6 +1,12 @@
 import autograd.numpy as np
-from mpi4py import MPI
 from scipy.special import logsumexp
+
+try:
+    from mpi4py import MPI
+
+    mpi4py_installed = True
+except ImportError:
+    mpi4py_installed = False
 
 
 def LSE(xmem, ymem, dt):

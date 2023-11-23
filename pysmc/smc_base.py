@@ -14,8 +14,7 @@ try:
     from smccomponents.resample import continuous as systematic_resample
 
     smccomponents_installed = True
-except ImportError as e:
-    print(e)
+except ImportError:
     smccomponents_installed = False    
 
 from pysmc.utils import log_sum_exp
@@ -64,6 +63,10 @@ class SMCBase:
             self.N = self.N_rounded
         else:
             self.N_local = self.N
+
+        if self.lkernel == None:
+            self.lkernel = "asymptotic"
+            warnings.warn("Warning: No L-kernel specified. Using asymptotic L-kernel.")
 
         if self.lkernel == "asymptotic" and self.forward_kernel.accept_reject == False:
             warnings.warn("Warning: Accept-reject is false and therefore not a valid MCMC kernel. Setting accept-reject to true.")
