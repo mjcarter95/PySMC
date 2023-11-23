@@ -121,7 +121,7 @@ class HMCSMCSampler(SMCBase):
                 args = [0, self.K]
             phi_new = self.tempering.calculate_phi(args)
             if self.verbose and (
-                (self.comm and mpi4py_installed and self.comm.rank == 0)
+                (self.comm and self.comm.rank == 0)
                 or not self.comm
             ):
                 print(f"Initial temperature: {phi_new}")
@@ -145,7 +145,7 @@ class HMCSMCSampler(SMCBase):
             rejected_logw = np.zeros(self.N_local)
 
         # Only create the tqdm progress bar on rank zero
-        if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
+        if not self.comm or (self.comm and self.rank == 0):
             if isinstance(self.forward_kernel, HMCProposal):
                 progress_bar = tqdm(total=self.K, desc=f"HMC Sampling", disable=not show_progress)
             elif isinstance(self.forward_kernel, NUTSProposal):
@@ -190,7 +190,7 @@ class HMCSMCSampler(SMCBase):
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N / 2:
                 if self.verbose and (
-                    (self.comm and mpi4py_installed and self.comm.rank == 0)
+                    (self.comm and self.comm.rank == 0)
                     or not self.comm
                 ):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
@@ -277,10 +277,10 @@ class HMCSMCSampler(SMCBase):
                 self.x_saved[k + 1] = x_new.copy()
                 self.logw_saved[k + 1] = logw_new.copy()
 
-            if not self.comm and mpi4py_installed or (self.comm and self.rank == 0):
+            if not self.comm or (self.comm and self.rank == 0):
                 progress_bar.update(1)
 
-        if not self.comm and mpi4py_installed or (self.comm and self.rank == 0):
+        if not self.comm or (self.comm and self.rank == 0):
             progress_bar.close()
 
         # Calculate recycling constant, log likelihood, estimated quantities and ESS at the final iteration

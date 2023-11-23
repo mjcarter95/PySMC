@@ -118,7 +118,7 @@ class RWSMCSampler(SMCBase):
                 args = [0, self.K+1]
             phi_new = self.tempering.calculate_phi(args)
             if self.verbose and (
-                (self.comm and mpi4py_installed and self.comm.rank == 0)
+                (self.comm and self.comm.rank == 0)
                 or not self.comm
             ):
                 print(f"Initial temperature: {phi_new}")
@@ -184,7 +184,7 @@ class RWSMCSampler(SMCBase):
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N / 2:
                 if self.verbose and (
-                    (self.comm and mpi4py_installed and self.comm.rank == 0)
+                    (self.comm and self.comm.rank == 0)
                     or not self.comm
                 ):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
@@ -216,7 +216,7 @@ class RWSMCSampler(SMCBase):
                     args = [k, self.K+1]
                 phi_new = self.tempering.calculate_phi(args)
                 if self.verbose and (
-                    (self.comm and mpi4py_installed and self.comm.rank == 0)
+                    (self.comm self.comm.rank == 0)
                     or not self.comm
                 ):
                     print(f"Temperature at iteration {k}: {phi_new}")
@@ -271,10 +271,10 @@ class RWSMCSampler(SMCBase):
                 self.x_saved[k + 1] = x_new.copy()
                 self.logw_saved[k + 1] = logw_new.copy()
 
-            if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
+            if not self.comm or (self.comm and self.rank == 0):
                 progress_bar.update(1)
 
-        if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
+        if not self.comm or (self.comm and self.rank == 0):
             progress_bar.close()
 
         # Calculate recycling constant, log likelihood, estimated quantities and ESS at the final iteration
