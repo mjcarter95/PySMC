@@ -216,7 +216,7 @@ class RWSMCSampler(SMCBase):
                     args = [k, self.K+1]
                 phi_new = self.tempering.calculate_phi(args)
                 if self.verbose and (
-                    (self.comm self.comm.rank == 0)
+                    (self.comm  and self.comm.rank == 0)
                     or not self.comm
                 ):
                     print(f"Temperature at iteration {k}: {phi_new}")
