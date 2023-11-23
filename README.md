@@ -168,6 +168,14 @@ Or use the following BibTeX entry:
 }
 ```
 
+## Contributors
+Thanks to the following people who have contributed to this project:
+
+* Cameron Hargreaves
+* Joshua Murphy
+* Alessandro Varsi
+* Yifan Zhou
+
 ## Acknowledgements
 
 The University of Liverpool and IBM Research for co-funding the EPSRC CDT in Distributed Algorithms doctoral project titled Uncertain Heterogeneous Algorithmic Teamwork
