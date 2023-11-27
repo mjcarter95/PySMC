@@ -35,11 +35,13 @@ class NUTSProposal:
         target,
         momentum_proposal,
         integrator,
+        inverse_mass_matrix=None,
         accept_reject: bool = False,
         rng = np.random.default_rng(),
     ):
         self.target = target
         self.momentum_proposal = momentum_proposal
+        self.inverse_mass_matrix = np.eye(target.dim) if inverse_mass_matrix is None else inverse_mass_matrix
         self.integrator = integrator
         self.accept_reject = accept_reject
         self.rng = rng
@@ -197,14 +199,11 @@ class NUTSProposal:
         -----------
         Performs a single Leapfrog step returning the final position, velocity and gradient.
         """
-        v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
-        x = np.add(x, direction*self.integrator.step_size*v)
+        v = np.add(v, (direction*self.integrator.step_size/2) * grad_x)
+        x = np.add(x, direction*self.integrator.step_size * np.diag(self.inverse_mass_matrix) * v)
+        x = np.add(x, direction*self.integrator.step_size * v)
         grad_x = self.target.logpdfgrad(x, phi=temperature)
-  
-        if temperature is not None:
-            grad_x *= temperature
-
-        v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
+        v = np.add(v, (direction*self.integrator.step_size/2) * grad_x)
         
         return x, v, grad_x
 
