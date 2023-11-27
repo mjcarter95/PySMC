@@ -33,8 +33,8 @@ def main(comm, my_rank):
     rng = np.random.RandomState(my_rank * 32)
 
     # Sampler configuration
-    N = 2**6
-    K = 100
+    N = 2**8
+    K = 500
 
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
     model_name = "base_nature"
@@ -102,10 +102,12 @@ def main(comm, my_rank):
 
     # Initialize samplers
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    # inverse_mass_matrix = np.diag([0.0273342, 0.00313137, 0.0105705, 0.0074055, 0.00510617, 0.00489297, 0.0269563, 0.0176529, 0.0240335, 0.00962553, 0.0113607, 44.9315, 40.293, 31.4998, 34.934, 0.00825981, 33.8167, 27.2387, 0.038182, 0.0476889, 0.0242763, 0.0352587, 0.0286459, 0.033525, 0.0285356, 0.0809686, 0.0360279, 0.0427643, 0.140441, 0.0451737, 0.148324, 0.150291, 0.181583, 0.169356, 0.169908, 0.184218, 0.13715, 0.160991, 0.161275, 0.0440128, 0.181951, 0.0554539, 0.440866, 0.128622, 0.329116, 0.26025, 0.170986, 0.22642, 0.49602, 0.472482, 0.332566, 0.21801, 0.279246, 0.00525933, 0.117398, 0.0097585, 0.011033, 0.0110884, 0.00967919, 0.0114713, 0.0126046, 0.00954901, 0.0104023, 0.0104531, 0.00947319, 0.0110242])
-    # mass_matrix = np.linalg.inv(inverse_mass_matrix)
-    inverse_mass_matrix = np.eye(target.dim)
-    mass_matrix = np.eye(target.dim)
+    inverse_mass_matrix = np.diag([0.0273342, 0.00313137, 0.0105705, 0.0074055, 0.00510617, 0.00489297, 0.0269563, 0.0176529, 0.0240335, 0.00962553, 0.0113607, 44.9315, 40.293, 31.4998, 34.934, 0.00825981, 33.8167, 27.2387, 0.038182, 0.0476889, 0.0242763, 0.0352587, 0.0286459, 0.033525, 0.0285356, 0.0809686, 0.0360279, 0.0427643, 0.140441, 0.0451737, 0.148324, 0.150291, 0.181583, 0.169356, 0.169908, 0.184218, 0.13715, 0.160991, 0.161275, 0.0440128, 0.181951, 0.0554539, 0.440866, 0.128622, 0.329116, 0.26025, 0.170986, 0.22642, 0.49602, 0.472482, 0.332566, 0.21801, 0.279246, 0.00525933, 0.117398, 0.0097585, 0.011033, 0.0110884, 0.00967919, 0.0114713, 0.0126046, 0.00954901, 0.0104023, 0.0104531, 0.00947319, 0.0110242])
+    mass_matrix = np.linalg.inv(inverse_mass_matrix)
+    # print(np.diag(mass_matrix))
+    # import sys; sys.exit()
+    # inverse_mass_matrix = np.eye(target.dim)
+    # mass_matrix = np.eye(target.dim)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=mass_matrix, seed=rng)
     fp_lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
