@@ -100,6 +100,8 @@ class SMCBase:
 
         """
 
+        # Numerical stability
+        logw = np.where(np.isnan(logw), -np.inf, logw)
         index = ~np.isneginf(logw)
 
         if self.comm and mpi4py_installed:

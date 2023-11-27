@@ -160,6 +160,9 @@ class HMCSMCSampler(SMCBase):
             if isinstance(self.recycling, CESSRecycling) or isinstance(self.recycling, BNCRecycling):
                 wn_old = wn.copy() if k > 0 else np.zeros(self.N_local)
 
+            # replace nan values with -inf
+            logw_new = np.where(np.isnan(logw_new), -np.inf, logw_new)
+
             # Normalise importance weights and calculate the log likelihood
             wn, self.log_likelihood[k] = self.normalise_weights(logw)
 
