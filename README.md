@@ -57,7 +57,6 @@ rw_smcs = RWSMCSampler(
     lkernel=None,
     recycling=recycling,
     verbose=False,
-    seed=0,
 )
 
 rw_smcs.sample()
@@ -103,7 +102,7 @@ target = StanModel(model_name=args.model, model_path=str(model_path), data_path=
 
 ```
 
-**Reproducible outputs wth Numpys `base_rng`**
+**Reproducible outputs with Numpys `base_rng`**
 
 ```
 rng = np.random.default_rng(42)
@@ -142,7 +141,7 @@ To contribute to PySMC, follow these steps:
 4. Push to the original branch: `git push origin <project_name>/<location>`
 5. Create the pull request.
 
-Alternatively see the GitHub documentation on [creating a pull request](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/creating-a-pull-request).
+Alternatively, see the GitHub documentation on [creating a pull request](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/creating-a-pull-request).
 
 ## Contact
 
@@ -154,20 +153,28 @@ We appreciate citations as they let us discover what people have been doing with
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, Lee.,  Green, P., Varsi, A. & Maskell, S. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, Lee.,  Green, P. & Maskell, S. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
 ```
 @misc{pysmc,
   title = {PySMC (1.0.0)},
-  author = {Carter, Matthew and Devlin, Lee and Green, Peter and Varsi, Alessandro and Maskell, Simon},
+  author = {Carter, Matthew and Devlin, Lee and Green, Peter and Maskell, Simon},
   year = {2023},
   month = May,
   howpublished = {GitHub},
   url = {https://github.com/mjcarter95/PySMC}
 }
 ```
+
+## Contributors
+Thanks to the following people who have contributed to this project:
+
+* Cameron Hargreaves
+* Joshua Murphy
+* Alessandro Varsi
+* Yifan Zhou
 
 ## Acknowledgements
 

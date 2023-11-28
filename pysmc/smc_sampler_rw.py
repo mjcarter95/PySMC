@@ -72,6 +72,7 @@ class RWSMCSampler(SMCBase):
         self,
         resample=True,
         mh_weights=False,
+        uniform_initial_weights=False,
         rejected_samples=False,
         save_samples=False,
         trace_ancestors=False,
@@ -79,6 +80,15 @@ class RWSMCSampler(SMCBase):
     ):
         """
         Sample from the target distribution using an SMC sampler.
+
+        Args:
+            resample: Whether to resample at each iteration.
+            mh_weights: Whether to use Metropolis-Hastings weights.
+            uniform_initial_weights: Whether to use uniform initial weights.
+            rejected_samples: Whether to save the rejected samples.
+            save_samples: Whether to save the samples drawn at each iteration.
+            trace_ancestors: Whether to save the ancestor indices from resampling (NOTE: must be run sequentially for now).
+            show_progress: Whether to show the progress bar.
         """
 
         start_time = time()
@@ -108,16 +118,19 @@ class RWSMCSampler(SMCBase):
                 args = [0, self.K+1]
             phi_new = self.tempering.calculate_phi(args)
             if self.verbose and (
-                (self.comm and mpi4py_installed and self.comm.rank == 0)
+                (self.comm and self.comm.rank == 0)
                 or not self.comm
             ):
                 print(f"Initial temperature: {phi_new}")
 
         # Calculate the initial weights
         logw_new = np.zeros(self.N_local)
-        p_logpdf_x = self.target.logpdf(x, phi=phi_new)
-        q0_logpdf_x = self.sample_proposal.logpdf(x)
-        logw = p_logpdf_x - q0_logpdf_x
+        if uniform_initial_weights:
+            logw = np.zeros(self.N) - np.log(self.N)
+        else:
+            p_logpdf_x = self.target.logpdf(x, phi=phi_new)
+            q0_logpdf_x = self.sample_proposal.logpdf(x)
+            logw = p_logpdf_x - q0_logpdf_x
 
         # Save initial samples
         if save_samples:
@@ -171,7 +184,7 @@ class RWSMCSampler(SMCBase):
             self.ess[k] = self.calculate_ess(wn)
             if resample and self.ess[k] < self.N / 2:
                 if self.verbose and (
-                    (self.comm and mpi4py_installed and self.comm.rank == 0)
+                    (self.comm and self.comm.rank == 0)
                     or not self.comm
                 ):
                     print(f"Resampling iteration {k} with ESS {self.ess[k]}")
@@ -203,7 +216,7 @@ class RWSMCSampler(SMCBase):
                     args = [k, self.K+1]
                 phi_new = self.tempering.calculate_phi(args)
                 if self.verbose and (
-                    (self.comm and mpi4py_installed and self.comm.rank == 0)
+                    (self.comm  and self.comm.rank == 0)
                     or not self.comm
                 ):
                     print(f"Temperature at iteration {k}: {phi_new}")
@@ -254,16 +267,14 @@ class RWSMCSampler(SMCBase):
             x = x_new.copy()
             logw = logw_new.copy()
 
-            self.x = x.copy()
-
             if save_samples:
                 self.x_saved[k + 1] = x_new.copy()
                 self.logw_saved[k + 1] = logw_new.copy()
 
-            if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
+            if not self.comm or (self.comm and self.rank == 0):
                 progress_bar.update(1)
 
-        if not self.comm or (self.comm and mpi4py_installed and self.rank == 0):
+        if not self.comm or (self.comm and self.rank == 0):
             progress_bar.close()
 
         # Calculate recycling constant, log likelihood, estimated quantities and ESS at the final iteration

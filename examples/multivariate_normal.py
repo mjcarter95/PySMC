@@ -13,14 +13,6 @@ from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
-try:
-    from mpi4py import MPI
-
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
-    comm = None
-
 
 class Target():
     def __init__(self, dim, mean, cov):
@@ -37,25 +29,23 @@ class Target():
 
 
 def main():
-    N = 2 ** 13
+    N = 2 ** 6
     K = 100
-    dim = 5
+    dim = 10
     num_steps = 5
     step_size = 0.1
 
     target = Target(
         dim=dim,
-        mean=np.array([-4, 2, 0, 2, 4]),
+        mean=np.ones(dim)*8,
         cov=np.eye(dim),
     )
 
-    if mpi4py_installed:
-        comm = MPI.COMM_WORLD
 
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    lkernel = ForwardLKernel(target=target)
-    recycling = ESSRecycling(K=K, target=target)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
+    lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
+    recycling = ESSRecycling(K=K, target=target)
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
     forward_kernel = RandomWalkProposal(
@@ -68,19 +58,16 @@ def main():
         target=target,
         forward_kernel=forward_kernel,
         sample_proposal=sample_proposal,
-        lkernel=None,
+        lkernel=lkernel,
         recycling=recycling,
         verbose=False,
-        seed=0,
-        comm = comm,
     )
 
     rw_smcs.sample(resample="centralised")
 
-    if (comm is not None and comm.rank == 0) or comm is None:
-        print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
-        print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
-        print("RW SD: ", np.sqrt(rw_smcs.recycled_variance_estimate[-1]))
+    print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
+    print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
+    print("RW SD: ", np.sqrt(rw_smcs.recycled_variance_estimate[-1]))
 
     forward_kernel = HMCProposal(
         target=target,
@@ -98,17 +85,13 @@ def main():
         lkernel=lkernel,
         recycling=recycling,
         verbose=False,
-        seed=0,
-        comm = comm,
     )
 
-    hmc_smcs.sample(resample="centralised")
+    hmc_smcs.sample()
 
-    if (comm is not None and comm.rank == 0) or comm is None:
-        print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
-        print("HMC Mean: ", hmc_smcs.recycled_mean_estimate[-1])
-        print("HMC SD: ", np.sqrt(hmc_smcs.recycled_variance_estimate[-1]))
-
+    print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
+    print("HMC Mean: ", hmc_smcs.recycled_mean_estimate[-1])
+    print("HMC SD: ", np.sqrt(hmc_smcs.recycled_variance_estimate[-1]))
 
     forward_kernel = NUTSProposal(
         target=target,
@@ -125,19 +108,13 @@ def main():
         lkernel=lkernel,
         recycling=recycling,
         verbose=False,
-        seed=0,
-        comm = comm,
     )
 
-    nuts_smcs.sample(resample="centralised")
+    nuts_smcs.sample()
 
-    if (comm is not None and comm.rank == 0) or comm is None:
-        print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
-        print("NUTS Mean: ", nuts_smcs.recycled_mean_estimate[-1])
-        print("NUTS SD: ", np.sqrt(nuts_smcs.recycled_variance_estimate[-1]))
-
-    if comm is not None:
-        MPI.Finalize()
+    print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
+    print("NUTS Mean: ", nuts_smcs.recycled_mean_estimate[-1])
+    print("NUTS SD: ", np.sqrt(nuts_smcs.recycled_variance_estimate[-1]))
 
 
 if __name__ == "__main__":

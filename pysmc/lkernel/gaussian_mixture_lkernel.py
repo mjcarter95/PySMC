@@ -1,6 +1,4 @@
-import numpy as np
-import warnings
-from autograd.scipy import stats as AutoStats
+import autograd.numpy as np
 from sklearn.mixture import GaussianMixture as GMM_sk
 from scipy.stats import multivariate_normal as Normal_PDF
 from numpy.linalg import pinv
