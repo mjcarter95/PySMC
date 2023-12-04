@@ -66,9 +66,13 @@ class NCRecycling:
             _constants = np.exp(constants[: k + 1] - np.max(constants[: k + 1]))
 
             _sum = np.sum(_constants)
-            for i in range(k + 1):
-                ld[i] = _constants[i] / _sum
-            recycled_estimates[k] = ld @ mean_estimates[: k + 1, :]
+            if _sum > 0:
+                for i in range(k + 1):
+                    ld[i] = _constants[i] / _sum
+                recycled_estimates[k] = ld @ mean_estimates[: k + 1, :]
+            else:
+                # do not use recycling, only output current estimate
+                recycled_estimates[k] = mean_estimates[k:k+1, :]
 
         return recycled_estimates  # type: ignore
 
@@ -95,15 +99,18 @@ class NCRecycling:
             ld = np.zeros((k + 1,))
             _constants = np.exp(constants[: k + 1] - np.max(constants[: k + 1]))
             _sum = np.sum(_constants)
-            if hasattr(self.target, "constrained_dim"):
-                correction = np.zeros([self.K, self.target.constrained_dim])
+            if _sum > 0:
+                if hasattr(self.target, "constrained_dim"):
+                    correction = np.zeros([self.K, self.target.constrained_dim])
+                else:
+                    correction = np.zeros([self.K, self.target.dim])
+                for i in range(0, k + 1):
+                    ld[i] = _constants[i]
+                    correction[i] = np.square(recycled_mean[k] - mean_estimates[i])
+                recycled_estimates[k] = ld @ (
+                    var_estimates[: k + 1, :] + correction[: k + 1, :]
+                )
             else:
-                correction = np.zeros([self.K, self.target.dim])
-            for i in range(0, k + 1):
-                ld[i] = _constants[i]
-                correction[i] = np.square(recycled_mean[k] - mean_estimates[i])
-            recycled_estimates[k] = ld @ (
-                var_estimates[: k + 1, :] + correction[: k + 1, :]
-            )
+                recycled_estimates[k] = mean_estimates[k:k + 1, :]
 
         return recycled_estimates

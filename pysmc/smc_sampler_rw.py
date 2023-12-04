@@ -13,6 +13,7 @@ from pysmc.recycling.ess import ESSRecycling
 from pysmc.recycling.nc import NCRecycling
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.tempering.linear_tempering import LinearTempering
+from pysmc.recycling.pareto_dist import ParetoDist
 
 try:
     from mpi4py import MPI
@@ -66,6 +67,8 @@ class RWSMCSampler(SMCBase):
             rng,
             comm,
         )
+        self.pareto_lw = []
+        self.pareto_kss = []
 
 
     def sample(
@@ -92,6 +95,7 @@ class RWSMCSampler(SMCBase):
         """
 
         start_time = time()
+        pareto_fitter = ParetoDist(comm=self.comm)
 
         # Tensors to hold samples drawn at each iteration
         if save_samples:
@@ -158,15 +162,22 @@ class RWSMCSampler(SMCBase):
             wn, self.log_likelihood[k] = self.normalise_weights(logw)
 
             if self.recycling:
-                # Calculate the recycling constant
-                if isinstance(self.recycling, ESSRecycling):
-                    self.recycling_constant[k] = self.recycling.constant(wn)
-                elif isinstance(self.recycling, NCRecycling):
-                    self.recycling_constant[k] = self.recycling.constant(logw)
-                elif isinstance(self.recycling, CESSRecycling):
-                    self.recycling_constant[k] = self.recycling.constant(self.N, k, logw, wn, wn_old)
-                elif isinstance(self.recycling, BNCRecycling) and k == 0:
-                    self.recycling_constant[k] = self.recycling.constant(logw, wn_old, None, None, k)
+                p_lw, p_kss = pareto_fitter.pareto_fit(logw)
+                self.pareto_lw.append(p_lw)
+                self.pareto_kss.append(p_kss)
+                if p_kss > 0.7:
+                    # we should not perform recycling when the samples are bad
+                    self.recycling_constant[k] = 0.0
+                else:
+                    # Calculate the recycling constant
+                    if isinstance(self.recycling, ESSRecycling):
+                        self.recycling_constant[k] = self.recycling.constant(wn)
+                    elif isinstance(self.recycling, NCRecycling):
+                        self.recycling_constant[k] = self.recycling.constant(logw)
+                    elif isinstance(self.recycling, CESSRecycling):
+                        self.recycling_constant[k] = self.recycling.constant(self.N, k, logw, wn, wn_old)
+                    elif isinstance(self.recycling, BNCRecycling) and k == 0:
+                        self.recycling_constant[k] = self.recycling.constant(logw, wn_old, None, None, k)
 
             # Estimate the mean and variance of the target distribution
             if rejected_samples and k > 0:
@@ -286,15 +297,22 @@ class RWSMCSampler(SMCBase):
         wn, self.log_likelihood[self.K] = self.normalise_weights(logw)
 
         if self.recycling:
+            p_lw, p_kss = pareto_fitter.pareto_fit(logw)
+            self.pareto_lw.append(p_lw)
+            self.pareto_kss.append(p_kss)
             # Calculate the recycling constant
-            if isinstance(self.recycling, ESSRecycling):
-                self.recycling_constant[self.K] = self.recycling.constant(wn)
-            elif isinstance(self.recycling, NCRecycling):
-                self.recycling_constant[self.K] = self.recycling.constant(logw)
-            elif isinstance(self.recycling, CESSRecycling):
-                self.recycling_constant[self.K] = self.recycling.constant(self.N, k, logw, wn, wn_old)
-            elif isinstance(self.recycling, BNCRecycling):
-                self.recycling_constant[self.K] = self.recycling.constant(logw, wn, x_new, x, k)
+            if p_kss > 0.7:
+                # we should not perform recycling when the samples are bad
+                self.recycling_constant[self.K] = 0.0
+            else:
+                if isinstance(self.recycling, ESSRecycling):
+                    self.recycling_constant[self.K] = self.recycling.constant(wn)
+                elif isinstance(self.recycling, NCRecycling):
+                    self.recycling_constant[self.K] = self.recycling.constant(logw)
+                elif isinstance(self.recycling, CESSRecycling):
+                    self.recycling_constant[self.K] = self.recycling.constant(self.N, k, logw, wn, wn_old)
+                elif isinstance(self.recycling, BNCRecycling):
+                    self.recycling_constant[self.K] = self.recycling.constant(logw, wn, x_new, x, k)
 
         # Estimate the mean and variance of the target distribution
         self.mean_estimate[self.K], self.variance_estimate[self.K] = self.estimate(x, wn)

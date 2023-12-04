@@ -1,4 +1,4 @@
-import autograd.numpy as np
+import numpy as np
 
 try:
     from mpi4py import MPI
@@ -33,7 +33,6 @@ class ESSRecycling:
         Returns:
             ess_constant: Constant used in the ESS recycling scheme.
         """
-
         if self.comm and mpi4py_installed:
             return 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
         else:
@@ -58,10 +57,13 @@ class ESSRecycling:
         for k in range(self.K):
             ld = np.zeros((k + 1,))
             _sum = np.sum(constants[: k + 1])
-            for i in range(k + 1):
-                ld[i] = constants[i] / _sum
-            recycled_estimates[k] = ld @ mean_estimates[: k + 1, :]
-
+            if _sum > 0:
+                for i in range(k + 1):
+                    ld[i] = constants[i] / _sum
+                recycled_estimates[k] = ld @ mean_estimates[: k + 1, :]
+            else:
+                # do not use recycling, only output current estimate
+                recycled_estimates[k] = mean_estimates[k:k+1, :]
         return recycled_estimates  # type: ignore
 
     def recycle_variance(self, var_estimates, mean_estimates, recycled_mean, constants):
@@ -86,15 +88,19 @@ class ESSRecycling:
         for k in range(self.K):
             ld = np.zeros((k + 1,))
             _sum = np.sum(constants[: k + 1])
-            if hasattr(self.target, "constrained_dim"):
-                correction = np.zeros([self.K, self.target.constrained_dim])
+            if _sum > 0:
+                if hasattr(self.target, "constrained_dim"):
+                    correction = np.zeros([self.K, self.target.constrained_dim])
+                else:
+                    correction = np.zeros([self.K, self.target.dim])
+                for i in range(0, k + 1):
+                    ld[i] = constants[i] / _sum
+                    correction[i] = np.square(recycled_mean[k] - mean_estimates[i])
+                recycled_estimates[k] = ld @ (
+                    var_estimates[: k + 1, :] + correction[: k + 1, :]
+                )
             else:
-                correction = np.zeros([self.K, self.target.dim])
-            for i in range(0, k + 1):
-                ld[i] = constants[i] / _sum
-                correction[i] = np.square(recycled_mean[k] - mean_estimates[i])
-            recycled_estimates[k] = ld @ (
-                var_estimates[: k + 1, :] + correction[: k + 1, :]
-            )
+                # do not use recycling, only output current estimate
+                recycled_estimates[k] = var_estimates[k:k +1, :]
 
         return recycled_estimates
