@@ -12,11 +12,13 @@ class LeapfrogIntegrator:
     Attributes:
         target: Target distribution.
         step_size: Step size of leapfrog integrator.
+        inverse_mass_matrix: Inverse mass matrix of the target distribution.
     """
 
-    def __init__(self, target, step_size: float, comm=None):
+    def __init__(self, target, step_size: float, inverse_mass_matrix=None, comm=None):
         self.target = target
         self.step_size = step_size
+        self.inverse_mass_matrix = np.eye(target.dim) if inverse_mass_matrix is None else inverse_mass_matrix
         self.comm = comm
 
     def step(self, x_cond, v_cond, grad_x, phi: float = 1.0):
@@ -37,7 +39,7 @@ class LeapfrogIntegrator:
         """
 
         v_prime = np.add(v_cond, (self.step_size / 2) * grad_x)
-        x_prime = np.add(x_cond, self.step_size * v_prime)
+        x_prime = np.add(x_cond, self.step_size * np.dot(self.inverse_mass_matrix, v_prime))
         grad_x = phi * self.target.logpdfgrad(x_prime)
         v_prime = np.add(v_prime, (self.step_size / 2) * grad_x)
 

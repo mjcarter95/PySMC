@@ -197,10 +197,10 @@ class NUTSProposal:
         -----------
         Performs a single Leapfrog step returning the final position, velocity and gradient.
         """
-        v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
-        x = np.add(x, direction*self.integrator.step_size*v)
+        v = np.add(v, (direction * self.integrator.step_size / 2) * grad_x)
+        x = np.add(x, direction * self.integrator.step_size * np.dot(self.integrator.inverse_mass_matrix, v))
         grad_x = self.target.logpdfgrad(x, phi=temperature)
-        v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
+        v = np.add(v, (direction * self.integrator.step_size / 2) * grad_x)
         
         return x, v, grad_x
 
