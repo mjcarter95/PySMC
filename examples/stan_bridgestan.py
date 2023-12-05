@@ -25,7 +25,7 @@ from pysmc.postprocessing.diagnostics import create_trace_plot
 sns.set_style("whitegrid")
 
 TEST_RW = True
-TEST_HMC = False
+TEST_HMC = True
 TEST_NUTS = True
 VERBOSE = False
 
@@ -103,7 +103,13 @@ def main():
     # Initialize samplers
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.95)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+    if model_config is not None and "inverse_mass_matrix" in model_config.keys():
+        inverse_mass_matrix = np.diag(model_config["inverse_mass_matrix"])
+        momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.linalg.inv(inverse_mass_matrix), seed=rng)
+    else:
+        inverse_mass_matrix = np.eye(target.dim)
+        momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+    integrator = LeapfrogIntegrator(target=target, step_size=step_size, inverse_mass_matrix=inverse_mass_matrix)
     lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N)
     recycling = ESSRecycling(K=K, target=target)
@@ -131,15 +137,10 @@ def main():
             rng=rng,
         )
 
-        rw_smcs.sample(
-            save_samples=True,
-            trace_ancestors=True,
-        )
+        rw_smcs.sample()
 
         print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
         print(f"{rw_smcs.mean_estimate[-1]}")
-
-        create_trace_plot(rw_smcs, parameters=target.param_names, plot_name=f"{model_name}_fp", output_dir=Path.cwd(), plot_samples=[i for i in range(0, N, 10)])
 
         gauss_rw_smcs = RWSMCSampler(
             K=K,
@@ -321,18 +322,13 @@ def main():
     if TEST_HMC:
         print("\n\nTesting HMC")
 
-        integrator = LeapfrogIntegrator(target=target, step_size=step_size)
-        step_size = guess_initial_hmc_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, rng=rng)
-        integrator.step_size = step_size
-
         random_num_steps = True
-
         forward_kernel = HMCProposal(
             target=target,
             num_steps=num_steps,
             momentum_proposal=momentum_proposal,
             integrator=integrator,
-            random_num_steps=random_num_steps,
+            random_num_steps=True,
             rng=rng,
         )
 
@@ -510,7 +506,6 @@ def main():
     if TEST_NUTS:
         print("\n\nTesting NUTS")
 
-        integrator = LeapfrogIntegrator(target=target, step_size=step_size)
         forward_kernel = NUTSProposal(
             target=target,
             momentum_proposal=momentum_proposal,

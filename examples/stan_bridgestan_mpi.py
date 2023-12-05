@@ -34,10 +34,10 @@ def main(comm, my_rank):
 
     # Sampler configuration
     N = 2**8
-    K = 100
+    K = 50
 
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "bi_modal_toy"
+    model_name = "arma"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -100,10 +100,16 @@ def main(comm, my_rank):
     num_rows = (num_plots + 3) // 3  # Calculate the number of rows needed
     num_cols = min(num_plots, 3)  # Calculate the number of columns needed
 
-    # Initialize samplers
+    # Initialize sampler components
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
+    if model_config is not None and "inverse_mass_matrix" in model_config.keys():
+        inverse_mass_matrix = np.diag(model_config["inverse_mass_matrix"])
+        momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.linalg.inv(inverse_mass_matrix), seed=rng)
+    else:
+        inverse_mass_matrix = np.eye(target.dim)
+        momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+    integrator = LeapfrogIntegrator(target=target, step_size=step_size, inverse_mass_matrix=inverse_mass_matrix, comm=comm)
+    fp_lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
     gauss_lkernel_loo = GaussianApproxLKernel(target=target, N=N, comm=comm, mode='LOO')
     recycling = ESSRecycling(K=K, target=target, comm=comm)
@@ -299,11 +305,7 @@ def main(comm, my_rank):
         if my_rank == 0:
             print("\n\nTesting HMC")
 
-        integrator = LeapfrogIntegrator(target=target, step_size=step_size, comm=comm)
-        integrator.step_size = guess_initial_hmc_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, rng=rng, comm=comm)
-
         random_num_steps = True
-
         forward_kernel = HMCProposal(
             target=target,
             num_steps=num_steps,
@@ -494,8 +496,6 @@ def main(comm, my_rank):
         if my_rank == 0:
             print("\n\nTesting NUTS")
 
-        integrator = LeapfrogIntegrator(target=target, step_size=step_size, comm=comm)
-        integrator.step_size = guess_initial_hmc_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, rng=rng, comm=comm)
         forward_kernel = NUTSProposal(
             target=target,
             momentum_proposal=momentum_proposal,
@@ -543,6 +543,8 @@ def main(comm, my_rank):
         )
 
         fp_nuts_smcs.sample()
+
+        np.savetxt(f"{model_name}_nuts_mean_estimate.npy", fp_nuts_smcs.mean_estimate)
 
         if my_rank == 0:
             print(f"\nFinished sampling in {fp_nuts_smcs.run_time} seconds")
