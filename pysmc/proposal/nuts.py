@@ -200,10 +200,6 @@ class NUTSProposal:
         v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
         x = np.add(x, direction*self.integrator.step_size*v)
         grad_x = self.target.logpdfgrad(x, phi=temperature)
-  
-        if temperature is not None:
-            grad_x *= temperature
-
         v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
         
         return x, v, grad_x
