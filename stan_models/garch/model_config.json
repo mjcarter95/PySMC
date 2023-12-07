@@ -1,1 +1,1 @@
-{"step_size": 0.02, "stan_stepsize": 0.287256, "num_steps": 5}
+{"step_size": 0.02, "stan_stepsize": 0.287256, "num_steps": 5, "rw_cov": 0.05}

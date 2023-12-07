@@ -19,6 +19,7 @@ from pysmc.recycling.nc import NCRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.model.bridgestan import StanModel
+from pysmc.recycling.select_recycling_iterations import SelectIteration
 
 from mpi4py import MPI
 
@@ -27,15 +28,15 @@ VERBOSE = False
 
 
 def main(comm, my_rank):
-    rng = np.random.RandomState(my_rank * 116)
-    # rng = np.random.RandomState()
+    # rng = np.random.RandomState(my_rank * 116)
+    rng = np.random.RandomState()
 
     # Sampler configuration
-    N = 2 ** 9
+    N = 2 ** 8
     K = 300
 
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "garch"
+    model_name = "gp_regr"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -99,12 +100,13 @@ def main(comm, my_rank):
     num_cols = min(num_plots, 3)  # Calculate the number of columns needed
 
     # Initialize samplers
-    sample_proposal = multivariate_normal(mean=np.ones(target.dim) * 2.0, cov=np.eye(target.dim) * 1.0, seed=rng)
+    sample_proposal = multivariate_normal(mean=np.ones(target.dim) * 0.0, cov=np.eye(target.dim) * 10.0, seed=rng)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
     gauss_lkernel_loo = GaussianApproxLKernel(target=target, N=N, comm=comm, mode='LOO')
-    recycling = ESSRecycling(K=K, target=target, comm=comm)
+    iteration_selector = SelectIteration(comm=comm)
+    recycling = ESSRecycling(K=K, target=target, iteration_selector=iteration_selector, comm=comm)
     # recycling = NCRecycling(K=K, target=target, comm=comm)
 
     if my_rank == 0:
@@ -166,28 +168,28 @@ def main(comm, my_rank):
     if (comm is not None and my_rank == 0) or comm is None:
         ## Create RW plots
         # Plot mean estimates
-        # fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-        # if isinstance(ax, np.ndarray):
-        #     ax = ax.flatten()
-        # else:
-        #     ax = [ax]
-        # for i in range(num_plots):
-        #     ax[i].plot(gauss_rw_smcs.mean_estimate[:, i], label="Gaussian Approximation, Unrecycled")
-        #     ax[i].plot(gauss_rw_smcs.recycled_mean_estimate[:, i], label="Gaussian Approximation, Recycled")
-        #     ax[i].plot(fp_rw_smcs.mean_estimate[:, i], linestyle="--", label="Forward Kernel, Unrecycled")
-        #     ax[i].plot(fp_rw_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Forward Kernel, Recycled")
-        #     ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
-        #     ax[i].set_title(target.param_names[i])
-        #
-        # # Create a single legend for all
-        # handles, labels = ax[0].get_legend_handles_labels()
-        # fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
-        # # Hide empty subplots
-        # for i in range(num_plots, num_rows * num_cols):
-        #     ax[i].axis("off")
-        # fig.suptitle(f"RW Mean Estimates")
-        # plt.tight_layout()
-        # plt.savefig(f"{model_name}_rw_mean_estimates.png")
+        fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+        if isinstance(ax, np.ndarray):
+            ax = ax.flatten()
+        else:
+            ax = [ax]
+        for i in range(num_plots):
+            ax[i].plot(gauss_rw_smcs.mean_estimate[:, i], label="Gaussian Approximation, Unrecycled")
+            ax[i].plot(gauss_rw_smcs.recycled_mean_estimate[:, i], label="Gaussian Approximation, Recycled")
+            ax[i].plot(fp_rw_smcs.mean_estimate[:, i], linestyle="--", label="Forward Kernel, Unrecycled")
+            ax[i].plot(fp_rw_smcs.recycled_mean_estimate[:, i], linestyle="--", label="Forward Kernel, Recycled")
+            ax[i].axhline(true_mean[i], linestyle=":", color="black", label="True Mean")
+            ax[i].set_title(target.param_names[i])
+
+        # Create a single legend for all
+        handles, labels = ax[0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
+        # Hide empty subplots
+        for i in range(num_plots, num_rows * num_cols):
+            ax[i].axis("off")
+        fig.suptitle(f"RW Mean Estimates")
+        plt.tight_layout()
+        plt.savefig(f"../output/{model_name}_rw_mean_estimates.png")
 
         # Calculate RMSE of mean
         rw_rmse = np.sqrt(np.sum((gauss_rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
@@ -210,8 +212,8 @@ def main(comm, my_rank):
 
         # Plot ESS
         fig, ax = plt.subplots(2, 1, figsize=(12, 8))
-        ax[0].plot(gauss_rw_smcs.ess, label="gauss l-k")
-        ax[0].plot(fp_rw_smcs.ess, linestyle="--", label="forward l-k")
+        ax[0].plot(gauss_rw_smcs.ess, linestyle="-", label="gauss l-k")
+        ax[0].plot(fp_rw_smcs.ess, linestyle="-.", label="forward l-k")
         ax[0].axhline(N / 2, linestyle=":", color="red", label="ESS = N / 2")
         ax[0].set_title('ESS')
         ax[0].set_xlabel("Iteration")
@@ -230,27 +232,27 @@ def main(comm, my_rank):
         plt.savefig(f"../output/{model_name}_rw_ess.png")
 
         # Plot variance estimates
-        # fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
-        # if isinstance(ax, np.ndarray):
-        #     ax = ax.flatten()
-        # else:
-        #     ax = [ax]
-        # for i in range(num_plots):
-        #     ax[i].plot(np.sqrt(gauss_rw_smcs.variance_estimate[:, i]), label="Gaussian Approximation, Unrecycled")
-        #     ax[i].plot(np.sqrt(gauss_rw_smcs.recycled_variance_estimate[:, i]), label="Gaussian Approximation, Recycled")
-        #     ax[i].plot(np.sqrt(fp_rw_smcs.variance_estimate[:, i]), linestyle="--", label="Forward Kernel, Unrecycled")
-        #     ax[i].plot(np.sqrt(fp_rw_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Forward Kernel, Recycled")
-        #     ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
-        #     ax[i].set_title(target.param_names[i])
-        # # Create a single legend for all
-        # handles, labels = ax[0].get_legend_handles_labels()
-        # fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
-        # # Hide empty subplots
-        # for i in range(num_plots, num_rows * num_cols):
-        #     ax[i].axis("off")
-        # fig.suptitle(f"RW SD Estimates")
-        # plt.tight_layout()
-        # plt.savefig(f"{model_name}_rw_sd_estimates.png")
+        fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
+        if isinstance(ax, np.ndarray):
+            ax = ax.flatten()
+        else:
+            ax = [ax]
+        for i in range(num_plots):
+            ax[i].plot(np.sqrt(gauss_rw_smcs.variance_estimate[:, i]), label="Gaussian Approximation, Unrecycled")
+            ax[i].plot(np.sqrt(gauss_rw_smcs.recycled_variance_estimate[:, i]), label="Gaussian Approximation, Recycled")
+            ax[i].plot(np.sqrt(fp_rw_smcs.variance_estimate[:, i]), linestyle="--", label="Forward Kernel, Unrecycled")
+            ax[i].plot(np.sqrt(fp_rw_smcs.recycled_variance_estimate[:, i]), linestyle="--", label="Forward Kernel, Recycled")
+            ax[i].axhline(true_var[i], linestyle=":", color="black", label="True Variance")
+            ax[i].set_title(target.param_names[i])
+        # Create a single legend for all
+        handles, labels = ax[0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.05), ncol=4)
+        # Hide empty subplots
+        for i in range(num_plots, num_rows * num_cols):
+            ax[i].axis("off")
+        fig.suptitle(f"RW SD Estimates")
+        plt.tight_layout()
+        plt.savefig(f"../output/{model_name}_rw_sd_estimates.png")
 
         # Calculate RMSE of standard deviation
         rw_rmse = np.sqrt(np.sum((np.sqrt(gauss_rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
@@ -258,17 +260,17 @@ def main(comm, my_rank):
         tempered_rw_rmse = np.sqrt(np.sum((np.sqrt(fp_rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
         tempered_rw_recycled_rmse = np.sqrt(np.sum((np.sqrt(fp_rw_smcs.recycled_variance_estimate) - true_var) ** 2, axis=1))
 
-        # fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-        # ax.plot(rw_rmse, label="Gaussian Approximation, Unrecycled")
-        # ax.plot(rw_recycled_rmse, label="Gaussian Approximation, Recycled")
-        # ax.plot(tempered_rw_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
-        # ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
-        # ax.set_title("RW RMSE of Estimated Standard Deviation")
-        # ax.set_xlabel("Iteration")
-        # ax.set_ylabel("RMSE")
-        # ax.legend()
-        # plt.tight_layout()
-        # plt.savefig(f"{model_name}_rw_sd_rmse.png")
+        fig, ax = plt.subplots(1, 1, figsize=(10, 5))
+        ax.plot(rw_rmse, label="Gaussian Approximation, Unrecycled")
+        ax.plot(rw_recycled_rmse, label="Gaussian Approximation, Recycled")
+        ax.plot(tempered_rw_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
+        ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
+        ax.set_title("RW RMSE of Estimated Standard Deviation")
+        ax.set_xlabel("Iteration")
+        ax.set_ylabel("RMSE")
+        ax.legend()
+        plt.tight_layout()
+        plt.savefig(f"../output/{model_name}_rw_sd_rmse.png")
 
         # Plot temperature schedule
         # fig, ax = plt.subplots(1, 1, figsize=(10, 5))
@@ -293,14 +295,12 @@ def main(comm, my_rank):
         # plt.savefig(f"{model_name}_rw_acceptance_rate.png")
         # plt.show()
 
-    return gauss_rw_smcs, fp_rw_smcs
-
 
 if __name__ == "__main__":
     comm = MPI.COMM_WORLD
     my_rank = comm.Get_rank()
 
-    gauss_rw_smcs, fp_rw_smcs = main(comm, my_rank)
+    main(comm, my_rank)
 
     MPI.Finalize()
 
