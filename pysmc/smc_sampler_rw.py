@@ -10,6 +10,7 @@ from pysmc.lkernel.gaussian_mixture_lkernel import GaussianMixtureApproxLKernel
 from pysmc.recycling.bnc import BNCRecycling
 from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.ess import ESSRecycling
+from pysmc.recycling.ess_unnorm_w import ESS_UNNORM_W_Recycling
 from pysmc.recycling.nc import NCRecycling
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.tempering.linear_tempering import LinearTempering
@@ -161,6 +162,8 @@ class RWSMCSampler(SMCBase):
                 # Calculate the recycling constant
                 if isinstance(self.recycling, ESSRecycling):
                     self.recycling_constant[k] = self.recycling.constant(wn)
+                elif isinstance(self.recycling, ESS_UNNORM_W_Recycling):
+                    self.recycling_constant[k] = self.recycling.constant(logw)
                 elif isinstance(self.recycling, NCRecycling):
                     self.recycling_constant[k] = self.recycling.constant(logw)
                 elif isinstance(self.recycling, CESSRecycling):
@@ -289,6 +292,8 @@ class RWSMCSampler(SMCBase):
             # Calculate the recycling constant
             if isinstance(self.recycling, ESSRecycling):
                 self.recycling_constant[self.K] = self.recycling.constant(wn)
+            elif isinstance(self.recycling, ESS_UNNORM_W_Recycling):
+                self.recycling_constant[self.K] = self.recycling.constant(logw)
             elif isinstance(self.recycling, NCRecycling):
                 self.recycling_constant[self.K] = self.recycling.constant(logw)
             elif isinstance(self.recycling, CESSRecycling):

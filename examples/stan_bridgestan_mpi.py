@@ -15,6 +15,7 @@ from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.proposal.utils import guess_initial_hmc_step_size
 from pysmc.recycling.ess import ESSRecycling
+from pysmc.recycling.ess_unnorm_w import ESS_UNNORM_W_Recycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.model.bridgestan import StanModel
@@ -37,7 +38,7 @@ def main(comm, my_rank):
     K = 100
 
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "bi_modal_toy"
+    model_name = "arma"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -106,7 +107,8 @@ def main(comm, my_rank):
     fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
     gauss_lkernel_loo = GaussianApproxLKernel(target=target, N=N, comm=comm, mode='LOO')
-    recycling = ESSRecycling(K=K, target=target, comm=comm)
+    # recycling = ESSRecycling(K=K, target=target, comm=comm)
+    recycling = ESS_UNNORM_W_Recycling(K=K, target=target, comm=comm)
 
     if TEST_RW:
         if my_rank == 0:
