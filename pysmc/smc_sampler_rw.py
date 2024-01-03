@@ -66,6 +66,8 @@ class RWSMCSampler(SMCBase):
             rng,
             comm,
         )
+        self.pareto_lw = []
+        self.pareto_kss = []
 
 
     def sample(
@@ -317,3 +319,5 @@ class RWSMCSampler(SMCBase):
             )
 
         self.run_time = time() - start_time
+
+        # print(self.ess)
