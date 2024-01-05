@@ -38,7 +38,7 @@ class LeapfrogIntegrator:
 
         v_prime = np.add(v_cond, (self.step_size / 2) * grad_x)
         x_prime = np.add(x_cond, self.step_size * v_prime)
-        grad_x = phi * self.target.logpdfgrad(x_prime)
+        grad_x = self.target.logpdfgrad(x_prime, phi=phi)
         v_prime = np.add(v_prime, (self.step_size / 2) * grad_x)
 
         return x_prime, v_prime, grad_x  # type: ignore
