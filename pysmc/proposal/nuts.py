@@ -88,7 +88,8 @@ class NUTSProposal:
         
         #joint lnp of x and momentum r
         logp = self.target.logpdf(x0, phi=phi)    
-        self.H0 = logp - 0.5 * np.dot(v0, v0.T)            
+        # self.H0 = logp - 0.5 * np.dot(v0, v0.T)   
+        self.H0 = self.calcH(logp, v0)         
         logu = float(self.H0 - self.rng.exponential(1))
         
         # initialize the tree 
@@ -143,7 +144,8 @@ class NUTSProposal:
         if (depth == 0):
             xprime, vprime, gradprime = self.NUTSLeapfrog(x, v, grad_x, direction, temperature)
             logpprime = self.target.logpdf(xprime, phi=temperature)
-            joint = logpprime - 0.5 * np.dot(vprime, vprime.T)
+            # joint = logpprime - 0.5 * np.dot(vprime, vprime.T)
+            joint = self.calcH(logpprime, vprime)
             nprime = int(logu < joint)
             stopprime = int((logu - 100.) >= joint)
             xminus = xprime
@@ -198,7 +200,7 @@ class NUTSProposal:
         Performs a single Leapfrog step returning the final position, velocity and gradient.
         """
         v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
-        x = np.add(x, direction*self.integrator.step_size*v)
+        x = np.add(x, direction*self.integrator.step_size*np.dot(self.integrator.inverse_mass_matrix, v))
         grad_x = self.target.logpdfgrad(x, phi=temperature)
         v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
         
@@ -217,3 +219,7 @@ class NUTSProposal:
         """
 
         return self.momentum_proposal.logpdf(v)
+
+    def calcH(self, logp, r0):
+        H = logp - 0.5 * np.dot(r0, np.matmul(self.integrator.inverse_mass_matrix, r0.T))
+        return H
