@@ -1,6 +1,3 @@
-[submodule "bridgestan"]
-	path = bridgestan
-	url = https://github.com/roualdes/bridgestan.git
 [submodule "papers/stan_test_suite"]
 	path = papers/stan_test_suite
 	url = https://github.com/mjcarter95/Stan-Test-Suite
