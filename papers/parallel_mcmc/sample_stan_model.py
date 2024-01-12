@@ -22,8 +22,8 @@ from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+from pysmc.tempering.postprocessing import estimate_and_recycle
 from pysmc.model.bridgestan import StanModel
-from pysmc.postprocessing.ess_tempering import estimate_and_recycle
 
 sns.set_style("whitegrid")
 
@@ -194,19 +194,6 @@ def main(args, comm, my_rank):
             else:
                 recycling = None
 
-            # Set l-kernel
-            if hyperparam[3]:
-                if hyperparam[3] == "gauss":
-                    lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
-                elif hyperparam[3] == "forward":
-                    lkernel = ForwardLKernel(target=target)
-                elif hyperparam[3] == "asymptotic":
-                    lkernel = "asymptotic"
-                else:
-                    raise ValueError(f"L-kernel {hyperparam[3]} not supported")
-            else:
-                lkernel = None
-
             # Set momentum proposal
             if hyperparam[4] == "gaussian":
                 momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
@@ -214,6 +201,19 @@ def main(args, comm, my_rank):
                 momentum_proposal = multivariate_t(loc=np.zeros(target.dim), df=4, seed=rng)
             else:
                 raise ValueError(f"Momentum proposal {hyperparam[4]} not supported")
+
+            # Set l-kernel
+            if hyperparam[3]:
+                if hyperparam[3] == "gauss":
+                    lkernel = GaussianApproxLKernel(N=N, target=target, comm=comm)
+                elif hyperparam[3] == "forward":
+                    lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
+                elif hyperparam[3] == "asymptotic":
+                    lkernel = "asymptotic"
+                else:
+                    raise ValueError(f"L-kernel {hyperparam[3]} not supported")
+            else:
+                lkernel = None
 
             # Set sample proposal
             if hyperparam[5] == "gaussian":

@@ -9,7 +9,7 @@ N_PROCS = 32
 TIME_LIMIT = "1:00:00"
 PARTITIONS = "bighyp,nodes,course"
 
-PYSMC_VENV_DIR = Path("/users/sgmcart3/volatile4/pysmc_env")
+PYSMC_VENV_DIR = Path("/users/sgmcart3/volatile4/conda_envs/recycling_env")
 
 # CHANGE THESE PATHS IF NOT AUTOMAGICALLY FOUND
 PYSMC_DIR = Path(__file__).parent.parent.parent
@@ -19,13 +19,13 @@ TEST_SUITE_DIR = Path(PYSMC_DIR, "papers", "stan_test_suite")
 BENCHMARK_MODEL_DIR = Path.joinpath(TEST_SUITE_DIR, "benchmark-models")
 EXAMPLE_MODEL_DIR = Path(TEST_SUITE_DIR, "example-models")
 GOLD_STANDARD_DIR = Path(TEST_SUITE_DIR, "gold_standards")
-EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", EXPERIMENT_NAME)
-RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", EXPERIMENT_NAME, "results")
+EXPERIMENT_DIR = Path.joinpath(PYSMC_DIR, "papers", EXPERIMENT_NAME)
+RESULT_OUTPUT_DIR = Path.joinpath(EXPERIMENT_DIR, "results")
 
 
 def main():
     # Create experiment output directory
-    EXPERIMENT_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    EXPERIMENT_DIR.mkdir(parents=True, exist_ok=True)
 
     # Find all example models, benchmark models, and gold standards
     benchmark_models = list(BENCHMARK_MODEL_DIR.glob("**/*.stan"))
@@ -33,7 +33,7 @@ def main():
     gold_standards = list(GOLD_STANDARD_DIR.glob("**/*.json"))
     print(f"There are {len(list(benchmark_models))} benchmark models, {len(list(example_models))} example models, and {len(list(gold_standards))} gold standards")
 
-    models = benchmark_models + example_models
+    models = benchmark_models # + example_models
     filtered_models = []
     for model in models:
         for gold_standard in gold_standards:
@@ -44,8 +44,8 @@ def main():
     print(f"Found {len(filtered_models)} models with gold standards")
 
     # Create a job for each model
-    _experiment_dir = Path.joinpath(EXPERIMENT_OUTPUT_DIR, "slurm")
-    _slurm_out_dir = Path.joinpath(EXPERIMENT_OUTPUT_DIR, "slurm", "slurm_out")
+    _experiment_dir = Path.joinpath(EXPERIMENT_DIR, "slurm")
+    _slurm_out_dir = Path.joinpath(EXPERIMENT_DIR, "slurm", "slurm_out")
     _slurm_out_dir.mkdir(parents=True, exist_ok=True)
     for model, gold_standard in filtered_models:
         model_name = model.stem
@@ -63,7 +63,7 @@ def main():
             f.write(textwrap.dedent(f"""\
                 #!/bin/bash -l
 
-                #SBATCH -D /users/sgmcart3/volatile4/pysmc/papers/{EXPERIMENT_NAME}
+                #SBATCH -D {EXPERIMENT_DIR}
                 #SBATCH --export=ALL
                 #SBATCH -J {EXPERIMENT_NAME}_{model_name.replace("-", "_")}
                 #SBATCH -t {TIME_LIMIT}
@@ -72,7 +72,7 @@ def main():
                 #SBATCH --mail-type=ALL
                 #SBATCH -p {PARTITIONS}
                 #SBATCH -o ./slurm/slurm_out/slurm-%A_%a.out
-                SBATCH --exclusive
+                #SBATCH --exclusive
 
                 module load compilers/gcc/9.3.0
                 module load mpi/openmpi/4.1.1/gcc-9.3.0

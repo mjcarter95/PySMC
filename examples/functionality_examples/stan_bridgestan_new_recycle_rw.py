@@ -19,7 +19,7 @@ from pysmc.recycling.nc import NCRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.model.bridgestan import StanModel
-from pysmc.recycling.select_recycling_iterations import SelectIteration
+from pysmc.recycling.postprocessing import select_iteration_ess
 
 from mpi4py import MPI
 
@@ -105,8 +105,7 @@ def main(comm, my_rank):
     fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
     gauss_lkernel_loo = GaussianApproxLKernel(target=target, N=N, comm=comm, mode='LOO')
-    iteration_selector = SelectIteration(comm=comm)
-    recycling = ESSRecycling(K=K, target=target, iteration_selector=iteration_selector, comm=comm)
+    recycling = ESSRecycling(K=K, target=target, iteration_selector=select_iteration_ess, comm=comm)
     # recycling = NCRecycling(K=K, target=target, comm=comm)
 
     if my_rank == 0:

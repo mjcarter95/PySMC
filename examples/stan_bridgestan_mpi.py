@@ -37,7 +37,7 @@ def main(comm, my_rank):
     K = 100
 
     # Specify model - CHANGE THIS TO CHANGE STAN MODEL
-    model_name = "bi_modal_toy"
+    model_name = "arma"
 
     # Load Stan model
     model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
@@ -105,7 +105,6 @@ def main(comm, my_rank):
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
-    gauss_lkernel_loo = GaussianApproxLKernel(target=target, N=N, comm=comm, mode='LOO')
     recycling = ESSRecycling(K=K, target=target, comm=comm)
 
     if TEST_RW:
@@ -124,8 +123,7 @@ def main(comm, my_rank):
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            lkernel=gauss_lkernel_loo, # test gaussian l-kernel with Leave-one-out scheme.
-            #lkernel=gauss_lkernel,
+            lkernel=gauss_lkernel,
             recycling=recycling,
             verbose=VERBOSE,
             rng=rng,
@@ -195,16 +193,16 @@ def main(comm, my_rank):
             plt.savefig(f"{model_name}_rw_mean_estimates.png")
 
             # Calculate RMSE of mean
-            rw_rmse = np.sqrt(np.sum((gauss_rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
-            rw_recycled_rmse = np.sqrt(np.sum((gauss_rw_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
-            tempered_rw_rmse = np.sqrt(np.sum((fp_rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
-            tempered_rw_recycled_rmse = np.sqrt(np.sum((fp_rw_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+            gauss_rw_rmse = np.sqrt(np.sum((gauss_rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
+            gauss_rw_recycled_rmse = np.sqrt(np.sum((gauss_rw_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+            fp_rw_rmse = np.sqrt(np.sum((fp_rw_smcs.mean_estimate - true_mean) ** 2, axis=1))
+            fp_rw_recycled_rmse = np.sqrt(np.sum((fp_rw_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
 
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(rw_rmse, label="Gaussian Approximation, Unrecycled")
-            ax.plot(rw_recycled_rmse, label="Gaussian Approximation, Recycled")
-            ax.plot(tempered_rw_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
-            ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
+            ax.plot(gauss_rw_rmse, label="Gaussian Approximation, Unrecycled")
+            ax.plot(gauss_rw_recycled_rmse, label="Gaussian Approximation, Recycled")
+            ax.plot(fp_rw_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
+            ax.plot(fp_rw_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
             ax.set_title("RW RMSE of Estimated Mean")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
@@ -242,16 +240,16 @@ def main(comm, my_rank):
             plt.savefig(f"{model_name}_rw_sd_estimates.png")
 
             # Calculate RMSE of standard deviation
-            rw_rmse = np.sqrt(np.sum((np.sqrt(gauss_rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
-            rw_recycled_rmse = np.sqrt(np.sum((np.sqrt(gauss_rw_smcs.recycled_variance_estimate) - true_var) ** 2, axis=1))
-            tempered_rw_rmse = np.sqrt(np.sum((np.sqrt(fp_rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
-            tempered_rw_recycled_rmse = np.sqrt(np.sum((np.sqrt(fp_rw_smcs.recycled_variance_estimate) - true_var) ** 2, axis=1))
+            gauss_rw_rmse = np.sqrt(np.sum((np.sqrt(gauss_rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
+            gauss_rw_recycled_rmse = np.sqrt(np.sum((np.sqrt(gauss_rw_smcs.recycled_variance_estimate) - true_var) ** 2, axis=1))
+            fp_rw_rmse = np.sqrt(np.sum((np.sqrt(fp_rw_smcs.variance_estimate) - true_var) ** 2, axis=1))
+            fp_rw_recycled_rmse = np.sqrt(np.sum((np.sqrt(fp_rw_smcs.recycled_variance_estimate) - true_var) ** 2, axis=1))
 
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(rw_rmse, label="Gaussian Approximation, Unrecycled")
-            ax.plot(rw_recycled_rmse, label="Gaussian Approximation, Recycled")
-            ax.plot(tempered_rw_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
-            ax.plot(tempered_rw_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
+            ax.plot(gauss_rw_rmse, label="Gaussian Approximation, Unrecycled")
+            ax.plot(gauss_rw_recycled_rmse, label="Gaussian Approximation, Recycled")
+            ax.plot(fp_rw_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
+            ax.plot(fp_rw_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
             ax.set_title("RW RMSE of Estimated Standard Deviation")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
@@ -262,8 +260,8 @@ def main(comm, my_rank):
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(gauss_rw_smcs.phi, label="Untempered")
-            ax.plot(fp_rw_smcs.phi, linestyle="--", label="Tempered")
+            ax.plot(gauss_rw_smcs.phi, label="Gaussian Approximation")
+            ax.plot(fp_rw_smcs.phi, linestyle="--", label="Forward Kernel")
             fig.suptitle(f"RW Temperature Schedule")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Temperature")
@@ -273,8 +271,8 @@ def main(comm, my_rank):
 
             # Plot ESS
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(gauss_rw_smcs.ess, label="Untempered")
-            ax.plot(fp_rw_smcs.ess, linestyle="--", label="Tempered")
+            ax.plot(gauss_rw_smcs.ess, label="Gaussian Approximation")
+            ax.plot(fp_rw_smcs.ess, linestyle="--", label="Forward Kernel")
             ax.axhline(N / 2, linestyle=":", color="red", label="ESS = N / 2")
             fig.suptitle(f"RW ESS")
             ax.set_xlabel("Iteration")
@@ -285,8 +283,8 @@ def main(comm, my_rank):
 
             # Acceptance rate
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(gauss_rw_smcs.acceptance_rate, label="Untempered")
-            ax.plot(fp_rw_smcs.acceptance_rate, linestyle="--", label="Tempered")
+            ax.plot(gauss_rw_smcs.acceptance_rate, label="Gaussian Approximation")
+            ax.plot(fp_rw_smcs.acceptance_rate, linestyle="--", label="Forward Kernel")
             fig.suptitle(f"RW Acceptance Rate")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Acceptance Rate")
@@ -390,17 +388,17 @@ def main(comm, my_rank):
             plt.savefig(f"{model_name}_hmc_mean_estimates.png")
 
             # Calculate RMSE of mean estimates
-            hmc_rmse = np.sqrt(np.mean((gauss_hmc_smcs.mean_estimate - true_mean) ** 2, axis=1))
-            hmc_recycled_rmse = np.sqrt(np.mean((gauss_hmc_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
-            tempered_hmc_rmse = np.sqrt(np.mean((fp_hmc_smcs.mean_estimate - true_mean) ** 2, axis=1))
-            tempered_hmc_recycled_rmse = np.sqrt(np.mean((fp_hmc_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+            gauss_hmc_rmse = np.sqrt(np.mean((gauss_hmc_smcs.mean_estimate - true_mean) ** 2, axis=1))
+            gauss_hmc_recycled_rmse = np.sqrt(np.mean((gauss_hmc_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+            fp_hmc_rmse = np.sqrt(np.mean((fp_hmc_smcs.mean_estimate - true_mean) ** 2, axis=1))
+            fp_hmc_recycled_rmse = np.sqrt(np.mean((fp_hmc_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
 
             # Plot RMSE of mean estimates
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(hmc_rmse, label="Gaussian Approximation, Unrecycled")
-            ax.plot(hmc_recycled_rmse, label="Gaussian Approximation, Recycled")
-            ax.plot(tempered_hmc_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
-            ax.plot(tempered_hmc_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
+            ax.plot(gauss_hmc_rmse, label="Gaussian Approximation, Unrecycled")
+            ax.plot(gauss_hmc_recycled_rmse, label="Gaussian Approximation, Recycled")
+            ax.plot(fp_hmc_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
+            ax.plot(fp_hmc_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
@@ -437,17 +435,17 @@ def main(comm, my_rank):
             plt.savefig(f"{model_name}_hmc_sd_estimates.png")
 
             # Calculate RMSE of variance estimates#
-            hmc_rmse = np.sqrt(np.mean((np.sqrt(gauss_hmc_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
-            hmc_recycled_rmse = np.sqrt(np.mean((np.sqrt(gauss_hmc_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
-            tempered_hmc_rmse = np.sqrt(np.mean((np.sqrt(fp_hmc_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
-            tempered_hmc_recycled_rmse = np.sqrt(np.mean((np.sqrt(fp_hmc_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            gauss_hmc_rmse = np.sqrt(np.mean((np.sqrt(gauss_hmc_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            gauss_hmc_recycled_rmse = np.sqrt(np.mean((np.sqrt(gauss_hmc_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            fp_hmc_rmse = np.sqrt(np.mean((np.sqrt(fp_hmc_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            fp_hmc_recycled_rmse = np.sqrt(np.mean((np.sqrt(fp_hmc_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
 
             # Plot RMSE of variance estimates
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(hmc_rmse, label="Gaussian Approximation, Unrecycled")
-            ax.plot(hmc_recycled_rmse, label="Gaussian Approximation, Recycled")
-            ax.plot(tempered_hmc_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
-            ax.plot(tempered_hmc_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
+            ax.plot(gauss_hmc_rmse, label="Gaussian Approximation, Unrecycled")
+            ax.plot(gauss_hmc_recycled_rmse, label="Gaussian Approximation, Recycled")
+            ax.plot(fp_hmc_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
+            ax.plot(fp_hmc_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
@@ -457,8 +455,8 @@ def main(comm, my_rank):
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(gauss_hmc_smcs.phi, label="Untempered")
-            ax.plot(fp_hmc_smcs.phi, linestyle="--", label="Tempered")
+            ax.plot(gauss_hmc_smcs.phi, label="Gaussian Approximation")
+            ax.plot(fp_hmc_smcs.phi, linestyle="--", label="Forward Kernel")
             fig.suptitle(f"HMC Temperature Schedule")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Temperature")
@@ -468,8 +466,8 @@ def main(comm, my_rank):
 
             # Plot ESS
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(gauss_hmc_smcs.ess, label="Untempered")
-            ax.plot(fp_hmc_smcs.ess, linestyle="--", label="Tempered")
+            ax.plot(gauss_hmc_smcs.ess, label="Gaussian Approximation")
+            ax.plot(fp_hmc_smcs.ess, linestyle="--", label="Forward Kernel")
             ax.axhline(N / 2, linestyle=":", color="red", label="ESS = N / 2")
             fig.suptitle(f"HMC ESS")
             ax.set_xlabel("Iteration")
@@ -480,8 +478,8 @@ def main(comm, my_rank):
 
             # Plot acceptance rate
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(gauss_hmc_smcs.acceptance_rate, label="Untempered")
-            ax.plot(fp_hmc_smcs.acceptance_rate, linestyle="--", label="Tempered")
+            ax.plot(gauss_hmc_smcs.acceptance_rate, label="Gaussian Approximation")
+            ax.plot(fp_hmc_smcs.acceptance_rate, linestyle="--", label="Forward Kernel")
             fig.suptitle(f"HMC Acceptance Rate")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Acceptance Rate")
@@ -578,18 +576,18 @@ def main(comm, my_rank):
             plt.savefig(f"{model_name}_nuts_mean_estimates.png")
 
             # Calculate RMSE for mean estimates at each iteration
-            nuts_rmse = np.sqrt(np.mean((gauss_nuts_smcs.mean_estimate - true_mean) ** 2, axis=1))
-            nuts_recycled_rmse = np.sqrt(np.mean((gauss_nuts_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
-            tempered_nuts_rmse = np.sqrt(np.mean((fp_nuts_smcs.mean_estimate - true_mean) ** 2, axis=1))
-            tempered_nuts_recycled_rmse = np.sqrt(np.mean((fp_nuts_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+            gauss_nuts_rmse = np.sqrt(np.mean((gauss_nuts_smcs.mean_estimate - true_mean) ** 2, axis=1))
+            gauss_nuts_recycled_rmse = np.sqrt(np.mean((gauss_nuts_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
+            fp_nuts_rmse = np.sqrt(np.mean((fp_nuts_smcs.mean_estimate - true_mean) ** 2, axis=1))
+            fp_nuts_recycled_rmse = np.sqrt(np.mean((fp_nuts_smcs.recycled_mean_estimate - true_mean) ** 2, axis=1))
 
             # Plot RMSE
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
 
-            ax.plot(nuts_rmse, label="Gaussian Approximation, Unrecycled")
-            ax.plot(nuts_recycled_rmse, label="Gaussian Approximation, Recycled")
-            ax.plot(tempered_nuts_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
-            ax.plot(tempered_nuts_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
+            ax.plot(gauss_nuts_rmse, label="Gaussian Approximation, Unrecycled")
+            ax.plot(gauss_nuts_recycled_rmse, label="Gaussian Approximation, Recycled")
+            ax.plot(fp_nuts_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
+            ax.plot(fp_nuts_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
 
             fig.suptitle(f"NUTS RMSE of Estimated Mean")
             ax.set_xlabel("Iteration")
@@ -629,17 +627,17 @@ def main(comm, my_rank):
             plt.savefig(f"{model_name}_nuts_sd_estimates.png")
 
             # Calculate RMSE for standard deviation
-            nuts_rmse = np.sqrt(np.mean((np.sqrt(gauss_nuts_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
-            nuts_recycled_rmse = np.sqrt(np.mean((np.sqrt(gauss_nuts_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
-            tempered_nuts_rmse = np.sqrt(np.mean((np.sqrt(fp_nuts_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
-            tempered_nuts_recycled_rmse = np.sqrt(np.mean((np.sqrt(fp_nuts_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            gauss_nuts_rmse = np.sqrt(np.mean((np.sqrt(gauss_nuts_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            gauss_nuts_recycled_rmse = np.sqrt(np.mean((np.sqrt(gauss_nuts_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            fp_nuts_rmse = np.sqrt(np.mean((np.sqrt(fp_nuts_smcs.variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
+            fp_nuts_recycled_rmse = np.sqrt(np.mean((np.sqrt(fp_nuts_smcs.recycled_variance_estimate) - np.sqrt(true_var)) ** 2, axis=1))
 
             # Plot RMSE
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(nuts_rmse, label="Gaussian Approximation, Unrecycled")
-            ax.plot(nuts_recycled_rmse, label="Gaussian Approximation, Recycled")
-            ax.plot(tempered_nuts_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
-            ax.plot(tempered_nuts_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
+            ax.plot(gauss_nuts_rmse, label="Gaussian Approximation, Unrecycled")
+            ax.plot(gauss_nuts_recycled_rmse, label="Gaussian Approximation, Recycled")
+            ax.plot(fp_nuts_rmse, linestyle="--", label="Forward Kernel, Unrecycled")
+            ax.plot(fp_nuts_recycled_rmse, linestyle="--", label="Forward Kernel, Recycled")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             fig.suptitle(f"NUTS RMSE of Estimated Standard Deviation")
@@ -652,8 +650,8 @@ def main(comm, my_rank):
 
             # Plot temperature schedule
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(gauss_nuts_smcs.phi, label="Untempered")
-            ax.plot(fp_nuts_smcs.phi, linestyle="--", label="Tempered")
+            ax.plot(gauss_nuts_smcs.phi, label="Gaussian Approximation")
+            ax.plot(fp_nuts_smcs.phi, linestyle="--", label="Forward Kernel")
             fig.suptitle(f"NUTS Temperature Schedule")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Temperature")
@@ -663,8 +661,8 @@ def main(comm, my_rank):
 
             # Plot ESS
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(gauss_nuts_smcs.ess, label="Untempered")
-            ax.plot(fp_nuts_smcs.ess, linestyle="--", label="Tempered")
+            ax.plot(gauss_nuts_smcs.ess, label="Gaussian Approximation")
+            ax.plot(fp_nuts_smcs.ess, linestyle="--", label="Forward Kernel")
             ax.axhline(N / 2, linestyle=":", color="red", label="ESS = N / 2")
             fig.suptitle(f"NUTS ESS")
             ax.set_xlabel("Iteration")
@@ -675,8 +673,8 @@ def main(comm, my_rank):
 
             # Plot acceptance rate
             fig, ax = plt.subplots(1, 1, figsize=(10, 5))
-            ax.plot(gauss_nuts_smcs.acceptance_rate, label="Untempered")
-            ax.plot(fp_nuts_smcs.acceptance_rate, linestyle="--", label="Tempered")
+            ax.plot(gauss_nuts_smcs.acceptance_rate, label="Gaussian Approximation")
+            ax.plot(fp_nuts_smcs.acceptance_rate, linestyle="--", label="Forward Kernel")
             fig.suptitle(f"NUTS Acceptance Rate")
             ax.set_xlabel("Iteration")
             ax.set_ylabel("Acceptance Rate")
