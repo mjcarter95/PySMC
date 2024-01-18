@@ -104,44 +104,22 @@ class RWSMCSampler(SMCBase):
         if trace_ancestors:
             self.ancestor_indices = np.zeros([self.K + 1, self.N], dtype=int)
 
-        # Draw initial samples from the sample proposal distribution
-        x = self.sample_proposal.rvs(self.N_local)
-        if self.target.dim == 1:
-            x = x[:, np.newaxis]
+        # Matrices to hold the new samples and weights
         x_new = np.zeros([self.N_local, self.target.dim])
-
-        # Calculate the initial temperature
-        phi_old, phi_new = (0.0, 0.0) if self.tempering else (1.0, 1.0)
-        if self.tempering:
-            if isinstance(self.tempering, AdaptiveTempering):
-                p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
-                args = [x, p_logpdf_x_phi, phi_old]
-            elif isinstance(self.tempering, LinearTempering):
-                args = [0, self.K+1]
-            phi_new = self.tempering.calculate_phi(args)
-            if self.verbose and (
-                (self.comm and self.comm.rank == 0)
-                or not self.comm
-            ):
-                print(f"Initial temperature: {phi_new}")
-
-        # Calculate the initial weights
         logw_new = np.zeros(self.N_local)
-        if uniform_initial_weights:
-            logw = np.zeros(self.N) - np.log(self.N)
-        else:
-            p_logpdf_x = self.target.logpdf(x, phi=phi_new)
-            q0_logpdf_x = self.sample_proposal.logpdf(x)
-            logw = p_logpdf_x - q0_logpdf_x
+
+        # Matrices to hold rejected samples and weights if required
+        if rejected_samples:
+            rejected_x = np.zeros([self.N_local, self.target.dim])
+            rejected_logw = np.zeros(self.N_local)
+
+        # Initialise SMC sampler
+        x, logw, phi_old, phi_new = self.initialise_sampler(uniform_initial_weights)
 
         # Save initial samples
         if save_samples:
             self.x_saved[0] = x
             self.logw_saved[0] = logw
-
-        if rejected_samples:
-            rejected_x = np.zeros([self.N_local, self.target.dim])
-            rejected_logw = np.zeros(self.N_local)
 
         # Only create the tqdm progress bar on rank zero
         if not self.comm or (self.comm and self.rank == 0):
@@ -246,20 +224,7 @@ class RWSMCSampler(SMCBase):
                 else:
                     logw_new = logw
             else:
-                # Evaluate the target distribution, l kernel and forward kernel
-                p_logpdf_x = self.target.logpdf(x)
-                p_logpdf_xnew = self.target.logpdf(x_new)
-
-                if (isinstance(self.lkernel, GaussianApproxLKernel) or
-                        isinstance(self.lkernel, GaussianMixtureApproxLKernel)):
-                    lkernel_logpdf = self.lkernel.calculate_rw(x, x_new)
-                    q_logpdf = self.forward_kernel.logpdf(x, x_new)
-
-                    logw_new = (
-                        logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
-                    )
-                elif isinstance(self.lkernel, ForwardLKernel):
-                    logw_new = logw + p_logpdf_xnew - p_logpdf_x
+                logw_new = self.lkernel.update_weights(logw, x, x_new)
 
             # Calculate Bias Normalising recycling constant
             if isinstance(self.recycling, BNCRecycling) and k > 0:

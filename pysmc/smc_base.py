@@ -18,6 +18,8 @@ except ImportError:
     smccomponents_installed = False    
 
 from pysmc.utils import log_sum_exp
+from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+from pysmc.tempering.linear_tempering import LinearTempering
 
 
 class SMCBase:
@@ -90,6 +92,37 @@ class SMCBase:
         self.phi = np.zeros(self.K + 1)  # Phi
         self.acceptance_rate = np.zeros(self.K)  # Acceptance rate
         self.run_time = None  # Run time
+
+    def initialise_sampler(self, uniform_initial_weights=False):
+        x = self.sample_proposal.rvs(self.N_local)
+        if self.target.dim == 1:
+            x = x[:, np.newaxis]
+
+        # Calculate the initial temperature
+        phi_old, phi_new = (0.0, 0.0) if self.tempering else (1.0, 1.0)
+        if self.tempering:
+            if isinstance(self.tempering, AdaptiveTempering):
+                p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
+                args = [x, p_logpdf_x_phi, phi_old]
+            elif isinstance(self.tempering, LinearTempering):
+                args = [0, self.K+1]
+            phi_new = self.tempering.calculate_phi(args)
+            if self.verbose and (
+                (self.comm and self.comm.rank == 0)
+                or not self.comm
+            ):
+                print(f"Initial temperature: {phi_new}")
+
+        # Calculate the initial weights
+        if uniform_initial_weights:
+            logw = np.zeros(self.N) - np.log(self.N)
+        else:
+            p_logpdf_x = self.target.logpdf(x, phi=phi_new)
+            q0_logpdf_x = self.sample_proposal.logpdf(x)
+            logw = p_logpdf_x - q0_logpdf_x
+    
+        return x, logw, phi_old, phi_new
+
 
     def normalise_weights(self, logw):
         """

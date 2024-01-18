@@ -27,9 +27,10 @@ class GaussianApproxLKernel:
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, target, N: int, comm=None, mode='standard'):
-        self.D = target.dim
+    def __init__(self, target, N: int, forward_kernel, comm=None, mode='standard'):
+        self.target = target
         self.N = N
+        self.forward_kernel = forward_kernel
         self.comm = comm
         self.mode = mode
 
@@ -71,23 +72,23 @@ class GaussianApproxLKernel:
             cov_X = np.cov(np.transpose(X))
 
         # Find mean of the joint distribution (p(x, x_new))
-        mu_x, mu_xnew = mu_X[0:self.D], mu_X[self.D:2 * self.D]
+        mu_x, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
 
         # Find covariance matrix of joint distribution (p(x, x_new))
         (cov_x_x,
             cov_x_xnew,
             cov_xnew_x,
-            cov_xnew_xnew) = (cov_X[0:self.D, 0:self.D],
-                            cov_X[0:self.D, self.D:2 * self.D],
-                            cov_X[self.D:2 * self.D, 0:self.D],
-                            cov_X[self.D:2 * self.D, self.D:2 * self.D])
+            cov_xnew_xnew) = (cov_X[0:self.target.dim, 0:self.target.dim],
+                            cov_X[0:self.target.dim, self.target.dim:2 * self.target.dim],
+                            cov_X[self.target.dim:2 * self.target.dim, 0:self.target.dim],
+                            cov_X[self.target.dim:2 * self.target.dim, self.target.dim:2 * self.target.dim])
 
         # Variance of approximately optimal L-kernel
         cov = (cov_x_x - cov_x_xnew @
                 np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x)
 
         # Add ridge to avoid singularities
-        cov += np.eye(self.D) * 1e-6
+        cov += np.eye(self.target.dim) * 1e-6
 
         # Log det covariance matrix
         sign, logdet = np.linalg.slogdet(cov)
@@ -145,16 +146,16 @@ class GaussianApproxLKernel:
             cov_X = np.cov(np.transpose(X_all_loo))
 
             # Find mean of the joint distribution (p(x, x_new))
-            mu_x, mu_xnew = mu_X[0:self.D], mu_X[self.D:2 * self.D]
+            mu_x, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
 
             # Find covariance matrix of joint distribution (p(x, x_new))
             (cov_x_x,
             cov_x_xnew,
             cov_xnew_x,
-            cov_xnew_xnew) = (cov_X[0:self.D, 0:self.D],
-                              cov_X[0:self.D, self.D:2 * self.D],
-                              cov_X[self.D:2 * self.D, 0:self.D],
-                              cov_X[self.D:2 * self.D, self.D:2 * self.D])
+            cov_xnew_xnew) = (cov_X[0:self.target.dim, 0:self.target.dim],
+                              cov_X[0:self.target.dim, self.target.dim:2 * self.target.dim],
+                              cov_X[self.target.dim:2 * self.target.dim, 0:self.target.dim],
+                              cov_X[self.target.dim:2 * self.target.dim, self.target.dim:2 * self.target.dim])
 
             # Mean of approximately optimal L-kernel
             mu = (mu_x + cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ (x_new[i] - mu_xnew))
@@ -163,7 +164,7 @@ class GaussianApproxLKernel:
             cov = (cov_x_x - cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x)
 
             # Add ridge to avoid singularities
-            cov += np.eye(self.D) * 1e-10
+            cov += np.eye(self.target.dim) * 1e-10
 
             # Log det covariance matrix
             sign, logdet = np.linalg.slogdet(cov)
@@ -206,23 +207,23 @@ class GaussianApproxLKernel:
             cov_X = np.cov(np.transpose(X))
 
         # Find mean of the joint distribution (p(v_-new, x_new))
-        mu_negvnew, mu_xnew = mu_X[0:self.D], mu_X[self.D:2 * self.D]
+        mu_negvnew, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
 
         # Find covariance matrix of joint distribution (p(-v_new, x_new))
         (cov_negvnew_negv,
             cov_negvnew_xnew,
             cov_xnew_negvnew,
-            cov_xnew_xnew) = (cov_X[0:self.D, 0:self.D],
-                            cov_X[0:self.D, self.D:2 * self.D],
-                            cov_X[self.D:2 * self.D, 0:self.D],
-                            cov_X[self.D:2 * self.D, self.D:2 * self.D])
+            cov_xnew_xnew) = (cov_X[0:self.target.dim, 0:self.target.dim],
+                            cov_X[0:self.target.dim, self.target.dim:2 * self.target.dim],
+                            cov_X[self.target.dim:2 * self.target.dim, 0:self.target.dim],
+                            cov_X[self.target.dim:2 * self.target.dim, self.target.dim:2 * self.target.dim])
 
         # Variance of approximately optimal L-kernel
         cov = (cov_negvnew_negv - cov_negvnew_xnew @
                 np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew)
 
         # Add ridge to avoid singularities
-        cov += np.eye(self.D) * 1e-6
+        cov += np.eye(self.target.dim) * 1e-6
 
         # Define new L-kernel
         def L_logpdf_vnew(negvnew, x_new):
@@ -240,3 +241,35 @@ class GaussianApproxLKernel:
             lkernel_pdf[i] = L_logpdf_vnew(-v_new[i], x_new[i])
 
         return lkernel_pdf  # type: ignore
+
+    def update_weights(self, logw, x, x_new, v=None, v_new=None):
+        """
+        Description:
+            Update the particle weights using the Forward Kernel approximation
+            of the optimal L-kernel.
+
+        Args:
+            logw: Current particle log weights.
+            x: Current particle positions.
+            x_new: New particle positions.
+            v: Current particle velocities.
+            v_new: New particle velocities.
+
+        Returns:
+            logw: Updated particle log weights.
+        """
+
+
+        # Evaluate the target distribution, l kernel and forward kernel
+        p_logpdf_x = self.target.logpdf(x)
+        p_logpdf_xnew = self.target.logpdf(x_new)
+
+        if v is None and v_new is None:
+            lkernel_logpdf = self.calculate_rw(x, x_new)
+            q_logpdf = self.forward_kernel.logpdf(x, x_new)
+
+            logw_new = (
+                logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
+            )
+
+        return logw_new

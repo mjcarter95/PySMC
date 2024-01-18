@@ -53,3 +53,30 @@ class ForwardLKernel:
             raise ValueError("Momentum proposal must be specified for HMC proposals.")
 
         return self.momentum_proposal.logpdf(np.multiply(-1, v_new))
+
+    def update_weights(self, logw, x, x_new, v=None, v_new=None):
+        """
+        Description:
+            Update the particle weights using the Forward Kernel approximation
+            of the optimal L-kernel.
+
+        Args:
+            logw: Current particle log weights.
+            x: Current particle positions.
+            x_new: New particle positions.
+            v: Current particle velocities.
+            v_new: New particle velocities.
+
+        Returns:
+            logw: Updated particle log weights.
+        """
+
+
+        # Evaluate the target distribution, l kernel and forward kernel
+        p_logpdf_x = self.target.logpdf(x)
+        p_logpdf_xnew = self.target.logpdf(x_new)
+
+        if v is None and v_new is None:
+            logw_new = logw + p_logpdf_xnew - p_logpdf_x
+
+        return logw_new
