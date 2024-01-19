@@ -173,12 +173,7 @@ class HMCSMCSampler(SMCBase):
                 x, logw = self.resample(x, wn, self.log_likelihood[k], k)
 
             # Propogate particles through the forward kernel
-            v = self.forward_kernel.momentum_proposal.rvs(self.N_local)
-            if self.target.dim == 1:
-                v = v[:, np.newaxis]
-
-            grad_x = self.target.logpdfgrad(x, phi=phi_new)
-            x_new, v_new, num_steps = self.forward_kernel.rvs(x, v, grad_x, phi=phi_new)
+            x_new, v, v_new = self.forward_kernel.rvs(x, phi=phi_new)
 
             # Calculate number of accepted particles
             self.acceptance_rate[k] = self.calculate_acceptance_rate(x, x_new)

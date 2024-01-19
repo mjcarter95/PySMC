@@ -44,7 +44,7 @@ class NUTSProposal:
         self.accept_reject = accept_reject
         self.rng = rng
 
-    def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
+    def rvs(self, x_cond, phi: float = 1.0):
         """
         Description:
             Propogate a set of samples using Hamiltonian Monte Carlo (HMC).
@@ -60,8 +60,14 @@ class NUTSProposal:
             T: Length of Leapfrog trajectories.
         """
 
+        v_cond = self.momentum_proposal.rvs(x_cond.shape[0])
+        if self.target.dim == 1:
+            v_cond = v_cond[:, np.newaxis]
+
+        grad_x = self.target.logpdfgrad(x_cond, phi=phi)
+
         x_prime, v_prime = np.zeros_like(x_cond), np.zeros_like(v_cond)
-        T = np.zeros(len(x_cond))
+        T = np.zeros(x_cond.shape[0])
 
         for i in range(len(x_cond)):
             x_prime[i], v_prime[i], T[i] = self.generate_nuts_samples(
@@ -75,7 +81,7 @@ class NUTSProposal:
             x_prime[~accepted] = x_cond[~accepted]
             v_prime[~accepted] = v_cond[~accepted]
 
-        return x_prime, v_prime, T
+        return x_prime, v_cond, v_prime
 
     def generate_nuts_samples(self, x0, v0, grad_x, phi: float = 1.0):
 

@@ -38,7 +38,7 @@ class HMCProposal:
         self.accept_reject = accept_reject
         self.rng = rng
 
-    def rvs(self, x_cond, v_cond, grad_x, phi: float = 1.0):
+    def rvs(self, x_cond, phi: float = 1.0):
         """
         Description:
             Propogate a set of samples using Hamiltonian Monte Carlo (HMC).
@@ -60,6 +60,12 @@ class HMCProposal:
         else:
             num_steps = self.num_steps
         T = num_steps * self.integrator.step_size
+
+        v_cond = self.momentum_proposal.rvs(x_cond.shape[0])
+        if self.target.dim == 1:
+            v_cond = v_cond[:, np.newaxis]
+
+        grad_x = self.target.logpdfgrad(x_cond, phi=phi)
 
         # Take leapfrog steps
         x_prime, v_prime, grad_x_prime = self.integrator.step(x_cond, v_cond, grad_x)
