@@ -181,16 +181,7 @@ class HMCSMCSampler(SMCBase):
             x_new, v_new, num_steps = self.forward_kernel.rvs(x, v, grad_x, phi=phi_new)
 
             # Calculate number of accepted particles
-            if self.comm and mpi4py_installed:
-                local_acceptance_count = np.sum(np.all(x_new != x, axis=1))
-                global_acceptance_count = self.comm.allreduce(
-                    local_acceptance_count, op=MPI.SUM
-                )
-                self.acceptance_rate[k] = global_acceptance_count / self.N
-            else:
-                self.acceptance_rate[k] = (
-                    np.sum(np.all(x_new != x, axis=1)) / self.N_local
-                )
+            self.acceptance_rate[k] = self.calculate_acceptance_rate(x, x_new)
 
             # Calculate the new temperature
             if self.tempering:

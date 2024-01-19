@@ -168,6 +168,20 @@ class SMCBase:
 
         return ess
 
+    def calculate_acceptance_rate(self, x, x_new):
+        if self.comm:
+            local_acceptance_count = np.sum(np.all(x_new != x, axis=1))
+            global_acceptance_count = self.comm.allreduce(
+                local_acceptance_count, op=MPI.SUM
+            )
+            acceptance_rate = global_acceptance_count / self.N * 100
+        else:
+            acceptance_rate = (
+                np.sum(np.all(x_new != x, axis=1)) / self.N_local * 100
+            )
+
+        return acceptance_rate
+
     def resample(self, x, wn, log_likelihood, k):
         """
         Resamples samples and their weights from the specified indexes. If running the SMC sampler

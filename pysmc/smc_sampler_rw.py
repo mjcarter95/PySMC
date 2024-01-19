@@ -175,16 +175,7 @@ class RWSMCSampler(SMCBase):
             x_new = self.forward_kernel.rvs(x, self.N_local, phi=phi_new)
 
             # Calculate number of accepted particles
-            if self.comm:
-                local_acceptance_count = np.sum(np.all(x_new != x, axis=1))
-                global_acceptance_count = self.comm.allreduce(
-                    local_acceptance_count, op=MPI.SUM
-                )
-                self.acceptance_rate[k] = global_acceptance_count / self.N * 100
-            else:
-                self.acceptance_rate[k] = (
-                    np.sum(np.all(x_new != x, axis=1)) / self.N_local * 100
-                )
+            self.acceptance_rate[k] = self.calculate_acceptance_rate(x, x_new)
 
             # Calculate the new temperature
             if self.tempering:
