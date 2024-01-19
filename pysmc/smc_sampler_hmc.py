@@ -220,16 +220,7 @@ class HMCSMCSampler(SMCBase):
                 else:
                     logw_new = logw
             else:
-                # Evaluate the target distribution, l kernel and forward kernel
-                p_logpdf_x = self.target.logpdf(x)
-                p_logpdf_xnew = self.target.logpdf(x_new)
-
-                lkernel_logpdf = self.lkernel.calculate_hmc(v_new, x_new)
-                q_logpdf = self.forward_kernel.logpdf(v)
-
-                logw_new = (
-                    logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
-                )
+                logw_new = self.lkernel.update_weights(logw, x, x_new, v, v_new)
 
             # Calculate Bias Normalising recycling constant
             if isinstance(self.recycling, BNCRecycling) and k > 0:

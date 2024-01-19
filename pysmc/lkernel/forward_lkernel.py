@@ -15,9 +15,9 @@ class ForwardLKernel:
         target: Target distribution.
     """
 
-    def __init__(self, target, momentum_proposal=None):
+    def __init__(self, target, forward_kernel=None):
         self.target = target
-        self.momentum_proposal = momentum_proposal
+        self.forward_kernel = forward_kernel
 
     def calculate_rw(self, x, x_new):
         """
@@ -49,10 +49,7 @@ class ForwardLKernel:
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
-        if self.momentum_proposal is None:
-            raise ValueError("Momentum proposal must be specified for HMC proposals.")
-
-        return self.momentum_proposal.logpdf(np.multiply(-1, v_new))
+        return self.forward_kernel.momentum_proposal.logpdf(np.multiply(-1, v_new))
 
     def update_weights(self, logw, x, x_new, v=None, v_new=None):
         """
@@ -78,5 +75,12 @@ class ForwardLKernel:
 
         if v is None and v_new is None:
             logw_new = logw + p_logpdf_xnew - p_logpdf_x
+        else:
+            lkernel_logpdf = self.calculate_hmc(v_new, x_new)
+            q_logpdf = self.forward_kernel.logpdf(v)
+
+            logw_new = (
+                logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
+            )
 
         return logw_new

@@ -259,7 +259,6 @@ class GaussianApproxLKernel:
             logw: Updated particle log weights.
         """
 
-
         # Evaluate the target distribution, l kernel and forward kernel
         p_logpdf_x = self.target.logpdf(x)
         p_logpdf_xnew = self.target.logpdf(x_new)
@@ -267,9 +266,12 @@ class GaussianApproxLKernel:
         if v is None and v_new is None:
             lkernel_logpdf = self.calculate_rw(x, x_new)
             q_logpdf = self.forward_kernel.logpdf(x, x_new)
+        else:
+            lkernel_logpdf = self.calculate_hmc(v_new, x_new)
+            q_logpdf = self.forward_kernel.logpdf(v)
 
-            logw_new = (
-                logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
-            )
+        logw_new = (
+            logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
+        )
 
         return logw_new
