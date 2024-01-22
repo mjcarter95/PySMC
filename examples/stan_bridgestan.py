@@ -4,23 +4,20 @@ from pathlib import Path
 import autograd.numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
-from autograd import elementwise_grad as egrad
 from scipy.stats import multivariate_normal
 
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
+from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.proposal.utils import guess_initial_hmc_step_size, guess_initial_rw_cov
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.model.bridgestan import StanModel
 from pysmc.tempering.postprocessing import estimate_and_recycle
-from pysmc.postprocessing.diagnostics import create_trace_plot
 
 sns.set_style("whitegrid")
 
@@ -104,20 +101,18 @@ def main():
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.95)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
-    gauss_lkernel = GaussianApproxLKernel(target=target, N=N)
     recycling = ESSRecycling(K=K, target=target)
 
     if TEST_RW:
         print("\nTesting RW")
-
-        rw_cov = guess_initial_rw_cov(target, rng=rng)
 
         forward_kernel = RandomWalkProposal(
             target=target,
             cov=rw_cov,
             rng=rng,
         )
+
+        lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
         rw_smcs = RWSMCSampler(
             K=K,
@@ -139,22 +134,6 @@ def main():
         print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
         print(f"{rw_smcs.mean_estimate[-1]}")
 
-        create_trace_plot(rw_smcs, parameters=target.param_names, plot_name=f"{model_name}_fp", output_dir=Path.cwd(), plot_samples=[i for i in range(0, N, 10)])
-
-        gauss_rw_smcs = RWSMCSampler(
-            K=K,
-            N=N,
-            target=target,
-            forward_kernel=forward_kernel,
-            sample_proposal=sample_proposal,
-            lkernel=gauss_lkernel,
-            recycling=recycling,
-            verbose=VERBOSE,
-            rng=rng,
-        )
-
-        gauss_rw_smcs.sample()
-
         forward_kernel = RandomWalkProposal(
             target=target,
             cov=rw_cov,
@@ -162,13 +141,15 @@ def main():
             rng=rng,
         )
 
+        lkernel = AsymptoticLKernel(target=target, tempering=tempering)
+
         tempered_rw_smcs = RWSMCSampler(
             K=K,
             N=N,
             target=target,
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
-            lkernel="asymptotic",
+            lkernel=lkernel,
             tempering=tempering,
             recycling=recycling,
             verbose=VERBOSE,
@@ -186,7 +167,6 @@ def main():
         # Plot log likelihood on a single plot
         fig, ax = plt.subplots(1, 1, figsize=(10, 5))
         ax.plot(rw_smcs.log_likelihood, label="FP")
-        ax.plot(gauss_rw_smcs.log_likelihood, linestyle=":", label="Gaussian")
         ax.plot(tempered_rw_smcs.log_likelihood, linestyle="--", label="Tempered")
         ax.set_xlabel("Iteration")
         ax.set_ylabel("Log Likelihood")
@@ -322,8 +302,6 @@ def main():
         print("\n\nTesting HMC")
 
         integrator = LeapfrogIntegrator(target=target, step_size=step_size)
-        step_size = guess_initial_hmc_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, rng=rng)
-        integrator.step_size = step_size
 
         random_num_steps = True
 
@@ -335,6 +313,8 @@ def main():
             random_num_steps=random_num_steps,
             rng=rng,
         )
+
+        lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
         hmc_smcs = HMCSMCSampler(
             K=K,
@@ -518,6 +498,8 @@ def main():
             rng=rng,
         )
 
+        lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
+
         nuts_smcs = HMCSMCSampler(
             K=K,
             N=N,
@@ -542,6 +524,8 @@ def main():
             rng=rng,
         )
 
+        lkernel = AsymptoticLKernel(target=target, tempering=tempering)
+
         tempered_nuts_smcs = HMCSMCSampler(
             K=K,
             N=N,
@@ -549,7 +533,7 @@ def main():
             forward_kernel=forward_kernel,
             sample_proposal=sample_proposal,
             tempering=tempering,
-            lkernel="asymptotic",
+            lkernel=lkernel,
             recycling=recycling,
             verbose=VERBOSE,
             rng=rng,
