@@ -242,7 +242,7 @@ class GaussianApproxLKernel:
 
         return lkernel_pdf  # type: ignore
 
-    def update_weights(self, logw, x, x_new, v=None, v_new=None):
+    def update_weights(self, logw, x, x_new, v=None, v_new=None, phi_new=None, phi_old=None):
         """
         Description:
             Update the particle weights using the Forward Kernel approximation

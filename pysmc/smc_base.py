@@ -20,6 +20,7 @@ except ImportError:
 from pysmc.utils import log_sum_exp
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 from pysmc.tempering.linear_tempering import LinearTempering
+from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 
 
 class SMCBase:
@@ -30,7 +31,7 @@ class SMCBase:
         target,
         forward_kernel,
         sample_proposal,
-        lkernel="asymptotic",
+        lkernel,
         tempering=None,
         recycling=None,
         verbose: bool = False,
@@ -67,7 +68,9 @@ class SMCBase:
             self.N_local = self.N
 
         if self.lkernel == None:
-            self.lkernel = "asymptotic"
+            self.lkernel = AsymptoticLKernel(
+                self.target, self.tempering, mh_weights=False
+            )
             warnings.warn("Warning: No L-kernel specified. Using asymptotic L-kernel.")
 
         if self.lkernel == "asymptotic" and self.forward_kernel.accept_reject == False:

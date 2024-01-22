@@ -51,7 +51,7 @@ class ForwardLKernel:
 
         return self.forward_kernel.momentum_proposal.logpdf(np.multiply(-1, v_new))
 
-    def update_weights(self, logw, x, x_new, v=None, v_new=None):
+    def update_weights(self, logw, x, x_new, v=None, v_new=None, phi_new=None, phi_old=None):
         """
         Description:
             Update the particle weights using the Forward Kernel approximation

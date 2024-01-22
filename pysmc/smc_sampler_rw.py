@@ -4,9 +4,6 @@ import autograd.numpy as np
 from tqdm import tqdm
 
 from pysmc.smc_base import SMCBase
-from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
-from pysmc.lkernel.gaussian_mixture_lkernel import GaussianMixtureApproxLKernel
 from pysmc.recycling.bnc import BNCRecycling
 from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.ess import ESSRecycling
@@ -45,7 +42,7 @@ class RWSMCSampler(SMCBase):
         target,
         forward_kernel,
         sample_proposal,
-        lkernel="asymptotic",
+        lkernel,
         tempering=None,
         recycling=None,
         verbose: bool = False,
@@ -73,7 +70,6 @@ class RWSMCSampler(SMCBase):
     def sample(
         self,
         resample=True,
-        mh_weights=False,
         uniform_initial_weights=False,
         rejected_samples=False,
         save_samples=False,
@@ -198,24 +194,7 @@ class RWSMCSampler(SMCBase):
                 rejected_logw = logw[np.all(x_new == x, axis=1)]
 
             # Calculate the new weights
-            if self.lkernel == "asymptotic":
-                if self.tempering:
-                    # Evaluate the tempered target distribution
-                    p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
-                    p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
-
-                    if mh_weights:
-                        logw_new = np.where(
-                            np.all(x_new != x, axis=1),
-                            logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old,
-                            logw,
-                        )
-                    else:
-                        logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
-                else:
-                    logw_new = logw
-            else:
-                logw_new = self.lkernel.update_weights(logw, x, x_new)
+            logw_new = self.lkernel.update_weights(logw, x, x_new, phi_old=phi_old, phi_new=phi_new)
 
             # Calculate Bias Normalising recycling constant
             if isinstance(self.recycling, BNCRecycling) and k > 0:
