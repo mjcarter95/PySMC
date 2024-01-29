@@ -44,7 +44,7 @@ class HMCSMCSampler(SMCBase):
         target,
         forward_kernel,
         sample_proposal,
-        lkernel="asymptotic",
+        lkernel,
         tempering=None,
         recycling=None,
         verbose: bool = False,
@@ -69,7 +69,6 @@ class HMCSMCSampler(SMCBase):
     def sample(
         self,
         resample=True,
-        mh_weights=False,
         uniform_initial_weights=False,
         rejected_samples=False,
         save_samples=False,
@@ -100,49 +99,24 @@ class HMCSMCSampler(SMCBase):
         if trace_ancestors:
             self.ancestor_indices = np.zeros([self.K + 1, self.N], dtype=int)
 
-        # Draw initial samples from the sample proposal distribution
-        x = self.sample_proposal.rvs(self.N_local)
-        if self.target.dim == 1:
-            x = x[:, np.newaxis]
+        # Matrices to hold new samples, weights, velocities and gradients
         x_new = np.zeros([self.N_local, self.target.dim])
-
-        # Tensors to hold velocities, gradients and number of leapfrog steps
+        logw_new = np.zeros(self.N_local)
         v_new = np.zeros([self.N_local, self.target.dim])
         grad_x = np.zeros([self.N_local, self.target.dim])
-        num_steps = np.zeros(self.N_local)
 
-        # Calculate the initial temperature
-        phi_old, phi_new = (0.0, 0.0) if self.tempering else (1.0, 1.0)
-        if self.tempering:
-            if isinstance(self.tempering, AdaptiveTempering):
-                p_logpdf_x_phi = self.target.logpdf(x, phi=phi_old)
-                args = [x, p_logpdf_x_phi, phi_old]
-            elif isinstance(self.tempering, LinearTempering):
-                args = [0, self.K]
-            phi_new = self.tempering.calculate_phi(args)
-            if self.verbose and (
-                (self.comm and self.comm.rank == 0)
-                or not self.comm
-            ):
-                print(f"Initial temperature: {phi_new}")
+        # Matrices to hold rejected samples and weights if required
+        if rejected_samples:
+            rejected_x = np.zeros([self.N_local, self.target.dim])
+            rejected_logw = np.zeros(self.N_local)
 
-        # Calculate the initial weights
-        logw_new = np.zeros(self.N_local)
-        if uniform_initial_weights:
-            logw = np.zeros(self.N) - np.log(self.N)
-        else:
-            p_logpdf_x = self.target.logpdf(x, phi=phi_new)
-            q0_logpdf_x = self.sample_proposal.logpdf(x)
-            logw = p_logpdf_x - q0_logpdf_x
+        # Initialise SMC sampler
+        x, logw, phi_old, phi_new = self.initialise_sampler(uniform_initial_weights)
 
         # Save initial samples
         if save_samples:
             self.x_saved[0] = x
             self.logw_saved[0] = logw
-
-        if rejected_samples:
-            rejected_x = np.zeros([self.N_local, self.target.dim])
-            rejected_logw = np.zeros(self.N_local)
 
         # Only create the tqdm progress bar on rank zero
         if not self.comm or (self.comm and self.rank == 0):
@@ -198,24 +172,10 @@ class HMCSMCSampler(SMCBase):
                 x, logw = self.resample(x, wn, self.log_likelihood[k], k)
 
             # Propogate particles through the forward kernel
-            v = self.forward_kernel.momentum_proposal.rvs(self.N_local)
-            if self.target.dim == 1:
-                v = v[:, np.newaxis]
-
-            grad_x = self.target.logpdfgrad(x, phi=phi_new)
-            x_new, v_new, num_steps = self.forward_kernel.rvs(x, v, grad_x, phi=phi_new)
+            x_new, v, v_new = self.forward_kernel.rvs(x, phi=phi_new)
 
             # Calculate number of accepted particles
-            if self.comm and mpi4py_installed:
-                local_acceptance_count = np.sum(np.all(x_new != x, axis=1))
-                global_acceptance_count = self.comm.allreduce(
-                    local_acceptance_count, op=MPI.SUM
-                )
-                self.acceptance_rate[k] = global_acceptance_count / self.N
-            else:
-                self.acceptance_rate[k] = (
-                    np.sum(np.all(x_new != x, axis=1)) / self.N_local
-                )
+            self.acceptance_rate[k] = self.calculate_acceptance_rate(x, x_new)
 
             # Calculate the new temperature
             if self.tempering:
@@ -237,33 +197,7 @@ class HMCSMCSampler(SMCBase):
                 rejected_logw = logw[np.all(x_new == x, axis=1)]
 
             # Calculate the new weights
-            if self.lkernel == "asymptotic":
-                if self.tempering:
-                    # Evaluate the tempered target distribution
-                    p_logpdf_x_phi_old = self.target.logpdf(x, phi=phi_old)
-                    p_logpdf_x_phi_new = self.target.logpdf(x, phi=phi_new)
-
-                    if mh_weights:
-                        logw_new = np.where(
-                            np.all(x_new != x, axis=1),
-                            logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old,
-                            logw,
-                        )
-                    else:
-                        logw_new = logw + p_logpdf_x_phi_new - p_logpdf_x_phi_old
-                else:
-                    logw_new = logw
-            else:
-                # Evaluate the target distribution, l kernel and forward kernel
-                p_logpdf_x = self.target.logpdf(x)
-                p_logpdf_xnew = self.target.logpdf(x_new)
-
-                lkernel_logpdf = self.lkernel.calculate_hmc(v_new, x_new)
-                q_logpdf = self.forward_kernel.logpdf(v)
-
-                logw_new = (
-                    logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
-                )
+            logw_new = self.lkernel.update_weights(logw, x, x_new, v, v_new, phi_old, phi_new)
 
             # Calculate Bias Normalising recycling constant
             if isinstance(self.recycling, BNCRecycling) and k > 0:
