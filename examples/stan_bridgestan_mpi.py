@@ -23,8 +23,8 @@ from mpi4py import MPI
 
 sns.set_style("whitegrid")
 
-TEST_RW = True
-TEST_HMC = True
+TEST_RW = False
+TEST_HMC = False
 TEST_NUTS = True
 VERBOSE = False
 
@@ -102,8 +102,16 @@ def main(comm, my_rank):
 
     # Initialize samplers
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
+    if model_config is not None and "inverse_mass_matrix" in model_config.keys():
+        inverse_mass_matrix = np.diag(model_config["inverse_mass_matrix"])
+        mass_matrix = np.diag(1 / np.array(model_config["inverse_mass_matrix"]))
+        momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=mass_matrix, seed=rng)
+    else:
+        inverse_mass_matrix = np.eye(target.dim)
+        momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+    integrator = LeapfrogIntegrator(target=target, step_size=step_size, inverse_mass_matrix=inverse_mass_matrix, comm=comm)
+    # integrator.step_size = guess_initial_hmc_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, rng=rng, comm=comm)
+    fp_lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
     gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
     recycling = ESSRecycling(K=K, target=target, comm=comm)
 
@@ -297,9 +305,6 @@ def main(comm, my_rank):
         if my_rank == 0:
             print("\n\nTesting HMC")
 
-        integrator = LeapfrogIntegrator(target=target, step_size=step_size, comm=comm)
-        integrator.step_size = guess_initial_hmc_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, rng=rng, comm=comm)
-
         random_num_steps = True
 
         forward_kernel = HMCProposal(
@@ -492,8 +497,6 @@ def main(comm, my_rank):
         if my_rank == 0:
             print("\n\nTesting NUTS")
 
-        integrator = LeapfrogIntegrator(target=target, step_size=step_size, comm=comm)
-        integrator.step_size = guess_initial_hmc_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, rng=rng, comm=comm)
         forward_kernel = NUTSProposal(
             target=target,
             momentum_proposal=momentum_proposal,
