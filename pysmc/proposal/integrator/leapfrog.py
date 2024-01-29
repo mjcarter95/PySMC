@@ -39,10 +39,8 @@ class LeapfrogIntegrator:
         """
 
         v_prime = np.add(v_cond, (self.step_size / 2) * grad_x)
-        _v_prime = np.zeros_like(v_prime)
-        for i in range(v_prime.shape[0]):
-            _v_prime[i] = np.dot(self.inverse_mass_matrix, v_prime[i])
-        x_prime = np.add(x_cond, self.step_size * _v_prime)
+        v_prime = np.dot(self.inverse_mass_matrix, v_prime.T).T
+        x_prime = np.add(x_cond, self.step_size * v_prime)
         grad_x = self.target.logpdfgrad(x_prime, phi=phi)
         v_prime = np.add(v_prime, (self.step_size / 2) * grad_x)
 
