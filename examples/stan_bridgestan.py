@@ -98,9 +98,16 @@ def main():
     num_cols = min(num_plots, 3)  # Calculate the number of columns needed
 
     # Initialize samplers
-    tempering = AdaptiveTempering(N=N, target=target, alpha=0.95)
+    tempering = AdaptiveTempering(N=N, target=target, alpha=0.5)
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+    if model_config is not None and "inverse_mass_matrix" in model_config.keys():
+        inverse_mass_matrix = np.diag(model_config["inverse_mass_matrix"])
+        mass_matrix = np.diag(1 / np.array(model_config["inverse_mass_matrix"]))
+        momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=mass_matrix, seed=rng)
+    else:
+        inverse_mass_matrix = np.eye(target.dim)
+        momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+    integrator = LeapfrogIntegrator(target=target, step_size=step_size, inverse_mass_matrix=inverse_mass_matrix)
     recycling = ESSRecycling(K=K, target=target)
 
     if TEST_RW:
@@ -132,7 +139,6 @@ def main():
         )
 
         print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
-        print(f"{rw_smcs.mean_estimate[-1]}")
 
         forward_kernel = RandomWalkProposal(
             target=target,
@@ -215,6 +221,7 @@ def main():
         ax.set_xlabel("Iteration")
         ax.set_ylabel("RMSE")
         ax.legend()
+        ax.set_yscale("log")
 
         plt.tight_layout()
         plt.savefig(f"{model_name}_rw_mean_rmse.png")
@@ -259,6 +266,7 @@ def main():
         ax.set_xlabel("Iteration")
         ax.set_ylabel("RMSE")
         ax.legend()
+        ax.set_yscale("log")
 
         plt.tight_layout()
         plt.savefig(f"{model_name}_rw_sd_rmse.png")
@@ -300,8 +308,6 @@ def main():
 
     if TEST_HMC:
         print("\n\nTesting HMC")
-
-        integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
         random_num_steps = True
 
@@ -404,6 +410,7 @@ def main():
         ax.set_xlabel("Iteration")
         ax.set_ylabel("RMSE")
         ax.legend()
+        ax.set_yscale("log")
         fig.suptitle(f"HMC RMSE of Estimated Mean")
         plt.tight_layout()
         plt.savefig(f"{model_name}_hmc_mean_rmse.png")
@@ -448,6 +455,7 @@ def main():
         ax.set_xlabel("Iteration")
         ax.set_ylabel("RMSE")
         ax.legend()
+        ax.set_yscale("log")
         fig.suptitle(f"HMC RMSE of Estimated Standard Deviation")
         plt.tight_layout()
         plt.savefig(f"{model_name}_hmc_sd_rmse.png")
@@ -490,7 +498,6 @@ def main():
     if TEST_NUTS:
         print("\n\nTesting NUTS")
 
-        integrator = LeapfrogIntegrator(target=target, step_size=step_size)
         forward_kernel = NUTSProposal(
             target=target,
             momentum_proposal=momentum_proposal,
@@ -635,6 +642,7 @@ def main():
         ax.plot(tempered_nuts_recycled_rmse, linestyle="--", label="Tempered, Recycled")
         ax.set_xlabel("Iteration")
         ax.set_ylabel("RMSE")
+        ax.set_yscale("log")
         fig.suptitle(f"NUTS RMSE of Estimated Standard Deviation")
         ax.legend()
 
