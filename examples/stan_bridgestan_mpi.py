@@ -4,7 +4,6 @@ from pathlib import Path
 import autograd.numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
-from autograd import elementwise_grad as egrad
 from scipy.stats import multivariate_normal
 
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
@@ -13,7 +12,6 @@ from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.proposal.utils import guess_initial_hmc_step_size
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
@@ -365,7 +363,6 @@ def main(comm, my_rank):
 
         if (comm is not None and my_rank == 0) or comm is None:
             print(f"\nFinished sampling in {fp_hmc_smcs.run_time} seconds")
-            print(f"{fp_hmc_smcs.mean_estimate[-1]}")
 
         if (comm is not None and my_rank == 0) or comm is None:
             ## Create HMC plots
