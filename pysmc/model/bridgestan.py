@@ -27,65 +27,114 @@ class StanModel():
         self.param_names = self.stan_model.param_names()
         self.last_phi = 1.0
 
-    def logpdf(self, upar, phi=1.0, adjust_transform=True):
+    def logpdf(self, x, phi=1.0, propto=True, jacobian=True):
+        """
+        Calculate the log density of the target distribution at x
+
+        Args:
+            x: Unconstrained parameter values to evaluate the log density at
+            phi: The temperature of the target distribution
+            propto: Whether to drop constant terms from the log density
+            jacobian: Whether to include terms for constrained parameters in the log density
+
+        
+        Returns:
+            The log density of the target distribution at x (or an array of log densities if x is a 2D array of samples)
+        """
+
         if self.data_path and phi != self.last_phi:
             self._update_phi(phi)
 
-        # If upar is a 1D array, calculate the logpdf of upar
-        if upar.ndim == 1:
+        if x.ndim == 1:
             try:
-                return self.stan_model.log_density(upar)
+                return self.stan_model.log_density(x, propto=propto, jacobian=jacobian)
             except:
                 return -np.inf
         else:
-            N = upar.shape[0]
+            N = x.shape[0]
             p_logpdf_x_new = np.zeros(N)
             for i in range(N):
                 try:
-                    p_logpdf_x_new[i] = self.stan_model.log_density(upar[i])
+                    p_logpdf_x_new[i] = self.stan_model.log_density(x[i], propto=propto, jacobian=jacobian)
                 except:
                     p_logpdf_x_new[i] = -np.inf
+
             return np.array(p_logpdf_x_new)
     
-    def logpdfgrad(self, upar, phi=1.0, adjust_transform=True):
+    def logpdfgrad(self, x, phi=1.0, propto=True, jacobian=True):
+        """
+        Calculate the gradient of the log density of the target distribution at x
+
+        Args:
+            x: Unconstrained parameter values to evaluate the gradient of the log density at
+            phi: The temperature of the target distribution
+            propto: Whether to drop constant terms from the log density
+            jacobian: Whether to include terms for constrained parameters in the log density
+
+        Returns:
+            The gradient of the log density of the target distribution at x (or a 2D array of gradients if x is a 2D array of samples)
+        """
+
         if self.data_path and phi != self.last_phi:
             self._update_phi(phi)
 
-        if upar.ndim == 1:
+        if x.ndim == 1:
             grad_x = np.zeros(self.dim)
             try:
-                self.stan_model.log_density_gradient(upar, out=grad_x)
+                self.stan_model.log_density_gradient(x, out=grad_x, propto=propto, jacobian=jacobian)
             except:
                 grad_x = np.full(self.dim, -np.inf)
+
             return np.array(grad_x)
         else:
-            N = upar.shape[0]
+            N = x.shape[0]
             p_logpdf_x_new = np.zeros((N, self.dim))
             for i in range(N):
                 try:
-                    self.stan_model.log_density_gradient(upar[i], out=p_logpdf_x_new[i])
+                    self.stan_model.log_density_gradient(x[i], out=p_logpdf_x_new[i], propto=propto, jacobian=jacobian)
                 except:
                     p_logpdf_x_new[i] = np.full(self.dim, -np.inf)
+
             return np.array(p_logpdf_x_new)
 
-    def constrain(self, upar, include_tparams=True, include_gqs=True):
+    def constrain(self, x, include_tparams=True, include_gqs=True):
+        """
+        Constrain the parameters to the support of the target distribution
+
+        Args:
+            x: Unconstrained parameter values to constrain
+            include_tparams: Whether to include the transformed parameters
+            include_gqs: Whether to include the generated quantities
+
+        Returns:
+            The constrained parameter values (or a 2D array of constrained parameters if x is a 2D array of samples)
+        """
+        
         stan_rng = self.stan_model.new_rng(seed=0)
-        if upar.ndim == 1:
+        if x.ndim == 1:
             try:
-                cpar = self.stan_model.param_constrain(upar, include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
-                return np.array(cpar)
+                constrained_sample = self.stan_model.param_constrain(x, include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
+                return np.array(constrained_sample)
             except:
                 return np.full(self.constrained_dim, 0.0)
         else:
-            constrained_samples = np.zeros([upar.shape[0], self.constrained_dim])
-            for i in range(upar.shape[0]):
+            constrained_samples = np.zeros([x.shape[0], self.constrained_dim])
+            for i in range(x.shape[0]):
                 try:
-                    constrained_samples[i] = self.stan_model.param_constrain(upar[i], include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
+                    constrained_samples[i] = self.stan_model.param_constrain(x[i], include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
                 except:
                     constrained_samples[i] = np.full(self.constrained_dim, 0.0)
             return np.array(constrained_samples)
 
     def _update_phi(self, phi):
+        """
+        Update the temperature of the target distribution in the json file
+        and reload the model
+
+        Args:
+            phi: The new temperature of the target distribution
+
+        """
         self.last_phi = phi
 
         if (self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0)):
