@@ -254,5 +254,3 @@ class RWSMCSampler(SMCBase):
             )
 
         self.run_time = time() - start_time
-
-        # print(self.ess)

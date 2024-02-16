@@ -4,7 +4,6 @@ from pathlib import Path
 import autograd.numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
-from autograd import elementwise_grad as egrad
 from scipy.stats import multivariate_normal
 
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
@@ -13,7 +12,6 @@ from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.proposal.hmc import HMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.proposal.utils import guess_initial_hmc_step_size
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
@@ -23,7 +21,7 @@ from mpi4py import MPI
 
 sns.set_style("whitegrid")
 
-TEST_RW = False
+TEST_RW = True
 TEST_HMC = False
 TEST_NUTS = True
 VERBOSE = False
@@ -110,9 +108,6 @@ def main(comm, my_rank):
         inverse_mass_matrix = np.eye(target.dim)
         momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
     integrator = LeapfrogIntegrator(target=target, step_size=step_size, inverse_mass_matrix=inverse_mass_matrix, comm=comm)
-    # integrator.step_size = guess_initial_hmc_step_size(target, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5, rng=rng, comm=comm)
-    fp_lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
-    gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
     recycling = ESSRecycling(K=K, target=target, comm=comm)
 
     if TEST_RW:
@@ -124,6 +119,8 @@ def main(comm, my_rank):
             cov=rw_cov,
             rng=rng,
         )
+
+        gauss_lkernel = GaussianApproxLKernel(target=target, N=N, forward_kernel=forward_kernel, comm=comm)
 
         gauss_rw_smcs = RWSMCSampler(
             K=K,
@@ -140,9 +137,8 @@ def main(comm, my_rank):
 
         gauss_rw_smcs.sample()
 
-        if my_rank == 0:
+        if (comm is not None and my_rank == 0) or comm is None:
             print(f"\nFinished sampling in {gauss_rw_smcs.run_time} seconds")
-            print(f"{gauss_rw_smcs.mean_estimate[-1]}")
 
         forward_kernel = RandomWalkProposal(
             target=target,
@@ -150,6 +146,8 @@ def main(comm, my_rank):
             accept_reject=True,
             rng=rng,
         )
+
+        fp_lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
         fp_rw_smcs = RWSMCSampler(
             K=K,
@@ -166,9 +164,8 @@ def main(comm, my_rank):
 
         fp_rw_smcs.sample()
 
-        if my_rank == 0:
+        if (comm is not None and my_rank == 0) or comm is None:
             print(f"\nFinished sampling in {fp_rw_smcs.run_time} seconds")
-            print(f"{fp_rw_smcs.mean_estimate[-1]}")
 
         if (comm is not None and my_rank == 0) or comm is None:
             ## Create RW plots
@@ -215,6 +212,7 @@ def main(comm, my_rank):
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
+            ax.set_yscale("log")
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_mean_rmse.png")
@@ -262,6 +260,7 @@ def main(comm, my_rank):
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
+            ax.set_yscale("log")
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_rw_sd_rmse.png")
@@ -316,6 +315,8 @@ def main(comm, my_rank):
             rng=rng,
         )
 
+        gauss_lkernel = GaussianApproxLKernel(target=target, N=N, forward_kernel=forward_kernel, comm=comm)
+
         gauss_hmc_smcs = HMCSMCSampler(
             K=K,
             N=N,
@@ -331,7 +332,7 @@ def main(comm, my_rank):
 
         gauss_hmc_smcs.sample()
 
-        if my_rank == 0:
+        if (comm is not None and my_rank == 0) or comm is None:
             print(f"\nFinished sampling in {gauss_hmc_smcs.run_time} seconds")
 
         forward_kernel = HMCProposal(
@@ -342,6 +343,8 @@ def main(comm, my_rank):
             random_num_steps=random_num_steps,
             rng=rng,
         )
+
+        fp_lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
         fp_hmc_smcs = HMCSMCSampler(
             K=K,
@@ -358,9 +361,8 @@ def main(comm, my_rank):
 
         fp_hmc_smcs.sample()
 
-        if my_rank == 0:
+        if (comm is not None and my_rank == 0) or comm is None:
             print(f"\nFinished sampling in {fp_hmc_smcs.run_time} seconds")
-            print(f"{fp_hmc_smcs.mean_estimate[-1]}")
 
         if (comm is not None and my_rank == 0) or comm is None:
             ## Create HMC plots
@@ -407,6 +409,7 @@ def main(comm, my_rank):
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
+            ax.set_yscale("log")
             fig.suptitle(f"HMC RMSE of Estimated Mean")
             plt.tight_layout()
             plt.savefig(f"{model_name}_hmc_mean_rmse.png")
@@ -454,6 +457,7 @@ def main(comm, my_rank):
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
+            ax.set_yscale("log")
             fig.suptitle(f"HMC RMSE of Estimated Standard Deviation")
             plt.tight_layout()
             plt.savefig(f"{model_name}_hmc_sd_rmse.png")
@@ -501,9 +505,10 @@ def main(comm, my_rank):
             target=target,
             momentum_proposal=momentum_proposal,
             integrator=integrator,
-            accept_reject=True,
             rng=rng,
         )
+
+        gauss_lkernel = GaussianApproxLKernel(target=target, N=N, forward_kernel=forward_kernel, comm=comm)
 
         gauss_nuts_smcs = HMCSMCSampler(
             K=K,
@@ -520,7 +525,7 @@ def main(comm, my_rank):
 
         gauss_nuts_smcs.sample()
 
-        if my_rank == 0:
+        if (comm is not None and my_rank == 0) or comm is None:
             print(f"\nFinished sampling in {gauss_nuts_smcs.run_time} seconds")
 
         forward_kernel = NUTSProposal(
@@ -529,6 +534,8 @@ def main(comm, my_rank):
             integrator=integrator,
             rng=rng,
         )
+
+        fp_lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
         fp_nuts_smcs = HMCSMCSampler(
             K=K,
@@ -545,10 +552,10 @@ def main(comm, my_rank):
 
         fp_nuts_smcs.sample()
 
-        if my_rank == 0:
+        if (comm is not None and my_rank == 0) or comm is None:
             print(f"\nFinished sampling in {fp_nuts_smcs.run_time} seconds")
 
-        if my_rank == 0:
+        if (comm is not None and my_rank == 0) or comm is None:
             ## Create NUTS plots
             # Plot mean estimates
             fig, ax = plt.subplots(num_rows, num_cols, figsize=(10, 10))
@@ -596,6 +603,7 @@ def main(comm, my_rank):
             ax.set_xlabel("Iteration")
             ax.set_ylabel("RMSE")
             ax.legend()
+            ax.set_yscale("log")
 
             plt.tight_layout()
             plt.savefig(f"{model_name}_nuts_mean_rmse.png")
@@ -645,6 +653,7 @@ def main(comm, my_rank):
             ax.set_ylabel("RMSE")
             fig.suptitle(f"NUTS RMSE of Estimated Standard Deviation")
             ax.legend()
+            ax.set_yscale("log")
 
             plt.tight_layout()
 

@@ -82,7 +82,7 @@ class HMCProposal:
             x_prime[~accepted] = x_cond[~accepted]
             v_prime[~accepted] = v_cond[~accepted]
 
-        return x_prime, v_prime, T
+        return x_prime, v_cond, v_prime
 
     def logpdf(self, v):
         """
