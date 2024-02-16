@@ -133,10 +133,7 @@ def main():
             rng=rng,
         )
 
-        rw_smcs.sample(
-            save_samples=True,
-            trace_ancestors=True,
-        )
+        rw_smcs.sample()
 
         print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
 
