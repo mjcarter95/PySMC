@@ -71,7 +71,6 @@ class RWSMCSampler(SMCBase):
         self,
         resample=True,
         uniform_initial_weights=False,
-        rejected_samples=False,
         save_samples=False,
         trace_ancestors=False,
         show_progress=True,
@@ -83,7 +82,6 @@ class RWSMCSampler(SMCBase):
             resample: Whether to resample at each iteration.
             mh_weights: Whether to use Metropolis-Hastings weights.
             uniform_initial_weights: Whether to use uniform initial weights.
-            rejected_samples: Whether to save the rejected samples.
             save_samples: Whether to save the samples drawn at each iteration.
             trace_ancestors: Whether to save the ancestor indices from resampling (NOTE: must be run sequentially for now).
             show_progress: Whether to show the progress bar.
@@ -103,11 +101,6 @@ class RWSMCSampler(SMCBase):
         # Matrices to hold the new samples and weights
         x_new = np.zeros([self.N_local, self.target.dim])
         logw_new = np.zeros(self.N_local)
-
-        # Matrices to hold rejected samples and weights if required
-        if rejected_samples:
-            rejected_x = np.zeros([self.N_local, self.target.dim])
-            rejected_logw = np.zeros(self.N_local)
 
         # Initialise SMC sampler
         x, logw, phi_old, phi_new = self.initialise_sampler(uniform_initial_weights)
@@ -145,16 +138,7 @@ class RWSMCSampler(SMCBase):
                     self.recycling_constant[k] = self.recycling.constant(logw, wn_old, None, None, k)
 
             # Estimate the mean and variance of the target distribution
-            if rejected_samples and k > 0:
-                _wn, _log_likelihood = self.normalise_weights(
-                    np.hstack([logw, rejected_logw])
-                )
-                _x = np.vstack([x, rejected_x])
-                self.mean_estimate[k], self.variance_estimate[k] = self.estimate(
-                    _x, _wn
-                )
-            else:
-                self.mean_estimate[k], self.variance_estimate[k] = self.estimate(x, wn)
+            self.mean_estimate[k], self.variance_estimate[k] = self.estimate(x, wn)
 
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
@@ -187,11 +171,6 @@ class RWSMCSampler(SMCBase):
                     or not self.comm
                 ):
                     print(f"Temperature at iteration {k}: {phi_new}")
-
-            # Extract the rejected samples and logw from x_new and logw
-            if rejected_samples:
-                rejected_x = x_new[np.all(x_new == x, axis=1)]
-                rejected_logw = logw[np.all(x_new == x, axis=1)]
 
             # Calculate the new weights
             logw_new = self.lkernel.update_weights(logw, x, x_new, phi_old=phi_old, phi_new=phi_new)
