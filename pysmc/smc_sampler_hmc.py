@@ -68,8 +68,6 @@ class HMCSMCSampler(SMCBase):
 
     def sample(
         self,
-        resample=True,
-        uniform_initial_weights=False,
         save_samples=False,
         trace_ancestors=False,
         show_progress=True,
@@ -78,9 +76,6 @@ class HMCSMCSampler(SMCBase):
         Sample from the target distribution using an SMC sampler.
 
         Args:
-            resample: Whether to resample at each iteration.
-            mh_weights: Whether to use Metropolis-Hastings weights.
-            uniform_initial_weights: Whether to use uniform initial weights.
             save_samples: Whether to save the samples drawn at each iteration.
             trace_ancestors: Whether to save the ancestor indices from resampling (NOTE: must be run sequentially for now).
             show_progress: Whether to show the progress bar.
@@ -103,7 +98,7 @@ class HMCSMCSampler(SMCBase):
         v_new = np.zeros([self.N_local, self.target.dim])
 
         # Initialise SMC sampler
-        x, logw, phi_old, phi_new = self.initialise_sampler(uniform_initial_weights)
+        x, logw, phi_old, phi_new = self.initialise_sampler()
 
         # Save initial samples
         if save_samples:
@@ -145,7 +140,7 @@ class HMCSMCSampler(SMCBase):
 
             # Calculate the effective sample size and resample if necessary
             self.ess[k] = self.calculate_ess(wn)
-            if resample and self.ess[k] < self.N / 2:
+            if self.ess[k] < self.N / 2:
                 if self.verbose and (
                     (self.comm and self.comm.rank == 0)
                     or not self.comm
