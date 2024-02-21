@@ -31,5 +31,4 @@ class AsymptoticLKernel:
         else:
             logw_new = logw
 
-
         return logw_new
