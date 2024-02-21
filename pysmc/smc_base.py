@@ -117,12 +117,9 @@ class SMCBase:
                 print(f"Initial temperature: {phi_new}")
 
         # Calculate the initial weights
-        if uniform_initial_weights:
-            logw = np.zeros(self.N) - np.log(self.N)
-        else:
-            p_logpdf_x = self.target.logpdf(x, phi=phi_new)
-            q0_logpdf_x = self.sample_proposal.logpdf(x)
-            logw = p_logpdf_x - q0_logpdf_x
+        p_logpdf_x = self.target.logpdf(x, phi=phi_new)
+        q0_logpdf_x = self.sample_proposal.logpdf(x)
+        logw = p_logpdf_x - q0_logpdf_x
     
         return x, logw, phi_old, phi_new
 
