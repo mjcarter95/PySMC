@@ -68,9 +68,7 @@ class SMCBase:
             self.N_local = self.N
 
         if self.lkernel == None:
-            self.lkernel = AsymptoticLKernel(
-                self.target, self.tempering, mh_weights=False
-            )
+            self.lkernel = AsymptoticLKernel(self.target, self.tempering)
             warnings.warn("Warning: No L-kernel specified. Using asymptotic L-kernel.")
 
         if self.lkernel == "asymptotic" and self.forward_kernel.accept_reject == False:
