@@ -68,11 +68,11 @@ class HMCProposal:
         grad_x = self.target.logpdfgrad(x_cond, phi=phi)
 
         # Take leapfrog steps
-        x_prime, v_prime, grad_x_prime = self.integrator.step(x_cond, v_cond, grad_x)
+        x_prime, v_prime, grad_x_prime = self.integrator.step(x_cond, v_cond, grad_x, phi=phi)
 
         for _ in range(1, num_steps):
             x_prime, v_prime, grad_x_prime = self.integrator.step(
-                x_prime, v_prime, grad_x_prime
+                x_prime, v_prime, grad_x_prime, phi=phi
             )
 
         if self.accept_reject:
