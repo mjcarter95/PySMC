@@ -17,6 +17,7 @@ class SMCState:
         self.normalised_weights = normalised_weights
         self.executor = executor
 
+        self._phi = 1.0
         self._num_particles = positions.shape[0]
 
     @property
@@ -27,6 +28,17 @@ class SMCState:
     @property
     def num_particles(self):
         return self._num_particles
+
+    def update_samples(self, target, positions, momenta):
+        self.positions = positions
+        self.momenta = momenta
+        self.log_pdfs = target.logpdf(positions)
+        self.log_pdf_grads = target.logpdfgrad(positions)
+
+    def update_weights(self, log_weights, log_normalising_constant, normalised_weights):
+        self.log_weights = log_weights
+        self.log_normalising_constant = log_normalising_constant
+        self.normalised_weights = normalised_weights
 
     def copy(self):
         return SMCState(

@@ -17,7 +17,7 @@ class SequentialExecutor(ExecutorBase):
         return np.sum(x)
 
     def weighted_sum(self, x, w):
-        return np.sum(x * w)
+        return w.T @ x
 
     def gather(self, x):
         return x

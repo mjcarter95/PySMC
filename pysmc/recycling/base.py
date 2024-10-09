@@ -12,7 +12,7 @@ class RecyclingBase:
     """
 
     def __init__(self, K: int, target, comm=None):
-        self.K = K + 1
+        self.K = K
         self.target = target
         self.comm = comm
 

@@ -1,7 +1,8 @@
 import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
-from .utils import rw_accept_reject
+from pysmc.state import SMCState
+from pysmc.proposal.utils import rw_accept_reject
 
 
 class RandomWalkProposal:
@@ -15,17 +16,17 @@ class RandomWalkProposal:
     """
 
     def __init__(
-        self, target, cov: float = 1.0, accept_reject: bool = False, rng=np.random.default_rng()
+        self, target, cov: float = 1.0, rng=np.random.default_rng()
     ):
         self.target = target  # Target distribution of interest
         self.cov = cov  # Covariance of the Gaussian noise
-        self.accept_reject = accept_reject  # Whether to accept or reject the proposed sample
         self.rng = rng  # Random number generator
 
-        cov_matrix = np.multiply(np.eye(self.target.dim), self.cov)
-        self.dist = multivariate_normal(np.zeros(self.target.dim), cov_matrix, seed=self.rng)
+        _cov_matrix = np.multiply(np.eye(self.target.dim), self.cov)
 
-    def rvs(self, x_cond, N: int, phi: float = 1.0):
+        self._dist = multivariate_normal(np.zeros(self.target.dim), _cov_matrix, seed=self.rng)
+
+    def propose(self, smc_state: SMCState, phi: float = 1.0) -> SMCState:
         """
         Description:
             Propogate a set of samples using Gaussian random walk.
@@ -38,21 +39,21 @@ class RandomWalkProposal:
             x_prime: Updated particle positions.
         """
 
-        # Propose a new sample
-        N = len(x_cond)
-        rnd_values = self.dist.rvs(N)
+        # Propagate the particles
+        x_proposed = self.rvs(smc_state.num_particles, smc_state.positions)
+
+        # Return updated SMC state
+        new_smc_state = smc_state.copy()
+        new_smc_state.update_samples(self.target, x_proposed, np.zeros_like(x_proposed))
+
+        return new_smc_state
+
+    def rvs(self, N, x_cond):
+        rnd_values = self._dist.rvs(N)
         if self.target.dim == 1:
             rnd_values = rnd_values[:, np.newaxis]
-        x_proposed = x_cond + rnd_values
 
-        if self.accept_reject:
-            accepted = rw_accept_reject(
-                self.target.logpdf, self.logpdf, x_cond, x_proposed, phi=phi, rng=self.rng
-            )
-
-            x_proposed[~accepted] = x_cond[~accepted]
-    
-        return x_proposed
+        return x_cond + rnd_values
 
     def logpdf(self, x, x_new):
         """
@@ -67,4 +68,4 @@ class RandomWalkProposal:
             log_prob: Log probability of the forward kernel.
         """
 
-        return self.dist.logpdf(x_new - x)
+        return self._dist.logpdf(x_new - x)

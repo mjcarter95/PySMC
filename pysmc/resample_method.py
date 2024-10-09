@@ -25,10 +25,8 @@ class MultinomialResample:
         log_pdfs = smc_state.log_pdfs[resampled_indices]
         log_pdf_grads = smc_state.log_pdf_grads[resampled_indices]
         log_weights = np.zeros(smc_state.num_particles)
-        log_normalising_constant = smc_state.log_normalising_constant
+        log_normalising_constant = 1.0
         normalised_weights = np.full(smc_state.num_particles, 1 / smc_state.num_particles)
-
-        print("Resampled!")
 
         return SMCState(
             positions=positions,
