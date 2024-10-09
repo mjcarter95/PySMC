@@ -1,13 +1,13 @@
 import autograd.numpy as np
 
 from scipy.special import logsumexp
-from pysmc.executor.sequential import Sequential
+from pysmc.executor.sequential import SequentialExecutor
 
 
 class SMCState:
     """Class to store the particles and their associated quantities."""
 
-    def __init__(self, positions, momenta, log_pdfs, log_pdf_grads, log_weights, log_normalising_constant, normalised_weights, executor=None):
+    def __init__(self, positions, momenta, log_pdfs, log_pdf_grads, log_weights, log_normalising_constant, normalised_weights, executor=SequentialExecutor()):
         self.positions = positions
         self.momenta = momenta
         self.log_pdfs = log_pdfs
@@ -15,9 +15,6 @@ class SMCState:
         self.log_weights = log_weights
         self.log_normalising_constant = log_normalising_constant
         self.normalised_weights = normalised_weights
-
-        if executor is None:
-            executor = Sequential()
         self.executor = executor
 
     @property
