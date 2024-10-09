@@ -1,20 +1,18 @@
 import autograd.numpy as np
 
-from time import time
+from tqdm import tqdm
 
 from pysmc.smc_base import SMCBase
 from pysmc.importance_sampling import estimate_moments
 
 
 class SMCSampler(SMCBase):
-    def sample(self, num_iters, verbose=False):
+    def sample(self, initial_state, num_iters, verbose=False):
+        new_smc_state = initial_state.copy()
 
-        start_time = time()
+        for k in tqdm(range(num_iters), "Sampling"):
+            old_smc_state = new_smc_state.copy()
 
-        old_smc_state = self.smc_state.copy()
-
-        for k in range(num_iters):
-            print(F"SMC Iteration: {k}; ESS: {old_smc_state.ess}")
             # Resample if needed
             new_smc_state = self.resample_method.resample_if_required(old_smc_state)
 
@@ -26,7 +24,5 @@ class SMCSampler(SMCBase):
 
             # TO DO: Estimate moments
 
-            old_smc_state = new_smc_state.copy()
-
         # Set final state
-        self.smc_state = new_smc_state
+        return new_smc_state
