@@ -1,9 +1,7 @@
 import autograd.numpy as np
 
-from scipy.special import logsumexp
 
-
-def normalise_weights(log_weights):
+def normalise_weights(log_weights, executor):
     """
     Description:
         Normalise the log weights to avoid numerical underflow.
@@ -16,13 +14,13 @@ def normalise_weights(log_weights):
     """
 
     indices = np.isfinite(log_weights)
-    normalising_constant = logsumexp(log_weights[indices])
+    normalising_constant = executor.logsumexp(log_weights[indices])
     normalised_log_weights = log_weights - normalising_constant
 
     return normalised_log_weights, normalising_constant
 
 
-def estimate_moments(target, smc_state):
+def estimate_moments(target, smc_state, executor):
     """
     Description:
         Importance sampling estimate of the mean and variance of the
@@ -42,7 +40,7 @@ def estimate_moments(target, smc_state):
     else:
         x_constrained = smc_state.particles.copy()
 
-    mean = smc_state.normalised_weights.T @ x_constrained
-    var = smc_state.normalised_weights.T @ np.square(x_constrained - mean)
+    mean = executor.weighted_sum(x_constrained, smc_state.normalised_weights)
+    var = executor.weighted_sum(np.square(x_constrained - mean), smc_state.normalised_weights)
 
     return mean, var
