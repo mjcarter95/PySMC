@@ -5,7 +5,7 @@ from scipy.special import logsumexp
 from pysmc.executor.base import ExecutorBase
 
 
-class Sequential(ExecutorBase):
+class SequentialExecutor(ExecutorBase):
     def __init__(self):
         self.P = 1
         self.rank = 0

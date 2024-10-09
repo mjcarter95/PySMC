@@ -14,8 +14,8 @@ def normalise_weights(log_weights, executor):
     """
 
     indices = np.isfinite(log_weights)
-    normalising_constant = executor.logsumexp(log_weights[indices])
-    normalised_log_weights = log_weights - normalising_constant
+    log_normalising_constant = executor.logsumexp(log_weights[indices])
+    normalised_log_weights = np.exp(log_weights - log_normalising_constant)
 
     return normalised_log_weights, normalising_constant
 
