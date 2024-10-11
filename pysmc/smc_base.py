@@ -3,7 +3,7 @@ import autograd.numpy as np
 from abc import ABC, abstractmethod
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.resample_method import MultinomialResample
+from pysmc.resampling import MultinomialResampling
 from pysmc.importance_sampling import WeightUpdater
 
 
@@ -14,7 +14,7 @@ class SMCBase(ABC):
         self.lkernel = lkernel  # L-kernel distribution
         self.executor = executor # Executor (Sequential, MPI)
 
-        self.resample_method = MultinomialResample()
+        self.resample_method = MultinomialResampling()
         self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 
     @abstractmethod

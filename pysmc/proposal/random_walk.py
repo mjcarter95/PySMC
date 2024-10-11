@@ -43,10 +43,9 @@ class RandomWalkProposal:
         x_proposed = self.rvs(smc_state.num_particles, smc_state.positions)
 
         # Return updated SMC state
-        new_smc_state = smc_state.copy()
-        new_smc_state.update_samples(self.target, x_proposed, np.zeros_like(x_proposed))
+        smc_state.update_samples(x_proposed, np.zeros_like(x_proposed))
 
-        return new_smc_state
+        return smc_state
 
     def rvs(self, N, x_cond):
         rnd_values = self._dist.rvs(N)

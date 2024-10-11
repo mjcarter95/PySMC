@@ -57,20 +57,20 @@ class WeightUpdater:
         self.lkernel = lkernel
         self.executor = executor
 
-    def asymptotic_update(self, old_smc_state, new_smc_state):
+    def asymptotic_update(self, smc_state):
         return
 
-    def update(self, old_smc_state, new_smc_state):
+    def update(self, smc_state):
         if isinstance(self.lkernel, ForwardLKernel) and isinstance(self.proposal, RandomWalkProposal):
             new_log_weights = (
-                old_smc_state.log_weights
-                + new_smc_state.log_pdfs
-                - old_smc_state.log_pdfs
+                smc_state.log_weights
+                + smc_state.log_pdfs
+                - smc_state.log_pdfs_old
             )
         else:
             raise NotImplementedError("Unknown L-kernel type")
 
         normalised_weights, log_normalising_constant = normalise_weights(new_log_weights, self.executor)
-        new_smc_state.update_weights(new_log_weights, log_normalising_constant, normalised_weights)
+        smc_state.update_weights(new_log_weights, log_normalising_constant, normalised_weights)
 
-        return new_smc_state
+        return smc_state
