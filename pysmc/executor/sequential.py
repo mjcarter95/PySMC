@@ -6,10 +6,6 @@ from pysmc.executor.base import ExecutorBase
 
 
 class SequentialExecutor(ExecutorBase):
-    def __init__(self):
-        self.P = 1
-        self.rank = 0
-
     def max(self, x):
         return np.max(x)
 

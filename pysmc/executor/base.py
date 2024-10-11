@@ -1,7 +1,7 @@
 class ExecutorBase:
-    def __init__(self, P=1, rank=0):
-        self.P = P
-        self.rank = rank
+    def __init__(self):
+        self.num_procs = 1
+        self.rank = 0
 
     def max(self, x):
         pass
