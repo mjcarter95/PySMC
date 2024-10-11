@@ -15,30 +15,33 @@ class InitialiserBase(ABC):
         self.executor = executor
 
     @abstractmethod
-    def init(self, N) -> SMCState:
+    def init(self, num_particles) -> SMCState:
         pass
 
 
 class UniformInitialiser(InitialiserBase):
-    def init(self, N) -> SMCState:
-        positions = uniform.rvs(size=(N, self.target.dim))
-        momenta = np.zeros_like(positions)
-        log_pdfs = self.target.logpdf(positions)
-        log_pdf_grads = self.target.logpdfgrad(positions)
-        log_weights = np.zeros(N)
-        log_normalising_constant = 0.0
-        normalised_weights = np.ones(N) / N
+    def init(self, num_particles) -> SMCState:
+        smc_state = SMCState(self.target, num_particles, self.executor)
+        smc_state.positions = uniform.rvs(size=(smc_state.num_particles_local, self.target.dim))
+        smc_state.momenta = np.zeros_like(smc_state.positions)
+        smc_state.log_pdfs = self.target.logpdf(smc_state.positions)
+        smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions)
+        smc_state.log_weights = np.zeros(num_particles_local)
+        smc_state.log_normalising_constant = 0.0
+        smc_state.normalised_weights = np.ones(smc_state.num_particles_local) / num_particles
 
-        return SMCState(positions, momenta, log_pdfs, log_pdf_grads, log_weights, log_normalising_constant, normalised_weights)
+        return smc_state
+
 
 
 class GaussianInitialiser(InitialiserBase):
-    def init(self, N) -> SMCState:
-        positions = multivariate_normal.rvs(mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim), size=N)
-        momenta = np.zeros_like(positions)
-        log_pdfs = self.target.logpdf(positions)
-        log_pdf_grads = self.target.logpdfgrad(positions)
-        log_weights = log_pdfs - multivariate_normal.logpdf(positions, mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim))
-        normalised_weights, log_normalising_constant = normalise_weights(log_weights, self.executor)
-
-        return SMCState(positions, momenta, log_pdfs, log_pdf_grads, log_weights, log_normalising_constant, normalised_weights)
+    def init(self, num_particles) -> SMCState:
+        smc_state = SMCState(self.target, num_particles, self.executor)
+        smc_state.positions = multivariate_normal.rvs(mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim), size=smc_state.num_particles_local)
+        smc_state.momenta = np.zeros_like(smc_state.positions)
+        smc_state.log_pdfs = self.target.logpdf(smc_state.positions)
+        smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions)
+        smc_state.log_weights = smc_state.log_pdfs - multivariate_normal.logpdf(smc_state.positions, mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim))
+        smc_state.normalised_weights, smc_state.log_normalising_constant = normalise_weights(smc_state.log_weights, self.executor)
+        
+        return smc_state
