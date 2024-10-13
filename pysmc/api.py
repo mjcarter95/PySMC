@@ -4,10 +4,11 @@ from abc import ABC, abstractmethod
 from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.initialise import GaussianInitialiser
+from pysmc.initialise import UniformInitialiser, GaussianInitialiser
 from pysmc.smc_sampler import SMCSampler
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.random_walk import RandomWalkProposal
+from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
+from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
 from pysmc.proposal.hmc import HMCProposal
 
 
@@ -37,7 +38,7 @@ class SamplerAPI(BaseAPI):
         return final_state
 
 
-class RWSMCSamplerAPI(BaseAPI):
+class RWSMCSampler(BaseAPI):
     def __init__(self, target, proposal_args=None, lkernel=None, executor=SequentialExecutor()):
         self.target = target
         self.lkernel = lkernel
@@ -45,7 +46,7 @@ class RWSMCSamplerAPI(BaseAPI):
 
         # Create forward kernel
         if proposal_args is None:
-            proposal_args = {"step_size": 1.0}
+            proposal_args = {"cov": 1.0}
         forward_kernel = RandomWalkProposal(target=target, **proposal_args)
 
         # Create L-kernel
@@ -65,7 +66,7 @@ class RWSMCSamplerAPI(BaseAPI):
         return self.sampler.run(num_samples, num_iters, verbose)
 
 
-class HMCSMCSamplerAPI(BaseAPI):
+class HMCSMCSampler(BaseAPI):
     def __init__(self, target, proposal_args=None, lkernel=None, executor=SequentialExecutor()):
         self.target = target
         self.lkernel = lkernel
@@ -92,4 +93,30 @@ class HMCSMCSamplerAPI(BaseAPI):
 
     def run(self, num_samples, num_iters, verbose=False):
         print(f"Running HMC SMC sampler with {num_samples} samples and {num_iters} iterations.")
+        return self.sampler.run(num_samples, num_iters, verbose)
+
+
+class RWParallelMCMC(BaseAPI):
+    def __init__(self, target, proposal_args=None, executor=SequentialExecutor()):
+        self.target = target
+        self.executor = executor
+
+        # Create forward kernel
+        if proposal_args is None:
+            proposal_args = {"cov": 1.0}
+        forward_kernel = RWProposalAcceptReject(target=target, **proposal_args)
+
+        # Create L-kernel
+        lkernel = AsymptoticLKernel()
+
+        # Create sampler
+        self.sampler = SamplerAPI(
+            initialiser=UniformInitialiser,
+            initialiser_args={"target": target, "proposal": forward_kernel},
+            sampler=SMCSampler,
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel},
+            executor=executor
+        )
+
+    def run(self, num_samples, num_iters, verbose=False):
         return self.sampler.run(num_samples, num_iters, verbose)

@@ -1,7 +1,7 @@
 import autograd.numpy as np
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.proposal.random_walk import RandomWalkProposal
+from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 
@@ -59,7 +59,7 @@ class WeightUpdater:
         self.executor = executor
 
     def forward_kernel_update(self, smc_state):
-        if isinstance(self.proposal, RandomWalkProposal):
+        if isinstance(self.proposal, RWProposal) or isinstance(self.proposal, RWProposalAcceptReject):
             lkernel_lpdf = 1.0
             proposal_lpdf = 1.0
         else:

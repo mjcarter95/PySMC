@@ -5,7 +5,7 @@ from pysmc.state import SMCState
 from pysmc.proposal.utils import rw_accept_reject
 
 
-class RandomWalkProposal:
+class RWProposal:
     """Random Walk Proposal
 
     Propagate samples using a Gaussian random walk proposal.
@@ -68,3 +68,34 @@ class RandomWalkProposal:
         """
 
         return self._dist.logpdf(x_new - x)
+
+
+class RWProposalAcceptReject(RWProposal):
+    def __init__(self, target, cov: float = 1.0, rng=np.random.default_rng()):
+        super().__init__(target, cov, rng)
+
+    def propose(self, smc_state: SMCState) -> SMCState:
+        """
+        Description:
+            Propogate a set of samples using Gaussian random walk.
+
+        Args:
+            x_cond: Current particle positions.
+            N: Number of particles to sample.
+
+        Returns:
+            x_prime: Updated particle positions.
+        """
+
+        x_proposed = self.rvs(smc_state.num_particles, smc_state.positions)
+
+        accepted = rw_accept_reject(
+            self.target.logpdf, self.logpdf, smc_state.positions, x_proposed, phi=smc_state.phi, rng=self.rng
+        )
+
+        x_proposed[~accepted] = smc_state.positions[~accepted]
+
+        # Update the state
+        smc_state.update_samples(x_proposed, np.zeros_like(x_proposed))
+
+        return smc_state
