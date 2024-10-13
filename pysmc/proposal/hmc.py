@@ -90,9 +90,9 @@ class HMCProposalAcceptReject(HMCProposal):
             rng=self.rng,
         )
 
-        x_prime = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
-        momenta_prime = np.where(accepted[:, np.newaxis], smc_state.momenta, smc_state.momenta_old)
-
-        smc_state.update_samples(x_prime, momenta_prime)
+        smc_state.positions = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
+        smc_state.momenta = np.where(accepted[:, np.newaxis], smc_state.momenta, smc_state.momenta_old)
+        smc_state.log_pdfs = np.where(accepted, smc_state.log_pdfs, smc_state.log_pdfs_old)
+        smc_state.log_pdf_grads = np.where(accepted[:, np.newaxis], smc_state.log_pdf_grads, smc_state.log_pdf_grads_old)
 
         return smc_state

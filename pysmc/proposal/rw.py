@@ -87,15 +87,13 @@ class RWProposalAcceptReject(RWProposal):
             x_prime: Updated particle positions.
         """
 
-        x_proposed = self.rvs(smc_state.num_particles, smc_state.positions)
+        smc_state = super().propose(smc_state)
 
         accepted = rw_accept_reject(
-            self.target.logpdf, self.logpdf, smc_state.positions, x_proposed, phi=smc_state.phi, rng=self.rng
+            self.target.logpdf, self.logpdf, smc_state.positions_old, smc_state.positions, phi=smc_state.phi, rng=self.rng
         )
 
-        x_proposed[~accepted] = smc_state.positions[~accepted]
-
-        # Update the state
-        smc_state.update_samples(x_proposed, np.zeros_like(x_proposed))
+        smc_state.positions = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
+        smc_state.log_pdfs = np.where(accepted, smc_state.log_pdfs, smc_state.log_pdfs_old)
 
         return smc_state
