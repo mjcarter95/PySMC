@@ -1,11 +1,14 @@
 import autograd.numpy as np
 
 from abc import ABC, abstractmethod
+from scipy.stats import multivariate_normal
+
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.initialise import GaussianInitialiser
 from pysmc.smc_sampler import SMCSampler
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.random_walk import RandomWalkProposal
+from pysmc.proposal.hmc import HMCProposal
 
 
 
@@ -35,12 +38,17 @@ class SamplerAPI(BaseAPI):
 
 
 class RWSMCSamplerAPI(BaseAPI):
-    def __init__(self, target, lkernel=None, executor=SequentialExecutor()):
+    def __init__(self, target, proposal_args=None, lkernel=None, executor=SequentialExecutor()):
         self.target = target
         self.lkernel = lkernel
         self.executor = executor
 
-        forward_kernel = RandomWalkProposal(target=target, cov=1.0)
+        # Create forward kernel
+        if proposal_args is None:
+            proposal_args = {"step_size": 1.0}
+        forward_kernel = RandomWalkProposal(target=target, **proposal_args)
+
+        # Create L-kernel
         if lkernel is None:
             lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
@@ -54,4 +62,34 @@ class RWSMCSamplerAPI(BaseAPI):
         )
 
     def run(self, num_samples, num_iters, verbose=False):
+        return self.sampler.run(num_samples, num_iters, verbose)
+
+
+class HMCSMCSamplerAPI(BaseAPI):
+    def __init__(self, target, proposal_args=None, lkernel=None, executor=SequentialExecutor()):
+        self.target = target
+        self.lkernel = lkernel
+        self.executor = executor
+
+        # Create forward kernel
+        if proposal_args is None:
+            proposal_args = {"step_size": 0.5, "num_steps": 5}
+        momentum_proposal = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
+        forward_kernel = HMCProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
+
+        # Create L-kernel
+        if lkernel is None:
+            lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
+
+        # Create sampler
+        self.sampler = SamplerAPI(
+            initialiser=GaussianInitialiser,
+            initialiser_args={"target": target, "proposal": forward_kernel},
+            sampler=SMCSampler,
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel},
+            executor=executor
+        )
+
+    def run(self, num_samples, num_iters, verbose=False):
+        print(f"Running HMC SMC sampler with {num_samples} samples and {num_iters} iterations.")
         return self.sampler.run(num_samples, num_iters, verbose)

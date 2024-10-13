@@ -2,6 +2,7 @@ import autograd.numpy as np
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.proposal.random_walk import RandomWalkProposal
+from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 
 
@@ -57,18 +58,29 @@ class WeightUpdater:
         self.lkernel = lkernel
         self.executor = executor
 
-    def asymptotic_update(self, smc_state):
-        return
+    def forward_kernel_update(self, smc_state):
+        if isinstance(self.proposal, RandomWalkProposal):
+            lkernel_lpdf = 1.0
+            proposal_lpdf = 1.0
+        else:
+            lkernel_lpdf = self.lkernel.calculate_hmc(smc_state.momenta)
+            proposal_lpdf = self.proposal.logpdf(smc_state.momenta)
+
+        return lkernel_lpdf, proposal_lpdf
 
     def update(self, smc_state):
-        if isinstance(self.lkernel, ForwardLKernel) and isinstance(self.proposal, RandomWalkProposal):
-            new_log_weights = (
-                smc_state.log_weights
-                + smc_state.log_pdfs
-                - smc_state.log_pdfs_old
-            )
-        else:
-            raise NotImplementedError("Unknown L-kernel type")
+        if isinstance(self.lkernel, AsymptoticLKernel):
+            return smc_state
+        elif isinstance(self.lkernel, ForwardLKernel):
+            lkernel_lpdf, proposal_lpdf = self.forward_kernel_update(smc_state)
+
+        new_log_weights = (
+            smc_state.log_weights
+            + smc_state.log_pdfs
+            - smc_state.log_pdfs_old
+            + lkernel_lpdf
+            - proposal_lpdf
+        )
 
         normalised_weights, log_normalising_constant = normalise_weights(new_log_weights, self.executor)
         smc_state.update_weights(new_log_weights, log_normalising_constant, normalised_weights)

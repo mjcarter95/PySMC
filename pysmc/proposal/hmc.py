@@ -1,6 +1,6 @@
 import autograd.numpy as np
 
-from .utils import hmc_accept_reject
+from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 
 
 class HMCProposal:
@@ -23,66 +23,32 @@ class HMCProposal:
     def __init__(
         self,
         target,
-        num_steps: int,
         momentum_proposal,
-        integrator,
-        random_num_steps: bool = False,
-        accept_reject: bool = False,
+        step_size: float,
+        num_steps: int,
         rng = np.random.default_rng(),
     ):
         self.target = target
         self.num_steps = num_steps
         self.momentum_proposal = momentum_proposal
-        self.integrator = integrator
-        self.random_num_steps = random_num_steps
-        self.accept_reject = accept_reject
+        self.integrator = LeapfrogIntegrator(target, step_size, num_steps)
         self.rng = rng
 
-    def rvs(self, x_cond, phi: float = 1.0):
-        """
-        Description:
-            Propogate a set of samples using Hamiltonian Monte Carlo (HMC).
-
-        Args:
-            x_cond: Current particle positions.
-            v_cond: Current particle velocities.
-            grad_x: Current particle gradients.
-
-        Returns:
-            x_prime: Updated particle positions.
-            v_prime: Updated particle velocities.
-            T: Length of Leapfrog trajectories.
-        """
-
-        # Determine the number of leapfrog steps to take
-        if self.random_num_steps:
-            num_steps = int(np.ceil(self.rng.exponential(scale=self.num_steps)))
-        else:
-            num_steps = self.num_steps
-        T = num_steps * self.integrator.step_size
-
-        v_cond = self.momentum_proposal.rvs(x_cond.shape[0])
+    def propose(self, smc_state):
+        x_cond = smc_state.positions
+        momenta = self.momentum_proposal.rvs(smc_state.num_particles)
         if self.target.dim == 1:
-            v_cond = v_cond[:, np.newaxis]
+            momenta = momenta[:, np.newaxis]
+        smc_state.momenta = momenta
+        grad_x = smc_state.log_pdf_grads
 
-        grad_x = self.target.logpdfgrad(x_cond, phi=phi)
+        x_prime, momenta_prime, grad_x_prime = self.integrator.step(x_cond, momenta, grad_x)
+        for _ in range(1, self.num_steps):
+            x_prime, momenta_prime, grad_x_prime = self.integrator.step(x_prime, momenta_prime, grad_x_prime)
 
-        # Take leapfrog steps
-        x_prime, v_prime, grad_x_prime = self.integrator.step(x_cond, v_cond, grad_x, phi=phi)
+        smc_state.update_samples(x_prime, momenta_prime)
 
-        for _ in range(1, num_steps):
-            x_prime, v_prime, grad_x_prime = self.integrator.step(
-                x_prime, v_prime, grad_x_prime, phi=phi
-            )
-
-        if self.accept_reject:
-            accepted = np.array([False] * len(x_prime))
-            for i in range(len(x_prime)):
-                accepted[i] = hmc_accept_reject(self.target.logpdf, x_cond[i], x_prime[i], v_cond[i], v_prime[i], rng=self.rng)
-            x_prime[~accepted] = x_cond[~accepted]
-            v_prime[~accepted] = v_cond[~accepted]
-
-        return x_prime, v_cond, v_prime
+        return smc_state
 
     def logpdf(self, v):
         """

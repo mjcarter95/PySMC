@@ -35,7 +35,7 @@ class ForwardLKernel:
 
         raise NotImplementedError("Random walk proposal not implemented for Forward Kernel L Kernel")
 
-    def calculate_hmc(self, v_new, _):
+    def calculate_hmc(self, v_new):
         """
         Description:
             Calculate the Forward Kernel approximation of the optimal L-kernel

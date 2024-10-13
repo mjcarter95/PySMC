@@ -26,7 +26,7 @@ class RandomWalkProposal:
 
         self._dist = multivariate_normal(np.zeros(self.target.dim), _cov_matrix, seed=self.rng)
 
-    def propose(self, smc_state: SMCState, phi: float = 1.0) -> SMCState:
+    def propose(self, smc_state: SMCState) -> SMCState:
         """
         Description:
             Propogate a set of samples using Gaussian random walk.

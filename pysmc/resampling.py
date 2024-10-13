@@ -14,7 +14,7 @@ class MultinomialResampling:
         if smc_state.ess < 0.5 * smc_state.num_particles:
             return self._resample(smc_state)
 
-        return smc_state.copy()
+        return smc_state
 
     def _resample(self, smc_state):
         indices = np.linspace(0, smc_state.num_particles - 1, smc_state.num_particles, dtype=int)
