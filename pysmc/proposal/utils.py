@@ -13,19 +13,24 @@ def rw_accept_reject(target_logpdf, forward_kernel_logpdf, x_cond, x_proposed, p
         - forward_kernel_logpdf(x_proposed, x_cond)
     )
 
-    # Accept or reject the proposed sample
+    # Accept or reject the proposed samples
     accepted = np.log(rng.uniform(size=N)) < log_acceptance_ratio
 
     return accepted
 
 
-def hmc_accept_reject(target_lpdf, x, x_prime, v, v_prime, phi=1.0, rng=np.random.default_rng()):
-    with np.errstate(all='ignore'):
-        U = target_lpdf(x_prime, phi=phi) - (0.5 * np.dot(v_prime, v_prime))
-        K = target_lpdf(x, phi=phi) - (0.5 * np.dot(v, v))
-        acceptance_ratio = np.exp(U - K)
-        acceptance_probability = min(1., acceptance_ratio)
+def hmc_accept_reject(target_lpdf, x, x_prime, r, r_prime, phi=1.0, rng=np.random.default_rng()):
+    N = len(x)
 
-        if rng.uniform() >  acceptance_probability or np.any(np.isinf(x_prime)):
-            return False
-        return True
+    # Calculate the Hamiltonian
+    H1 = target_lpdf(x_prime, phi=phi) - (0.5 * np.einsum('ij,ij->i', r_prime, r_prime))
+    H0 = target_lpdf(x, phi=phi) - (0.5 * np.einsum('ij,ij->i', r, r))
+
+    # Calculate the acceptanace rate and probability
+    acceptance_ratio = np.exp(H1 - H0)
+    acceptance_probability = np.minimum(1., acceptance_ratio)
+
+    # Accept or reject the proposed samples
+    accepted = rng.uniform(size=N) <  acceptance_probability
+
+    return accepted

@@ -1,6 +1,7 @@
 import autograd.numpy as np
 
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
+from pysmc.proposal.utils import hmc_accept_reject
 
 
 class HMCProposal:
@@ -63,3 +64,35 @@ class HMCProposal:
         """
 
         return self.momentum_proposal.logpdf(v)
+
+
+class HMCProposalAcceptReject(HMCProposal):
+    def __init__(
+        self,
+        target,
+        momentum_proposal,
+        step_size: float,
+        num_steps: int,
+        rng = np.random.default_rng(),
+    ):
+        super().__init__(target, momentum_proposal, step_size, num_steps, rng)
+
+    def propose(self, smc_state):
+        smc_state = super().propose(smc_state)
+
+        accepted = hmc_accept_reject(
+            self.target.logpdf,
+            smc_state.positions_old,
+            smc_state.positions,
+            smc_state.momenta_old,
+            smc_state.momenta,
+            phi=smc_state.phi,
+            rng=self.rng,
+        )
+
+        x_prime = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
+        momenta_prime = np.where(accepted[:, np.newaxis], smc_state.momenta, smc_state.momenta_old)
+
+        smc_state.update_samples(x_prime, momenta_prime)
+
+        return smc_state

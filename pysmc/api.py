@@ -9,7 +9,7 @@ from pysmc.smc_sampler import SMCSampler
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
-from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.hmc import HMCProposal, HMCProposalAcceptReject
 
 
 
@@ -105,6 +105,33 @@ class RWParallelMCMC(BaseAPI):
         if proposal_args is None:
             proposal_args = {"cov": 1.0}
         forward_kernel = RWProposalAcceptReject(target=target, **proposal_args)
+
+        # Create L-kernel
+        lkernel = AsymptoticLKernel()
+
+        # Create sampler
+        self.sampler = SamplerAPI(
+            initialiser=UniformInitialiser,
+            initialiser_args={"target": target, "proposal": forward_kernel},
+            sampler=SMCSampler,
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel},
+            executor=executor
+        )
+
+    def run(self, num_samples, num_iters, verbose=False):
+        return self.sampler.run(num_samples, num_iters, verbose)
+
+
+class HMCParallelMCMC(BaseAPI):
+    def __init__(self, target, proposal_args=None, executor=SequentialExecutor()):
+        self.target = target
+        self.executor = executor
+
+        # Create forward kernel
+        if proposal_args is None:
+            proposal_args = {"step_size": 0.5, "num_steps": 5}
+        momentum_proposal = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
+        forward_kernel = HMCProposalAcceptReject(target=target, momentum_proposal=momentum_proposal, **proposal_args)
 
         # Create L-kernel
         lkernel = AsymptoticLKernel()
