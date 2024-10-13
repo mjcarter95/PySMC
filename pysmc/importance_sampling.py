@@ -4,6 +4,7 @@ from pysmc.executor.sequential import SequentialExecutor
 from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 
 
 def normalise_weights(log_weights, executor=SequentialExecutor()):
@@ -68,11 +69,23 @@ class WeightUpdater:
 
         return lkernel_lpdf, proposal_lpdf
 
+    def gaussian_kernel_update(self, smc_state):
+        if isinstance(self.proposal, RWProposal) or isinstance(self.proposal, RWProposalAcceptReject):
+            lkernel_lpdf = self.lkernel.calculate_rw(smc_state.positions_old, smc_state.positions)
+            proposal_lpdf = self.proposal.logpdf(smc_state.positions_old, smc_state.positions)
+        else:
+            lkernel_lpdf = self.lkernel.calculate_hmc(smc_state.momenta, smc_state.positions)
+            proposal_lpdf = self.proposal.logpdf(smc_state.momenta)
+    
+        return lkernel_lpdf, proposal_lpdf
+
     def update(self, smc_state):
         if isinstance(self.lkernel, AsymptoticLKernel):
             return smc_state
         elif isinstance(self.lkernel, ForwardLKernel):
             lkernel_lpdf, proposal_lpdf = self.forward_kernel_update(smc_state)
+        elif isinstance(self.lkernel, GaussianApproxLKernel):
+            lkernel_lpdf, proposal_lpdf = self.gaussian_kernel_update(smc_state)
 
         new_log_weights = (
             smc_state.log_weights

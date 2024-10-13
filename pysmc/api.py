@@ -48,7 +48,7 @@ class RWSMCSampler(BaseAPI):
         # Create forward kernel
         if proposal_args is None:
             proposal_args = {"cov": 1.0}
-        forward_kernel = RandomWalkProposal(target=target, **proposal_args)
+        forward_kernel = RWProposal(target=target, **proposal_args)
 
         # Create L-kernel
         if lkernel is None:
@@ -93,7 +93,6 @@ class HMCSMCSampler(BaseAPI):
         )
 
     def run(self, num_samples, num_iters, verbose=False):
-        print(f"Running HMC SMC sampler with {num_samples} samples and {num_iters} iterations.")
         return self.sampler.run(num_samples, num_iters, verbose)
 
 
@@ -123,7 +122,6 @@ class NUTSSMCSampler(BaseAPI):
         )
 
     def run(self, num_samples, num_iters, verbose=False):
-        print(f"Running HMC SMC sampler with {num_samples} samples and {num_iters} iterations.")
         return self.sampler.run(num_samples, num_iters, verbose)
 
 

@@ -18,6 +18,9 @@ class SequentialExecutor(ExecutorBase):
     def gather(self, x):
         return x
 
+    def reduce(self, x):
+        return x
+
     def bcast(self, x):
         return x
 

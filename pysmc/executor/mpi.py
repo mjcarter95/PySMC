@@ -21,6 +21,9 @@ class MPIExecutor(ExecutorBase):
     def gather(self, x):
         return self.comm.allgather(x)
 
+    def reduce(self, x):
+        return self.comm.allreduce(x, op=MPI.SUM)
+
     def bcast(self, x):
         return self.comm.bcast(x, root=0)
 
