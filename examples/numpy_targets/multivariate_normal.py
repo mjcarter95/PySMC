@@ -44,13 +44,14 @@ def main():
 
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    lkernel = ForwardLKernel(target=target, momentum_proposal=momentum_proposal)
     recycling = ESSRecycling(K=K, target=target)
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
     forward_kernel = RandomWalkProposal(
         target=target,
     )
+
+    lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
     rw_smcs = RWSMCSampler(
         K=K,
@@ -63,7 +64,7 @@ def main():
         verbose=False,
     )
 
-    rw_smcs.sample(resample="centralised")
+    rw_smcs.sample()
 
     print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
     print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
@@ -75,6 +76,8 @@ def main():
         momentum_proposal=momentum_proposal,
         integrator=integrator,
     )
+
+    lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
     hmc_smcs = HMCSMCSampler(
         K=K,
@@ -98,6 +101,8 @@ def main():
         momentum_proposal=momentum_proposal,
         integrator=integrator,
     )
+
+    lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
     nuts_smcs = HMCSMCSampler(
         K=K,
