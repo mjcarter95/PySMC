@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.resampling import MultinomialResampling
-from pysmc.importance_sampling import WeightUpdater
+from pysmc.weight_updater import WeightUpdater
 
 
 class SMCBase(ABC):
