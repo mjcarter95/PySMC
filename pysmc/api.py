@@ -7,6 +7,7 @@ from pysmc.executor.sequential import SequentialExecutor
 from pysmc.initialise import UniformInitialiser, GaussianInitialiser
 from pysmc.smc_sampler import SMCSampler
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
 from pysmc.proposal.hmc import HMCProposal, HMCProposalAcceptReject
@@ -38,6 +39,12 @@ class SamplerAPI(BaseAPI):
 
         return final_state
 
+
+""" TO DO:
+    - Add docstrings
+    - Add type hints
+    - Add string inputs for lkernels etc.
+"""
 
 class RWSMCSampler(BaseAPI):
     def __init__(self, target, proposal_args=None, lkernel=None, executor=SequentialExecutor()):

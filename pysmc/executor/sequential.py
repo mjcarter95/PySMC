@@ -29,3 +29,9 @@ class SequentialExecutor(ExecutorBase):
 
     def cumsum(self, x):
         return np.cumsum(x)
+
+    def weighted_mean_covar(self, X, w):
+        mu = np.average(X, axis=0, weights=w)
+        cov = np.cov(X, rowvar=False, aweights=w)
+
+        return mu, cov

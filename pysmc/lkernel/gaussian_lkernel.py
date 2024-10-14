@@ -2,7 +2,6 @@ import numpy as np
 from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.utils import weighted_mean_covar
 
 
 class GaussianApproxLKernel:
@@ -49,7 +48,7 @@ class GaussianApproxLKernel:
         X = np.hstack([x, x_new])
 
         # Directly estimate the mean and covariance matrix of X
-        mu_X, cov_X = weighted_mean_covar(X, np.ones(x.shape[0]) / self.N, self.executor)
+        mu_X, cov_X = self.executor.weighted_mean_covar(X, np.ones(x.shape[0]) / self.N)
 
         # Find mean of the joint distribution (p(x, x_new))
         mu_x, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
@@ -117,7 +116,7 @@ class GaussianApproxLKernel:
         X = np.hstack([-v_new, x_new])
 
         # Directly estimate the mean and covariance matrix of X
-        mu_X, cov_X = weighted_mean_covar(X, np.ones(x_new.shape[0]) / self.N, self.executor)
+        mu_X, cov_X = self.executor.weighted_mean_covar(X, np.ones(x_new.shape[0]) / self.N)
 
         # Find mean of the joint distribution (p(v_-new, x_new))
         mu_negvnew, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
