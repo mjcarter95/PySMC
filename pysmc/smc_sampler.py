@@ -5,12 +5,36 @@ from time import time
 
 from pysmc.smc_base import SMCBase
 from pysmc.importance_sampling import estimate_moments
-from pysmc.state import SMCStatistics
+
+
+class SMCStatistics:
+    def __init__(self, N, K, dim, executor):
+        self.executor = executor
+        self.mean_estimate = np.zeros([K, dim])
+        self.recycled_mean_estimate = np.zeros([K, dim])
+        self.variance_estimate = np.zeros([K, dim])
+        self.recycled_variance_estimate = np.zeros([K, dim])
+        self.log_likelihood = np.zeros(K)
+        self.resampled = [False] * (K)
+        self.ess = np.zeros(K)
+        self.phi = np.zeros(K)
+        self.recycling_constant = np.zeros(K)
+        self.acceptance_rate = np.zeros(K)
+        self.run_time = None
+
+    def update(self, k, smc_state):
+        self.mean_estimate[k], self.variance_estimate[k] = estimate_moments(smc_state)
+        self.ess[k] = smc_state.ess
+        self.log_likelihood[k] = smc_state.log_normalising_constant
+        self.recycling_constant[k] = smc_state.recycling_constant
+        self.phi[k] = smc_state.phi
+        self.acceptance_rate[k] = 1.0
+        self.resampled[k] = False
 
 
 class SMCSampler(SMCBase):
     def sample(self, smc_state, num_iters, verbose=False):
-        smc_statistics = SMCStatistics(smc_state.num_particles, num_iters, self.target.dim)
+        smc_statistics = SMCStatistics(smc_state.num_particles, num_iters, self.target.dim, self.executor)
 
         start_time = time()
         for k in tqdm(range(num_iters), "Sampling"):

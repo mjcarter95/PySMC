@@ -5,6 +5,7 @@ from time import time
 
 from pysmc.importance_sampling import estimate_moments
 from pysmc.api import RWSMCSampler, HMCSMCSampler, NUTSSMCSampler
+from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 
 
 class Target():
@@ -22,23 +23,21 @@ class Target():
 
 
 def sample_and_estimate(target, sampler, N, K):
-    start = time()
-    smc_state = sampler.run(N, K, verbose=True)
-    print(f"Time taken: {time() - start:.5f}s")
-    mean, var = estimate_moments(target, smc_state)
-    print(f"Mean: {mean}")
-    print(f"Variance: {var}")
+    smc_statistics = sampler.run(N, K, verbose=True)
+    print(f"Time taken: {smc_statistics.run_time:.5f}s")
+    print(f"Mean: {smc_statistics.mean_estimate[-1]}")
+    print(f"Variance: {smc_statistics.variance_estimate[-1]}")
     print("-"*50, end="\n\n")
 
 
 def main():
     # Sampler configuration
-    N = 2**8  # Number of samples
-    K = 50  # Number of iterations
+    N = 256  # Number of samples
+    K = 25  # Number of iterations
 
     # Specify model
     dim = 5
-    mean = np.ones(dim) * 8.0
+    mean = np.array([-4.0, -2.0, 0.0, 2.0, 4.0])
     cov = np.eye(dim)
     target = Target(dim, mean, cov)
 
@@ -56,7 +55,8 @@ def main():
 
     # Sample from target distribution using No-U-Turn Sampler
     print("No-U-Turn SMC Sampler")
-    sampler = NUTSSMCSampler(target=target)
+    proposal_args = {"step_size": 0.2}
+    sampler = NUTSSMCSampler(target=target, proposal_args=proposal_args)
     sample_and_estimate(target, sampler, N, K)
 
 

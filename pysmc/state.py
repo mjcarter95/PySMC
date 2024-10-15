@@ -51,27 +51,3 @@ class SMCState:
         self.log_weights = log_weights
         self.log_normalising_constant = log_normalising_constant
         self.normalised_weights = normalised_weights
-
-
-class SMCStatistics:
-    def __init__(self, N, K, dim):
-        self.mean_estimate = np.zeros([K, dim])
-        self.recycled_mean_estimate = np.zeros([K, dim])
-        self.variance_estimate = np.zeros([K, dim])
-        self.recycled_variance_estimate = np.zeros([K, dim])
-        self.log_likelihood = np.zeros(K)
-        self.resampled = [False] * (K)
-        self.ess = np.zeros(K)
-        self.phi = np.zeros(K)
-        self.recycling_constant = np.zeros(K)
-        self.acceptance_rate = np.zeros(K)
-        self.run_time = None
-
-    def update(self, k, smc_state):
-        self.mean_estimate[k], self.variance_estimate[k] = estimate_moments(smc_state.target, smc_state)
-        self.ess[k] = smc_state.ess
-        self.log_likelihood[k] = logsumexp(smc_state.log_weights) - np.log(smc_state.num_particles)
-        self.recycling_constant[k] = smc_state.recycling_constant
-        self.phi[k] = smc_state.phi
-        self.acceptance_rate[k] = 1.0
-        self.resampled[k] = False

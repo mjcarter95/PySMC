@@ -24,7 +24,7 @@ class MultinomialResampling:
         smc_state.momenta = smc_state.momenta[resampled_indices]
         smc_state.log_pdfs = smc_state.log_pdfs[resampled_indices]
         smc_state.log_pdf_grads = smc_state.log_pdf_grads[resampled_indices]
-        smc_state.log_weights = np.zeros(smc_state.num_particles_local)
+        smc_state.log_weights = np.log(np.ones(smc_state.num_particles_local)) - np.log(smc_state.num_particles_local)
         smc_state.log_normalising_constant = 1.0
         smc_state.normalised_weights = np.full(smc_state.num_particles_local, 1 / smc_state.num_particles)
 

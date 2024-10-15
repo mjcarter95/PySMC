@@ -43,22 +43,19 @@ class NUTSProposal:
         self.rng = rng
 
     def propose(self, smc_state):
-        x_cond = smc_state.positions
+        positions = smc_state.positions.copy()
         momenta = self.momentum_proposal.rvs(smc_state.num_particles)
         if self.target.dim == 1:
             momenta = momenta[:, np.newaxis]
-        smc_state.momenta = momenta
-        grad_x = smc_state.log_pdf_grads
+        smc_state.momenta = momenta.copy()
+        grad_x = smc_state.log_pdf_grads.copy()
 
-        x_prime = np.zeros_like(x_cond)
-        momenta_prime = np.zeros_like(momenta)
-
-        for i in range(len(x_cond)):
-            x_prime[i], momenta_prime[i], _ = self.generate_nuts_samples(
-                x_cond[i], momenta[i], grad_x[i], phi=smc_state.phi
+        for i in range(len(positions)):
+            positions[i], momenta[i], _ = self.generate_nuts_samples(
+                positions[i], momenta[i], grad_x[i], phi=smc_state.phi
             )
 
-        smc_state.update_samples(x_prime, momenta_prime)
+        smc_state.update_samples(positions, momenta)
 
         return smc_state
 

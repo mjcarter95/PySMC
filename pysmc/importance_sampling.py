@@ -22,7 +22,7 @@ def normalise_weights(log_weights, executor=SequentialExecutor()):
     return normalised_weights, log_normalising_constant
 
 
-def estimate_moments(target, smc_state, executor=SequentialExecutor()):
+def estimate_moments(smc_state, executor=SequentialExecutor()):
     """
     Description:
         Importance sampling estimate of the mean and variance of the
@@ -37,8 +37,8 @@ def estimate_moments(target, smc_state, executor=SequentialExecutor()):
         variance_estimate: Estimated variance of the target distribution.
     """
 
-    if hasattr(target, "constrain"):
-        x_constrained = target.constrain(smc_state.positions)
+    if hasattr(smc_state.target, "constrain"):
+        x_constrained = smc_state.target.constrain(smc_state.positions)
     else:
         x_constrained = smc_state.positions.copy()
 

@@ -17,11 +17,11 @@ class WeightUpdater:
 
     def forward_kernel_update(self, smc_state):
         if isinstance(self.proposal, RWProposal) or isinstance(self.proposal, RWProposalAcceptReject):
-            lkernel_lpdf = 1.0
-            proposal_lpdf = 1.0
+            lkernel_lpdf = 0.0
+            proposal_lpdf = 0.0
         else:
             lkernel_lpdf = self.lkernel.calculate_hmc(smc_state.momenta)
-            proposal_lpdf = self.proposal.logpdf(smc_state.momenta)
+            proposal_lpdf = self.proposal.logpdf(smc_state.momenta_old)
 
         return lkernel_lpdf, proposal_lpdf
 
@@ -31,7 +31,7 @@ class WeightUpdater:
             proposal_lpdf = self.proposal.logpdf(smc_state.positions_old, smc_state.positions)
         else:
             lkernel_lpdf = self.lkernel.calculate_hmc(smc_state.momenta, smc_state.positions)
-            proposal_lpdf = self.proposal.logpdf(smc_state.momenta)
+            proposal_lpdf = self.proposal.logpdf(smc_state.momenta_old)
     
         return lkernel_lpdf, proposal_lpdf
 

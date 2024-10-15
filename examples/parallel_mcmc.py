@@ -1,9 +1,7 @@
 import autograd.numpy as np
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
-from time import time
 
-from pysmc.importance_sampling import estimate_moments
 from pysmc.api import RWParallelMCMC, HMCParallelMCMC, NUTSParallelMCMC
 
 
@@ -22,12 +20,10 @@ class Target():
 
 
 def sample_and_estimate(target, sampler, N, K):
-    start = time()
-    smc_state = sampler.run(N, K, verbose=True)
-    print(f"Time taken: {time() - start:.5f}s")
-    mean, var = estimate_moments(target, smc_state)
-    print(f"Mean: {mean}")
-    print(f"Variance: {var}")
+    mcmc_statistics = sampler.run(N, K, verbose=True)
+    print(f"Time taken: {mcmc_statistics.run_time:.5f}s")
+    print(f"Mean: {mcmc_statistics.mean_estimate[-1]}")
+    print(f"Variance: {mcmc_statistics.variance_estimate[-1]}")
     print("-"*50, end="\n\n")
 
 
@@ -38,7 +34,7 @@ def main():
 
     # Specify model
     dim = 5
-    mean = np.ones(dim) * 8.0
+    mean = np.array([-4.0, -2.0, 0.0, 2.0, 4.0])
     cov = np.eye(dim)
     target = Target(dim, mean, cov)
 
@@ -56,7 +52,8 @@ def main():
 
     # Sample from target distribution using No-U-Turn Sampler
     print("No-U-Turn Sampler")
-    sampler = NUTSParallelMCMC(target=target)
+    proposal_args = {"step_size": 0.2}
+    sampler = NUTSParallelMCMC(target=target, proposal_args=proposal_args)
     sample_and_estimate(target, sampler, N, K)
 
 

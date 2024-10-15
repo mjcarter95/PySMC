@@ -36,18 +36,17 @@ class HMCProposal:
         self.rng = rng
 
     def propose(self, smc_state):
-        x_cond = smc_state.positions
+        positions = smc_state.positions.copy()
         momenta = self.momentum_proposal.rvs(smc_state.num_particles)
         if self.target.dim == 1:
             momenta = momenta[:, np.newaxis]
-        smc_state.momenta = momenta
-        grad_x = smc_state.log_pdf_grads
+        smc_state.momenta = momenta.copy()
+        grad_x = smc_state.log_pdf_grads.copy()
 
-        x_prime, momenta_prime, grad_x_prime = self.integrator.step(x_cond, momenta, grad_x)
-        for _ in range(1, self.num_steps):
-            x_prime, momenta_prime, grad_x_prime = self.integrator.step(x_prime, momenta_prime, grad_x_prime)
+        for _ in range(0, self.num_steps):
+            positions, momenta, grad_x = self.integrator.step(positions, momenta, grad_x)
 
-        smc_state.update_samples(x_prime, momenta_prime)
+        smc_state.update_samples(positions, momenta)
 
         return smc_state
 
