@@ -5,7 +5,7 @@ from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.initialise import UniformInitialiser, GaussianInitialiser
-from pysmc.smc_sampler import SMCSampler as SMCS
+from pysmc.smc_sampler import SMCSampler as SMCS, SMCStatistics
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
@@ -90,12 +90,35 @@ class SamplerAPI(BaseAPI):
         self.initialiser = initialiser(**initialiser_args)
         self.sampler = sampler(**sampler_args)
 
-    def run(self, num_samples, num_iters, verbose=False):
+    def run(self, num_samples, num_iters, smc_statistics, record_states=False, verbose=False):
         initial_state = self.initialiser.init(num_samples)
-        final_state = self.sampler.sample(initial_state, num_iters, verbose)
+        final_state = self.sampler.sample(initial_state, smc_statistics, num_iters, record_states, verbose)
 
         return final_state
 
+
+class ParallelMCMC(BaseAPI):
+    def __init__(self, target, proposal="rw", proposal_args={}, executor=SequentialExecutor()):
+        self.target = target
+        self.executor = executor
+
+        # Create forward kernel
+        forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
+
+        # Create L-kernel
+        lkernel = AsymptoticLKernel()
+
+        # Create sampler
+        self.sampler = SamplerAPI(
+            initialiser=UniformInitialiser,
+            initialiser_args={"target": target, "proposal": forward_kernel},
+            sampler=SMCS,
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "executor": executor},
+        )
+
+    def run(self, num_samples, num_iters, record_states=False, verbose=False):
+        smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
+        return self.sampler.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
 class SMCSampler(BaseAPI):
     def __init__(
@@ -107,6 +130,9 @@ class SMCSampler(BaseAPI):
         recycling_scheme="none",
         executor=SequentialExecutor()
     ):
+        self.target = target
+        self.executor = executor
+
         # Create forward kernel
         forward_kernel = create_proposal(proposal, target, proposal_args)
 
@@ -124,25 +150,7 @@ class SMCSampler(BaseAPI):
             sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "recycling": recycling, "executor": executor},
         )
 
-    def run(self, num_samples, num_iters, verbose=False):
-        return self.sampler.run(num_samples, num_iters, verbose)
+    def run(self, num_samples, num_iters, record_states=False, verbose=False):
+        smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
+        return self.sampler.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
-
-class ParallelMCMC(BaseAPI):
-    def __init__(self, target, proposal="rw", proposal_args={}, executor=SequentialExecutor()):
-        # Create forward kernel
-        forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
-
-        # Create L-kernel
-        lkernel = AsymptoticLKernel()
-
-        # Create sampler
-        self.sampler = SamplerAPI(
-            initialiser=UniformInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel},
-            sampler=SMCS,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "executor": executor},
-        )
-
-    def run(self, num_samples, num_iters, verbose=False):
-        return self.sampler.run(num_samples, num_iters, verbose)

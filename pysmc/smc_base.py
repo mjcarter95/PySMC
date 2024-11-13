@@ -1,6 +1,8 @@
 import autograd.numpy as np
 
 from abc import ABC, abstractmethod
+from tqdm import tqdm
+from time import time
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.resampling import MultinomialResampling
@@ -19,6 +21,23 @@ class SMCBase(ABC):
         self.resample_method = MultinomialResampling()
         self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 
+    def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):
+        start_time = time()
+
+        smc_states = []
+        for k in tqdm(range(num_iters), "Sampling"):
+            smc_state, smc_statistics = self.step(k, smc_statistics, smc_state)
+            if record_states:
+                smc_states.append(smc_state)
+
+        # Recycle mean and variance estimates
+        smc_statistics = self.recycling.recycle_mean(smc_statistics)
+        smc_statistics = self.recycling.recycle_variance(smc_statistics)
+
+        smc_statistics.run_time = time() - start_time
+
+        return smc_states if record_states else smc_state, smc_statistics
+
     @abstractmethod
-    def sample(self, initial_state, num_iters, verbose=False):
+    def step(self, smc_statistics, smc_state):
         pass
