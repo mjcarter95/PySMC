@@ -23,7 +23,7 @@ class Target():
 
 
 def sample_and_estimate(target, sampler, N, K):
-    smc_statistics = sampler.run(N, K, verbose=True)
+    smc_state, smc_statistics = sampler.run(N, K, verbose=True)
     print(f"Time taken: {smc_statistics.run_time:.5f}s")
     print(f"Mean: {smc_statistics.mean_estimate[-1]}")
     print(f"Recycled Mean: {smc_statistics.recycled_mean_estimate[-1]}")

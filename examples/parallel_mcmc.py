@@ -20,7 +20,7 @@ class Target():
 
 
 def sample_and_estimate(target, sampler, N, K):
-    mcmc_statistics = sampler.run(N, K, verbose=True)
+    mcmc_state, mcmc_statistics = sampler.run(N, K, verbose=True)
     print(f"Time taken: {mcmc_statistics.run_time:.5f}s")
     print(f"Mean: {mcmc_statistics.mean_estimate[-1]}")
     print(f"Variance: {mcmc_statistics.variance_estimate[-1]}")
