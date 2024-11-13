@@ -2,7 +2,7 @@ import autograd.numpy as np
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 
-from pysmc.api import RWParallelMCMC, HMCParallelMCMC, NUTSParallelMCMC
+from pysmc.api import ParallelMCMC
 
 
 class Target():
@@ -41,19 +41,19 @@ def main():
     # Sample from target distribution using Random Walk MCMC
     print("Random Walk MCMC")
     proposal_args = {"cov": 1.0}
-    sampler = RWParallelMCMC(target=target, proposal_args=proposal_args)
+    sampler = ParallelMCMC(target=target, proposal_args=proposal_args)
     sample_and_estimate(target, sampler, N, K)
 
     # Sample from target distribution using Hamiltonian MCMC
     print("Hamiltonian MCMC")
     proposal_args = {"step_size": 0.2, "num_steps": 3}
-    sampler = HMCParallelMCMC(target=target, proposal_args=proposal_args)
+    sampler = ParallelMCMC(target=target, proposal="hmc", proposal_args=proposal_args)
     sample_and_estimate(target, sampler, N, K)
 
     # Sample from target distribution using No-U-Turn Sampler
     print("No-U-Turn Sampler")
     proposal_args = {"step_size": 0.2}
-    sampler = NUTSParallelMCMC(target=target, proposal_args=proposal_args)
+    sampler = ParallelMCMC(target=target, proposal="nuts", proposal_args=proposal_args)
     sample_and_estimate(target, sampler, N, K)
 
 

@@ -5,7 +5,7 @@ from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.initialise import UniformInitialiser, GaussianInitialiser
-from pysmc.smc_sampler import SMCSampler
+from pysmc.smc_sampler import SMCSampler as SMCS
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
@@ -16,12 +16,11 @@ from pysmc.proposal.nuts import NUTSProposal, NUTSProposalAcceptReject
 
 
 class BaseAPI(ABC):
-    def __init__(self, initialiser, sampler, initialiser_args=None, sampler_args=None, executor=SequentialExecutor()):
+    def __init__(self, initialiser, sampler, initialiser_args=None, sampler_args=None):
         self.initialiser = initialiser
         self.initialiser_args = initialiser_args
         self.sampler = sampler
         self.sampler_args = sampler_args
-        self.executor = executor
 
     @abstractmethod
     def run(self, num_samples, num_iters, verbose=False):
@@ -29,7 +28,7 @@ class BaseAPI(ABC):
 
 
 class SamplerAPI(BaseAPI):
-    def __init__(self, initialiser, initialiser_args, sampler, sampler_args, executor=SequentialExecutor()):
+    def __init__(self, initialiser, initialiser_args, sampler, sampler_args):
         self.initialiser = initialiser(**initialiser_args)
         self.sampler = sampler(**sampler_args)
 
@@ -40,107 +39,73 @@ class SamplerAPI(BaseAPI):
         return final_state
 
 
-""" TO DO:
-    - Add docstrings
-    - Add type hints
-    - Add string inputs for lkernels etc.
-"""
-
-class RWSMCSampler(BaseAPI):
-    def __init__(self, target, proposal_args=None, lkernel=None, executor=SequentialExecutor()):
-        self.target = target
-        self.lkernel = lkernel
-        self.executor = executor
-
-        # Create forward kernel
+def create_proposal(proposal, target, proposal_args, accept_reject=False):
+    if proposal == "rw":
         if proposal_args is None:
             proposal_args = {"cov": 1.0}
-        forward_kernel = RWProposal(target=target, **proposal_args)
+        if accept_reject:
+            return RWProposalAcceptReject(target=target, **proposal_args)
+        else:
+            return RWProposal(target=target, **proposal_args)
+    elif proposal == "hmc":
+        if proposal_args is None:
+            proposal_args = {"step_size": 0.5, "num_steps": 5}
+        momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
+        if accept_reject:
+            return HMCProposalAcceptReject(target=target, momentum_proposal=momentum_proposal, **proposal_args)
+        else:
+            return HMCProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
+    elif proposal == "nuts":
+        if proposal_args is None:
+            proposal_args = {"step_size": 0.5}
+        momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
+        if accept_reject:
+            return NUTSProposalAcceptReject(target=target, momentum_proposal=momentum_proposal, **proposal_args)
+        else:
+            return NUTSProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
+    else:
+        raise ValueError("Invalid proposal")
 
-        # Create L-kernel
-        if lkernel is None:
-            lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
 
-        # Create sampler
-        self.sampler = SamplerAPI(
-            initialiser=GaussianInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel},
-            sampler=SMCSampler,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel},
-            executor=executor
-        )
-
-    def run(self, num_samples, num_iters, verbose=False):
-        return self.sampler.run(num_samples, num_iters, verbose)
+def create_lkernel(lkernel, target, forward_kernel):
+    if lkernel == "reverse_proposal":
+        return ForwardLKernel(target=target, forward_kernel=forward_kernel)
+    elif lkernel == "gaussian_approx":
+        return GaussianApproxLKernel(target=target, forward_kernel=forward_kernel)
+    else:
+        raise ValueError("Invalid L-kernel")
 
 
-class HMCSMCSampler(BaseAPI):
-    def __init__(self, target, proposal_args=None, lkernel=None, executor=SequentialExecutor()):
+class SMCSampler(BaseAPI):
+    def __init__(self, target, proposal="rw", proposal_args=None, lkernel="reverse_proposal", executor=SequentialExecutor()):
         self.target = target
         self.lkernel = lkernel
         self.executor = executor
 
         # Create forward kernel
-        if proposal_args is None:
-            proposal_args = {"step_size": 0.5, "num_steps": 5}
-        momentum_proposal = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
-        forward_kernel = HMCProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
+        forward_kernel = create_proposal(proposal, target, proposal_args)
 
         # Create L-kernel
-        if lkernel is None:
-            lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
+        lkernel = create_lkernel(lkernel, target, forward_kernel)
 
         # Create sampler
         self.sampler = SamplerAPI(
             initialiser=GaussianInitialiser,
             initialiser_args={"target": target, "proposal": forward_kernel},
-            sampler=SMCSampler,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel},
-            executor=executor
+            sampler=SMCS,
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "executor": executor},
         )
 
     def run(self, num_samples, num_iters, verbose=False):
         return self.sampler.run(num_samples, num_iters, verbose)
 
 
-class NUTSSMCSampler(BaseAPI):
-    def __init__(self, target, proposal_args=None, lkernel=None, executor=SequentialExecutor()):
+class ParallelMCMC(BaseAPI):
+    def __init__(self, target, proposal="rw", proposal_args=None, executor=SequentialExecutor()):
         self.target = target
-        self.lkernel = lkernel
-        self.executor = executor
 
         # Create forward kernel
-        if proposal_args is None:
-            proposal_args = {"step_size": 0.5}
-        momentum_proposal = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
-        forward_kernel = NUTSProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
-
-        # Create L-kernel
-        if lkernel is None:
-            lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
-
-        # Create sampler
-        self.sampler = SamplerAPI(
-            initialiser=GaussianInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel},
-            sampler=SMCSampler,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel},
-            executor=executor
-        )
-
-    def run(self, num_samples, num_iters, verbose=False):
-        return self.sampler.run(num_samples, num_iters, verbose)
-
-
-class RWParallelMCMC(BaseAPI):
-    def __init__(self, target, proposal_args=None, executor=SequentialExecutor()):
-        self.target = target
-        self.executor = executor
-
-        # Create forward kernel
-        if proposal_args is None:
-            proposal_args = {"cov": 1.0}
-        forward_kernel = RWProposalAcceptReject(target=target, **proposal_args)
+        forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
 
         # Create L-kernel
         lkernel = AsymptoticLKernel()
@@ -149,63 +114,8 @@ class RWParallelMCMC(BaseAPI):
         self.sampler = SamplerAPI(
             initialiser=UniformInitialiser,
             initialiser_args={"target": target, "proposal": forward_kernel},
-            sampler=SMCSampler,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel},
-            executor=executor
-        )
-
-    def run(self, num_samples, num_iters, verbose=False):
-        return self.sampler.run(num_samples, num_iters, verbose)
-
-
-class HMCParallelMCMC(BaseAPI):
-    def __init__(self, target, proposal_args=None, executor=SequentialExecutor()):
-        self.target = target
-        self.executor = executor
-
-        # Create forward kernel
-        if proposal_args is None:
-            proposal_args = {"step_size": 0.5, "num_steps": 5}
-        momentum_proposal = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
-        forward_kernel = HMCProposalAcceptReject(target=target, momentum_proposal=momentum_proposal, **proposal_args)
-
-        # Create L-kernel
-        lkernel = AsymptoticLKernel()
-
-        # Create sampler
-        self.sampler = SamplerAPI(
-            initialiser=UniformInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel},
-            sampler=SMCSampler,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel},
-            executor=executor
-        )
-
-    def run(self, num_samples, num_iters, verbose=False):
-        return self.sampler.run(num_samples, num_iters, verbose)
-
-
-class NUTSParallelMCMC(BaseAPI):
-    def __init__(self, target, proposal_args=None, executor=SequentialExecutor()):
-        self.target = target
-        self.executor = executor
-
-        # Create forward kernel
-        if proposal_args is None:
-            proposal_args = {"step_size": 0.5}
-        momentum_proposal = multivariate_normal(np.zeros(self.target.dim), np.eye(self.target.dim))
-        forward_kernel = NUTSProposalAcceptReject(target=target, momentum_proposal=momentum_proposal, **proposal_args)
-
-        # Create L-kernel
-        lkernel = AsymptoticLKernel()
-
-        # Create sampler
-        self.sampler = SamplerAPI(
-            initialiser=UniformInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel},
-            sampler=SMCSampler,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel},
-            executor=executor
+            sampler=SMCS,
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "executor": executor},
         )
 
     def run(self, num_samples, num_iters, verbose=False):

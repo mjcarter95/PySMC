@@ -4,7 +4,7 @@ from autograd.scipy import stats as AutoStats
 from time import time
 
 from pysmc.importance_sampling import estimate_moments
-from pysmc.api import RWSMCSampler, HMCSMCSampler, NUTSSMCSampler
+from pysmc.api import SMCSampler
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 
 
@@ -26,7 +26,7 @@ def sample_and_estimate(target, sampler, N, K):
     smc_statistics = sampler.run(N, K, verbose=True)
     print(f"Time taken: {smc_statistics.run_time:.5f}s")
     print(f"Mean: {smc_statistics.mean_estimate[-1]}")
-    print(f"Variance: {smc_statistics.variance_estimate[-1]}")
+    print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}")
     print("-"*50, end="\n\n")
 
 
@@ -44,19 +44,19 @@ def main():
     # Sample from target distribution using Random Walk MCMC
     print("Random Walk SMC Sampler")
     proposal_args = {"cov": 1.0}
-    sampler = RWSMCSampler(target=target, proposal_args=proposal_args)
+    sampler = SMCSampler(target=target, proposal="rw", proposal_args=proposal_args)
     sample_and_estimate(target, sampler, N, K)
 
     # Sample from target distribution using Hamiltonian MCMC
     print("Hamiltonian SMC Sampler")
     proposal_args = {"step_size": 0.2, "num_steps": 3}
-    sampler = HMCSMCSampler(target=target, proposal_args=proposal_args)
+    sampler = SMCSampler(target=target, proposal="hmc", proposal_args=proposal_args)
     sample_and_estimate(target, sampler, N, K)
 
     # Sample from target distribution using No-U-Turn Sampler
     print("No-U-Turn SMC Sampler")
     proposal_args = {"step_size": 0.2}
-    sampler = NUTSSMCSampler(target=target, proposal_args=proposal_args)
+    sampler = SMCSampler(target=target, proposal="nuts", proposal_args=proposal_args)
     sample_and_estimate(target, sampler, N, K)
 
 
