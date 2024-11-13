@@ -15,6 +15,7 @@ class SMCState:
         self.num_particles_local = self.num_particles // self.executor.num_procs
 
         # Current state
+        self.k = 0
         self.phi = 1.0
         self.recycling_constant = 1.0
         self.positions = np.empty((num_particles, target.dim))
@@ -31,6 +32,7 @@ class SMCState:
         self.momenta_old = np.empty((num_particles, target.dim))
         self.log_pdfs_old = np.empty(num_particles)
         self.log_pdf_grads_old = np.empty((num_particles, target.dim))
+        self.normalised_weights_old = np.empty(num_particles)
 
     @property
     def ess(self):
@@ -50,4 +52,5 @@ class SMCState:
     def update_weights(self, log_weights, log_normalising_constant, normalised_weights):
         self.log_weights = log_weights
         self.log_normalising_constant = log_normalising_constant
+        self.normalised_weights_old = self.normalised_weights
         self.normalised_weights = normalised_weights

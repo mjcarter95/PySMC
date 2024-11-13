@@ -1,22 +1,16 @@
 import autograd.numpy as np
 
-try:
-    from mpi4py import MPI
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
+from pysmc.executor.sequential import SequentialExecutor
 
 
 class RecyclingBase:
     """ Base class for recycling schemes.
     """
 
-    def __init__(self, K: int, target, comm=None):
-        self.K = K
-        self.target = target
-        self.comm = comm
+    def __init__(self, executor=SequentialExecutor()):
+        self.executor = executor
 
-    def constant(self, N, k, logw, wn, wn_old):
+    def calculate_constant(self, smc_state):
         """
         Description:
             Calculate the CESS recycling constant.
@@ -29,9 +23,9 @@ class RecyclingBase:
             ess_constant: Constant used in the ESS recycling scheme.
         """
 
-        pass
+        return smc_state
 
-    def recycle_mean(self, mean_estimates, constants):
+    def recycle_mean(self, smc_statistics):
         """
         Description:
             Recycle the mean estimates.
@@ -43,20 +37,20 @@ class RecyclingBase:
         Returns:
             recycled_mean: Recycled mean estimates.
         """
-        if hasattr(self.target, "constrained_dim"):
-            recycled_estimates = np.zeros([self.K, self.target.constrained_dim])
-        else:
-            recycled_estimates = np.zeros([self.K, self.target.dim])
-        for k in range(self.K):
+
+        recycled_estimates = np.zeros([smc_statistics.K, smc_statistics.dim])
+        for k in range(smc_statistics.K):
             ld = np.zeros((k + 1,))
-            _sum = np.sum(constants[: k + 1])
+            _sum = np.sum(smc_statistics.recycling_constants[: k + 1])
             for i in range(k + 1):
-                ld[i] = constants[i] / _sum
-            recycled_estimates[k] = ld @ mean_estimates[: k + 1, :]
+                ld[i] = smc_statistics.recycling_constants[i] / _sum
+            recycled_estimates[k] = ld @ smc_statistics.mean_estimate[: k + 1, :]
 
-        return recycled_estimates
+        smc_statistics.recycled_mean_estimate = recycled_estimates
 
-    def recycle_variance(self, var_estimates, mean_estimates, recycled_mean, constants):
+        return smc_statistics
+
+    def recycle_variance(self, smc_statistics):
         """
         Description:
             Recycle the variance estimates.
@@ -71,22 +65,17 @@ class RecyclingBase:
             recycled_var: Recycled variance estimates.
         """
 
-        if hasattr(self.target, "constrained_dim"):
-            recycled_estimates = np.zeros([self.K, self.target.constrained_dim])
-        else:
-            recycled_estimates = np.zeros([self.K, self.target.dim])
-        for k in range(self.K):
+        recycled_estimates = np.zeros([smc_statistics.K, smc_statistics.dim])
+        for k in range(smc_statistics.K):
             ld = np.zeros((k + 1,))
-            _sum = np.sum(constants[: k + 1])
-            if hasattr(self.target, "constrained_dim"):
-                correction = np.zeros([self.K, self.target.constrained_dim])
-            else:
-                correction = np.zeros([self.K, self.target.dim])
+            _sum = np.sum(smc_statistics.recycling_constants[: k + 1])
+            correction = np.zeros([smc_statistics.K, smc_statistics.dim])
             for i in range(0, k + 1):
-                ld[i] = constants[i] / _sum
-                correction[i] = np.square(recycled_mean[k] - mean_estimates[i])
+                ld[i] = smc_statistics.recycling_constants[i] / _sum
+                correction[i] = np.square(smc_statistics.recycled_mean_estimate[k] - smc_statistics.mean_estimate[i])
             recycled_estimates[k] = ld @ (
-                var_estimates[: k + 1, :] + correction[: k + 1, :]
+                smc_statistics.variance_estimate[: k + 1, :] + correction[: k + 1, :]
             )
 
-        return recycled_estimates
+        smc_statistics.recycled_variance_estimate = recycled_estimates
+        return smc_statistics

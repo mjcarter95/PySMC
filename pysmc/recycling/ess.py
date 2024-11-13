@@ -1,13 +1,6 @@
 import numpy as np
-import scipy as sp
 
-try:
-    from mpi4py import MPI
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
-
-from pysmc.recycling.recycling_base import RecyclingBase
+from pysmc.recycling.base import RecyclingBase
 
 
 class ESSRecycling(RecyclingBase):
@@ -20,13 +13,7 @@ class ESSRecycling(RecyclingBase):
     SMC sampler estimate by recycling all past simulated samples.
     """
 
-    def __init__(self, K: int, target, iteration_selector=None, comm=None):
-        self.K = K + 1
-        self.target = target
-        self.iteration_selector = iteration_selector
-        self.comm = comm
-
-    def constant(self, wn):
+    def calculate_constant(self, smc_state):
         """
         Description:
             Calculate the ESS recycling constant.
@@ -37,7 +24,11 @@ class ESSRecycling(RecyclingBase):
         Returns:
             ess_constant: Constant used in the ESS recycling scheme.
         """
-        if self.comm and mpi4py_installed:
-            return 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
-        else:
-            return 1 / np.sum(np.square(wn))  # type: ignore
+
+        smc_state.recycling_constant = (
+            1 / self.executor.reduce(
+                self.executor.sum(np.square(smc_state.normalised_weights))
+            )
+        )
+
+        return smc_state

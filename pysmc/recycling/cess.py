@@ -1,12 +1,6 @@
 import autograd.numpy as np
 
-try:
-    from mpi4py import MPI
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
-
-from pysmc.recycling.recycling_base import RecyclingBase
+from pysmc.recycling.base import RecyclingBase
 
 
 class CESSRecycling(RecyclingBase):
@@ -18,12 +12,7 @@ class CESSRecycling(RecyclingBase):
     [1] 
     """
 
-    def __init__(self, K: int, target, comm=None):
-        self.K = K + 1
-        self.target = target
-        self.comm = comm
-
-    def constant(self, N, k, logw, wn, wn_old):
+    def calculate_constant(self, smc_state):
         """
         Description:
             Calculate the CESS recycling constant.
@@ -36,19 +25,28 @@ class CESSRecycling(RecyclingBase):
             ess_constant: Constant used in the ESS recycling scheme.
         """
 
-        index = ~np.isneginf(logw)
+        index = ~np.isneginf(smc_state.log_weights)
 
-        if k == 0:
-            if self.comm and mpi4py_installed:
-                return 1 / self.comm.allreduce(np.sum(np.square(wn)), op=MPI.SUM)
-            else:
-                return 1 / np.sum(np.square(wn))  # type: ignore
+        if smc_state.k == 0:
+            smc_state.recycling_constant = (
+                1 / self.executor.reduce(
+                    self.executor.sum(np.square(smc_state.normalised_weights))
+                )
+            )
+
         else:
-            if self.comm:
-                numer = self.comm.allreduce(np.square(np.sum(wn_old[index] * np.exp(logw[index]))))
-                denom = self.comm.allreduce(np.sum(np.square(wn_old[index]) * np.square(np.exp(logw[index]))))
-            else:
-                numer = (N * np.square(np.sum(wn_old[index] * np.exp(logw[index]))))
-                denom = np.sum(wn_old[index] * np.square(np.exp(logw[index])))
+            numerator = self.executor.reduce(
+                np.square(
+                    self.executor.sum(
+                        smc_state.normalised_weights_old[index] * np.exp(smc_state.log_weights[index])
+                    )
+                )
+            )
+            denominator = self.executor.reduce(
+                self.executor.sum(
+                    np.square(smc_state.normalised_weights_old[index])
+                    * np.square(np.exp(smc_state.log_weights[index]))
+                )
+            )
 
-            return numer / denom
+        return smc_state

@@ -1,15 +1,6 @@
 import autograd.numpy as np
 
-try:
-    from mpi4py import MPI
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
-
-from pysmc.utils import log_sum_exp
-from scipy.special import logsumexp
-
-from pysmc.recycling.recycling_base import RecyclingBase
+from pysmc.recycling.base import RecyclingBase
 
 
 class NCRecycling(RecyclingBase):
@@ -21,12 +12,7 @@ class NCRecycling(RecyclingBase):
     [1] 
     """
 
-    def __init__(self, K: int, target, comm=None):
-        self.K = K + 1
-        self.target = target
-        self.comm = comm
-
-    def constant(self, logw):
+    def calculate_constant(self, smc_state):
         """
         Description:
             Calculate the ESS recycling constant.
@@ -38,11 +24,7 @@ class NCRecycling(RecyclingBase):
             ess_constant: Constant used in the ESS recycling scheme.
         """
 
-        index = ~np.isneginf(logw)
+        index = ~np.isneginf(smc_state.log_weights)
+        smc_state.recycling_constant = self.executor.logsumexp(smc_state.log_weights[index])
 
-        if self.comm and mpi4py_installed:
-            log_likelihood = log_sum_exp(logw[index])
-        else:
-            log_likelihood = logsumexp(logw[index])
-
-        return log_likelihood 
+        return smc_state
