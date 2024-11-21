@@ -38,7 +38,7 @@ class SMCState:
     @property
     def ess(self):
         """Effective Sample Size (ESS) computed from normalised weights."""
-        return 1 / self.executor.sum(np.square(self.normalised_weights))
+        return 1 / self.executor.reduce(np.sum(np.square(self.normalised_weights)))
 
     def update_samples(self, positions, momenta):
         self.positions_old = self.positions

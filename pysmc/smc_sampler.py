@@ -29,7 +29,7 @@ class SMCStatistics:
         self.run_time = None
 
     def update(self, k, smc_state):
-        self.mean_estimate[k], self.variance_estimate[k] = estimate_moments(smc_state)
+        self.mean_estimate[k], self.variance_estimate[k] = estimate_moments(smc_state, self.executor)
         self.ess[k] = smc_state.ess
         self.log_likelihood[k] = smc_state.log_normalising_constant
         self.recycling_constants[k] = smc_state.recycling_constant
@@ -52,8 +52,11 @@ class SMCSampler:
         start_time = time()
 
         smc_states = []
-        for k in tqdm(range(num_iters), "Sampling"):
+        iterator = range(num_iters)
+        if self.executor.rank == 0 and verbose:
+            iterator = tqdm(iterator, desc="Sampling")
 
+        for k in iterator:
             smc_state, smc_statistics = self.step(k, smc_statistics, smc_state)
 
             if record_states:

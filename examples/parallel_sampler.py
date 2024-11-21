@@ -23,16 +23,17 @@ class Target():
 
 def sample_and_estimate(target, sampler, N, K):
     smc_state, smc_statistics = sampler.run(N, K, verbose=True)
-    print(f"Time taken: {smc_statistics.run_time:.5f}s")
-    print(f"Mean: {smc_statistics.mean_estimate[-1]}")
-    print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}")
-    print("-"*50, end="\n\n")
+    if sampler.executor.rank == 0:
+        print(f"Time taken: {smc_statistics.run_time:.5f}s")
+        print(f"Mean: {smc_statistics.mean_estimate[-1]}")
+        print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}")
+        print("-"*50, end="\n\n")
 
 
 def main():
     # Sampler configuration
     N = 256  # Number of samples
-    K = 25  # Number of iterations
+    K = 50  # Number of iterations
 
     # Specify model
     dim = 5
@@ -46,12 +47,13 @@ def main():
     sampler = MCMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=MPIExecutor())
     sample_and_estimate(target, sampler, N, K)
 
+    import sys; sys.exit()
+
     # Sample from target distribution using parallel SMC sampler
-    print("Random Walk SMC Sampler")
+    print("Parallel SMC Sampler")
     proposal_args = {"step_size": 0.2}
     sampler = SMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=MPIExecutor())
     sample_and_estimate(target, sampler, N, K)
-
 
 
 if __name__ == "__main__":

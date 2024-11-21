@@ -126,7 +126,7 @@ class MCMCSampler(BaseAPI):
         # Create sampler API
         self.api = SamplerAPI(
             initialiser=UniformInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel},
+            initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor},
             sampler=SMCS,
             sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "executor": executor},
         )
@@ -161,7 +161,7 @@ class SMCSampler(BaseAPI):
         # Create sampler API
         self.api = SamplerAPI(
             initialiser=GaussianInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel},
+            initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor},
             sampler=SMCS,
             sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "recycling": recycling, "executor": executor},
         )
@@ -192,7 +192,7 @@ class TemperedSMCSampler(BaseAPI):
         # Create sampler API
         self.api = SamplerAPI(
             initialiser=TemperedInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel},
+            initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor},
             sampler=TemperedSMCS,
             sampler_args={"target": target, "forward_kernel": forward_kernel, "tempering": tempering_scheme, "executor": executor},
         )

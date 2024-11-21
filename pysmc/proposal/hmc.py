@@ -37,7 +37,7 @@ class HMCProposal:
 
     def propose(self, smc_state):
         positions = smc_state.positions.copy()
-        momenta = self.momentum_proposal.rvs(smc_state.num_particles)
+        momenta = self.momentum_proposal.rvs(smc_state.num_particles_local)
         if self.target.dim == 1:
             momenta = momenta[:, np.newaxis]
         smc_state.momenta = momenta.copy()
