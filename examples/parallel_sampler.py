@@ -43,12 +43,12 @@ def main():
     cov = np.eye(dim)
     target = Target(dim, mean, cov)
 
-    # # Sample from target distribution using parallel MCMC sampler
-    # if executor.rank == 0:
-    #     print("Parallel MCMC Sampler")
-    # proposal_args = {"step_size": 0.2}
-    # sampler = MCMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=executor)
-    # sample_and_estimate(target, sampler, N, K)
+    # Sample from target distribution using parallel MCMC sampler
+    if executor.rank == 0:
+        print("Parallel MCMC Sampler")
+    proposal_args = {"step_size": 0.2}
+    sampler = MCMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=executor)
+    sample_and_estimate(target, sampler, N, K)
 
     # Sample from target distribution using parallel SMC sampler
     if executor.rank == 0:
