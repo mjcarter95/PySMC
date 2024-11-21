@@ -36,45 +36,65 @@ python3 -m pip install -e .
 
 A number of example problems are provided in the `examples` folder.
 
-**Example: A random walk SMC sampler can be applied to a user-defined target density as follows**
+**Example: A random walk SMC sampler can be applied to a 5D Multivariate Gaussian target density**
 
 ```
-target = Target()
+# PySMC imports
+from pysmc.api import SMCSampler
 
-sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-lkernel = ForwardLKernel(target=target)
-recycling = ESSRecycling(K=K, target=target)
-momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-integrator = LeapfrogIntegrator(target=target, step_size=step_size)
-forward_kernel = RandomWalkProposal(target=target)
+# Define target distribution
+class Target():
+    def __init__(self, dim, mean, cov):
+        self.mean = mean
+        self.cov = cov
+        self.dim = dim
 
-rw_smcs = RWSMCSampler(
-    K=K,
-    N=N,
+    def logpdf(self, x, phi=1.0):
+        return AutoStats.multivariate_normal.logpdf(x, mean=self.mean, cov=self.cov)
+
+    def logpdfgrad(self, x, phi=1.0):
+        grad = egrad(self.logpdf)
+        return grad(x)
+
+dim = 5
+mean = np.array([-4.0, -2.0, 0.0, 2.0, 4.0])
+cov = np.eye(dim)
+target = Target(dim, mean, cov)
+
+# Method to run the sampler and return estimates
+def sample_and_estimate(target, sampler, num_samples, num_iters):
+    smc_state, smc_statistics = sampler.run(num_samples, num_iters, verbose=True)
+    print(f"Time taken: {smc_statistics.run_time:.5f}s")
+    print(f"Mean: {smc_statistics.mean_estimate[-1]}")
+    print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}")
+
+# Instantiate and run the SMC Sampler using a RW proposal
+sampler = SMCSampler(
     target=target,
-    forward_kernel=forward_kernel,
-    sample_proposal=sample_proposal,
-    lkernel=None,
-    recycling=recycling,
-    verbose=False,
+    proposal="rw",
+    proposal_args={"cov": 1.0}
 )
-
-rw_smcs.sample()
+sample_and_estimate(target, sampler, num_samples=256, num_iters=50)
 ```
 
 **Sampling in parallel using MPI4Py**
 
 ```
-comm = MPI.COMM_WORLD
+# PySMC imports
+from pysmc.api import SMCSampler
+from pysmc.executor.mpi import MPIExecutor
 
-# instantiate required SMC components
+...
 
-rw_smcs = RWSMCSampler(
-    # add SMC arguments
-    comm=comm,
+# Instantiate and run the SMC Sampler using a RW proposal
+sampler = SMCSampler(
+    target=target,
+    proposal="rw",
+    proposal_args={"cov": 1.0},
+    executor=MPIExecutor()
 )
 
-rw_smcs.sample()
+...
 ```
 
 **Sampling from a Stan model using PyBindStan**
@@ -102,34 +122,21 @@ target = StanModel(model_name=args.model, model_path=str(model_path), data_path=
 
 ```
 
-**Reproducible outputs with Numpys `base_rng`**
+**Reproducible outputs**
 
 ```
-rng = np.random.default_rng(42)
-
-sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-
-forward_kernel = RandomWalkProposal(
+...
+sampler = SMCSampler(
     target=target,
-    cov=rw_cov,
-    rng=rng,
+    proposal="rw",
+    proposal_args={"cov": 1.0},
+    executor=MPIExecutor(),
+    seed=42
 )
-
-rw_smcs = RWSMCSampler(
-    K=K,
-    N=N,
-    target=target,
-    forward_kernel=forward_kernel,
-    sample_proposal=sample_proposal,
-    lkernel=lkernel,
-    recycling=recycling,
-    verbose=VERBOSE,
-    rng=rng,
-)
-
-rw_smcs.sample()
+...
 ```
+
+**Note:** Outputs are reproducible for a fixed number of ranks, varying the number of parallel ranks will produce different outputs.
 
 ## Contributing to PySMC
 
@@ -145,7 +152,7 @@ Alternatively, see the GitHub documentation on [creating a pull request](https:/
 
 ## Contact
 
-If you want to contact me you can reach me at <mcarter (at) liverpool (dot) ac (dot) uk>.
+If you want to contact me you can reach me at <matthew (dot) carter (at) liverpool (dot) ac (dot) uk>.
 
 ## Citation
 
@@ -153,13 +160,13 @@ We appreciate citations as they let us discover what people have been doing with
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, Lee.,  Green, P. & Maskell, S. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, Lee.,  Green, P. & Maskell, S. (2023). PySMC (2.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
 ```
 @misc{pysmc,
-  title = {PySMC (1.0.0)},
+  title = {PySMC (2.0.0)},
   author = {Carter, Matthew and Devlin, Lee and Green, Peter and Maskell, Simon},
   year = {2023},
   month = May,
@@ -169,6 +176,7 @@ Or use the following BibTeX entry:
 ```
 
 ## Contributors
+
 Thanks to the following people who have contributed to this project:
 
 * Cameron Hargreaves
