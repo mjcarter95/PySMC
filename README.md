@@ -35,7 +35,7 @@ python3 -m pip install -e .
 
 A number of example problems are provided in the `examples` folder.
 
-**Example: A random walk SMC sampler can be applied to a 5D Multivariate Gaussian target density**
+**Example: Sampling from a 5D Multivariate Gaussian Distribution using a SMC Sampler with a Random Walk Proposal**
 
 ```
 # PySMC imports
@@ -141,11 +141,12 @@ To contribute to PySMC, follow these steps:
 
 1. Fork this repository.
 2. Create a branch: `git checkout -b <branch_name>`.
-3. Make your changes and commit them: `git commit -m '<commit_message>'`
+3. Make your changes and commit them using [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `git commit -m '<commit_message>'`
 4. Push to the original branch: `git push origin <project_name>/<location>`
 5. Create the pull request.
 
 Alternatively, see the GitHub documentation on [creating a pull request](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/creating-a-pull-request).
+
 
 ## Contact
 
@@ -157,7 +158,7 @@ We appreciate citations as they let us discover what people have been doing with
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, Lee.,  Green, P. & Maskell, S. (2023). PySMC (2.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, L., Green, P. & Maskell, S. (2023). PySMC (2.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
