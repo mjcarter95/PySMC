@@ -31,6 +31,8 @@ def sample_and_estimate(target, sampler, N, K):
 
 
 def main():
+    executor = MPIExecutor()
+
     # Sampler configuration
     N = 256  # Number of samples
     K = 50  # Number of iterations
@@ -41,18 +43,18 @@ def main():
     cov = np.eye(dim)
     target = Target(dim, mean, cov)
 
-    # Sample from target distribution using parallel MCMC sampler
-    print("Parallel MCMC Sampler")
-    proposal_args = {"step_size": 0.2}
-    sampler = MCMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=MPIExecutor())
-    sample_and_estimate(target, sampler, N, K)
-
-    import sys; sys.exit()
+    # # Sample from target distribution using parallel MCMC sampler
+    # if executor.rank == 0:
+    #     print("Parallel MCMC Sampler")
+    # proposal_args = {"step_size": 0.2}
+    # sampler = MCMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=executor)
+    # sample_and_estimate(target, sampler, N, K)
 
     # Sample from target distribution using parallel SMC sampler
-    print("Parallel SMC Sampler")
+    if executor.rank == 0:
+        print("Parallel SMC Sampler")
     proposal_args = {"step_size": 0.2}
-    sampler = SMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=MPIExecutor())
+    sampler = SMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=executor)
     sample_and_estimate(target, sampler, N, K)
 
 

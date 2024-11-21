@@ -5,7 +5,7 @@ from tqdm import tqdm
 from time import time
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.resampling import MultinomialResampling
+from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.weight_updater import WeightUpdater
 from pysmc.recycling.none import NoRecycling
 from pysmc.importance_sampling import estimate_moments
@@ -45,7 +45,7 @@ class SMCSampler:
         self.recycling = recycling  # Recycling scheme
         self.executor = executor # Executor (Sequential, MPI)
 
-        self.resample_method = MultinomialResampling()
+        self.resample_method = MultinomialResampling(executor=self.executor)
         self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 
     def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):

@@ -5,8 +5,8 @@ from tqdm import tqdm
 from time import time
 
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
+from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.resampling import MultinomialResampling
 from pysmc.weight_updater import WeightUpdater
 from pysmc.tempering.linear_tempering import LinearTempering
 from pysmc.importance_sampling import estimate_moments, estimate_moments_tempered
@@ -45,8 +45,8 @@ class TemperedSMCSampler:
         self.tempering = tempering  # Tempering scheme
         self.executor = executor # Executor (Sequential, MPI)
 
+        self.resample_method = MultinomialResampling(executor=self.executor)
         self.lkernel = AsymptoticLKernel()
-        self.resample_method = MultinomialResampling()
         self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 
     def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):
