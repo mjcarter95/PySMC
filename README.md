@@ -29,8 +29,7 @@ python3 -m pip install -e .
 
 **NOTE**:
 - The [BridgeStan](https://github.com/roualdes/bridgestan) Pythonic interface to Stan must be installed in order to sample from Stan models.
-- MPI must be installed on your system to run in parallel. When running in parallel, the number of processes and samples used must be a power of two.
-- Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module. If this module is not installed, resampling will occur centrally on rank zero.
+- MPI must be installed on your system to run in parallel. Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module. If this module is not installed, resampling will occur centrally on rank zero.
 
 ## Using PySMC
 
