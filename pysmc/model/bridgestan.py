@@ -4,6 +4,19 @@ import bridgestan as bs
 import autograd.numpy as np
 
 
+def load_ground_truth(ground_truth_path):
+    true_mean = []
+    true_var = []
+    with open(ground_truth_path, "r") as f:
+        for line in f:
+            mean = line.split()[1]
+            variance = line.split()[2]
+            true_mean.append(float(mean))
+            true_var.append(float(variance))
+    
+    return np.array(true_mean), np.array(true_var)
+
+
 class StanModel():
     def __init__(self, model_name, model_path, data_path=None, comm=None):
         self.model_name = model_name
