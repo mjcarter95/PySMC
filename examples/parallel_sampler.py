@@ -21,21 +21,21 @@ class Target():
         return grad(x)
 
 
-def sample_and_estimate(target, sampler, N, K):
-    smc_state, smc_statistics = sampler.run(N, K, verbose=True)
-    if sampler.executor.rank == 0:
-        print(f"Time taken: {smc_statistics.run_time:.5f}s")
-        print(f"Mean: {smc_statistics.mean_estimate[-1]}")
-        print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}")
-        print("-"*50, end="\n\n")
+def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_variance):
+    mse = lambda x, y: np.mean((x - y)**2)
+    smc_state, smc_statistics = sampler.run(num_samples, num_steps, verbose=True)
+    print(f"Time taken: {smc_statistics.run_time:.5f}s")
+    print(f"Mean: {smc_statistics.mean_estimate[-1]}, MSE: {mse(smc_statistics.mean_estimate[-1], true_mean)}")
+    print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.variance_estimate[-1]), np.sqrt(true_variance))}")
+    print("-"*50, end="\n\n")
 
 
 def main():
     executor = MPIExecutor()
 
     # Sampler configuration
-    N = 256  # Number of samples
-    K = 50  # Number of iterations
+    num_samples = 256  # Number of chains / samples
+    num_steps = 25  # Number of iterations
 
     # Specify model
     dim = 5
@@ -48,14 +48,14 @@ def main():
         print("Parallel MCMC Sampler")
     proposal_args = {"step_size": 0.2}
     sampler = MCMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=executor)
-    sample_and_estimate(target, sampler, N, K)
+    sample_and_estimate(target, sampler, num_samples, num_steps, mean, 1.0)
 
     # Sample from target distribution using parallel SMC sampler
     if executor.rank == 0:
         print("Parallel SMC Sampler")
     proposal_args = {"step_size": 0.2}
     sampler = SMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=executor)
-    sample_and_estimate(target, sampler, N, K)
+    sample_and_estimate(target, sampler, num_samples, num_steps, mean, 1.0)
 
 
 if __name__ == "__main__":
