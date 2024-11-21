@@ -112,7 +112,7 @@ class SamplerAPI(BaseAPI):
         return final_state
 
 
-class ParallelMCMC(BaseAPI):
+class MCMCSampler(BaseAPI):
     def __init__(self, target, proposal="rw", proposal_args={}, executor=SequentialExecutor()):
         self.target = target
         self.executor = executor
