@@ -3,10 +3,7 @@ from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 from time import time
 
-from pysmc.importance_sampling import estimate_moments
 from pysmc.api import SMCSampler
-from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
-
 
 class Target():
     def __init__(self, dim, mean, cov):
