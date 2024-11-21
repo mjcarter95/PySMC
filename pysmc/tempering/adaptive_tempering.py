@@ -28,6 +28,7 @@ class AdaptiveTempering():
 
         # Precalculate the log prior and likelihood for efficiency
         log_prior = smc_state.target.logpdf(x_new, phi=0.0)
+        log_prior = np.where(np.isnan(log_prior), -np.inf, log_prior)
         log_likelihood = smc_state.target.logpdf(x_new, phi=1.0) - log_prior
 
         def _ess(new_phi):
@@ -50,10 +51,9 @@ class AdaptiveTempering():
         if _ess(1.0) >= 0:
             _phi = 1.0
         else:
-            _phi = bisect(_ess, old_phi, 1.0)
+                _phi = bisect(_ess, old_phi, 1.0)
 
         smc_state.phi_old = smc_state.phi
         smc_state.phi = _phi
 
-        print(smc_state.phi_old, smc_state.phi, smc_state.phi_old < smc_state.phi)
         return smc_state

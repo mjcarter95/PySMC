@@ -35,21 +35,21 @@ def main():
 
     # Sample from target distribution using Random Walk MCMC
     print("Random Walk SMC Sampler")
-    proposal_args = {"cov": 1.0}
+    proposal_args = {"cov": 0.01}
     sampler = TemperedSMCSampler(target=target, proposal="rw", proposal_args=proposal_args, tempering_scheme=tempering_scheme)
-    sample_and_estimate(target, sampler, N, K)
+    sample_and_estimate(target, sampler, N, 100)
 
-    # # Sample from target distribution using Hamiltonian MCMC
+    # Sample from target distribution using Hamiltonian MCMC
     # print("Hamiltonian SMC Sampler")
-    # proposal_args = {"step_size": 0.2, "num_steps": 3}
+    # proposal_args = {"step_size": 0.01, "num_steps": 3}
     # sampler = TemperedSMCSampler(target=target, proposal="hmc", proposal_args=proposal_args, tempering_scheme=tempering_scheme)
     # sample_and_estimate(target, sampler, N, K)
 
-    # # Sample from target distribution using No-U-Turn Sampler
-    # print("No-U-Turn SMC Sampler")
-    # proposal_args = {"step_size": 0.2}
-    # sampler = TemperedSMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, tempering_scheme=tempering_scheme)
-    # sample_and_estimate(target, sampler, N, K)
+    # Sample from target distribution using No-U-Turn Sampler
+    print("No-U-Turn SMC Sampler")
+    proposal_args = {"step_size": 0.01}
+    sampler = TemperedSMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, tempering_scheme=tempering_scheme)
+    sample_and_estimate(target, sampler, N, K)
 
 
 if __name__ == "__main__":
