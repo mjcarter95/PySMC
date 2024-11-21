@@ -15,6 +15,8 @@ class SMCState:
         self.executor = executor
         self.num_particles_local = self.num_particles // self.executor.num_procs
 
+        assert self.num_particles & (self.num_particles - 1) == 0, "Number of samples must be a power of 2."
+
         # Current state
         self.k = 0
         self.phi = 1.0
