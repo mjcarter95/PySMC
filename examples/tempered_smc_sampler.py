@@ -4,9 +4,7 @@ from autograd.scipy import stats as AutoStats
 from pathlib import Path
 from time import time
 
-from pysmc.importance_sampling import estimate_moments
 from pysmc.api import TemperedSMCSampler
-from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.model.bridgestan import StanModel
 
 
