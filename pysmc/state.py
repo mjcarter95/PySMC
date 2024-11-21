@@ -11,6 +11,7 @@ class SMCState:
     def __init__(self, target, num_particles, executor=SequentialExecutor()):
         self.target = target
         self.num_particles = num_particles
+        self.num_iters = 0
         self.executor = executor
         self.num_particles_local = self.num_particles // self.executor.num_procs
 
@@ -45,9 +46,9 @@ class SMCState:
         self.momenta_old = self.momenta
         self.momenta = momenta
         self.log_pdfs_old = self.log_pdfs
-        self.log_pdfs = self.target.logpdf(positions)
+        self.log_pdfs = self.target.logpdf(positions, phi=self.phi)
         self.log_pdf_grads_old = self.log_pdf_grads
-        self.log_pdf_grads = self.target.logpdfgrad(positions)
+        self.log_pdf_grads = self.target.logpdfgrad(positions, phi=self.phi)
 
     def update_weights(self, log_weights, log_normalising_constant, normalised_weights):
         self.log_weights = log_weights

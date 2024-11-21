@@ -15,6 +15,21 @@ class WeightUpdater:
         self.lkernel = lkernel
         self.executor = executor
 
+    def asymptotic_kernel_update(self, smc_state):
+        if smc_state.phi == smc_state.phi_old:
+            return smc_state
+
+        new_log_weights = (
+            smc_state.log_weights
+            + smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi)
+            - smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi_old)
+        )
+
+        normalised_weights, log_normalising_constant = normalise_weights(new_log_weights, self.executor)
+        smc_state.update_weights(new_log_weights, log_normalising_constant, normalised_weights)
+
+        return smc_state
+
     def forward_kernel_update(self, smc_state):
         if isinstance(self.proposal, RWProposal) or isinstance(self.proposal, RWProposalAcceptReject):
             lkernel_lpdf = 0.0
@@ -37,7 +52,7 @@ class WeightUpdater:
 
     def update(self, smc_state):
         if isinstance(self.lkernel, AsymptoticLKernel):
-            return smc_state
+            return self.asymptotic_kernel_update(smc_state)
         elif isinstance(self.lkernel, ForwardLKernel):
             lkernel_lpdf, proposal_lpdf = self.forward_kernel_update(smc_state)
         elif isinstance(self.lkernel, GaussianApproxLKernel):

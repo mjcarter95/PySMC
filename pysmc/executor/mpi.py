@@ -35,6 +35,8 @@ class MPIExecutor(ExecutorBase):
     def bcast(self, x):
         return self.comm.bcast(x, root=0)
 
+    def redistribute(self, x):
+
     def logsumexp(self, x):
         """
         From https://github.com/UoL-SignalProcessingGroup/SMCComponents/blob/main/smccomponents/utils.py

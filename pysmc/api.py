@@ -4,8 +4,9 @@ from abc import ABC, abstractmethod
 from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.initialise import UniformInitialiser, GaussianInitialiser
+from pysmc.initialise import UniformInitialiser, GaussianInitialiser, TemperedInitialiser
 from pysmc.smc_sampler import SMCSampler as SMCS, SMCStatistics
+from pysmc.tempered_smc_sampler import TemperedSMCSampler as TemperedSMCS, TemperedSMCStatistics
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
@@ -17,6 +18,8 @@ from pysmc.recycling.ess import ESSRecycling
 from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.nc import NCRecycling
 from pysmc.recycling.bnc import BNCRecycling
+from pysmc.tempering.linear_tempering import LinearTempering
+from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
 
 def create_proposal(proposal, target, proposal_args, accept_reject=False):
@@ -57,6 +60,7 @@ def create_lkernel(lkernel, target, forward_kernel):
     else:
         raise ValueError(f"Invalid L-kernel, available L-kernels are: {available_lkernels.join(', ')}.")
 
+
 def create_recycling(recycling_scheme):
     available_recycling_schemes = ["none", "ess", "cess", "nc", "bnc"]
     if recycling_scheme == "none":
@@ -71,6 +75,16 @@ def create_recycling(recycling_scheme):
         return BNCRecycling()
     else:
         raise ValueError(f"Invalid recycling scheme, available recycling schemes are: {available_recycling_schemes.join(', ')}.")
+
+
+def create_tempering(tempering_scheme):
+    available_tempering_schemes = ["linear", "adaptive"]
+    if tempering_scheme == "linear":
+        return LinearTempering()
+    elif tempering_scheme == "adaptive":
+        return AdaptiveTempering()
+    else:
+        raise ValueError(f"Invalid tempering scheme, available tempering schemes are: {available_tempering_schemes.join(', ')}.")
 
 
 class BaseAPI(ABC):
@@ -92,6 +106,7 @@ class SamplerAPI(BaseAPI):
 
     def run(self, num_samples, num_iters, smc_statistics, record_states=False, verbose=False):
         initial_state = self.initialiser.init(num_samples)
+        initial_state.num_iters = num_iters
         final_state = self.sampler.sample(initial_state, smc_statistics, num_iters, record_states, verbose)
 
         return final_state
@@ -108,8 +123,8 @@ class ParallelMCMC(BaseAPI):
         # Create L-kernel
         lkernel = AsymptoticLKernel()
 
-        # Create sampler
-        self.sampler = SamplerAPI(
+        # Create sampler API
+        self.api = SamplerAPI(
             initialiser=UniformInitialiser,
             initialiser_args={"target": target, "proposal": forward_kernel},
             sampler=SMCS,
@@ -118,7 +133,8 @@ class ParallelMCMC(BaseAPI):
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
         smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
-        return self.sampler.run(num_samples, num_iters, smc_statistics, record_states, verbose)
+        return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
+
 
 class SMCSampler(BaseAPI):
     def __init__(
@@ -142,8 +158,8 @@ class SMCSampler(BaseAPI):
         # Create recycling scheme
         recycling = create_recycling(recycling_scheme)
 
-        # Create sampler
-        self.sampler = SamplerAPI(
+        # Create sampler API
+        self.api = SamplerAPI(
             initialiser=GaussianInitialiser,
             initialiser_args={"target": target, "proposal": forward_kernel},
             sampler=SMCS,
@@ -152,5 +168,38 @@ class SMCSampler(BaseAPI):
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
         smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
-        return self.sampler.run(num_samples, num_iters, smc_statistics, record_states, verbose)
+        return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
+
+class TemperedSMCSampler(BaseAPI):
+    def __init__(
+        self,
+        target,
+        proposal="rw",
+        proposal_args={},
+        tempering_scheme="linear",
+        executor=SequentialExecutor()
+    ):
+        self.target = target
+        self.executor = executor
+
+        # Create forward kernel
+        forward_kernel = create_proposal(proposal, target, proposal_args)
+
+        # Create tempering scheme
+        tempering_scheme = create_tempering(tempering_scheme)
+
+        # Create sampler API
+        self.api = SamplerAPI(
+            initialiser=TemperedInitialiser,
+            initialiser_args={"target": target, "proposal": forward_kernel},
+            sampler=TemperedSMCS,
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "tempering": tempering_scheme, "executor": executor},
+        )
+
+    def run(self, num_samples, num_iters, record_states=False, verbose=False):
+        smc_statistics = TemperedSMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
+        initial_state = self.api.initialiser.init(num_samples, num_iters, self.api.sampler)
+        final_state = self.api.sampler.sample(initial_state, smc_statistics, num_iters, record_states, verbose)
+
+        return final_state

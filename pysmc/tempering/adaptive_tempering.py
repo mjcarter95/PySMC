@@ -4,12 +4,10 @@ from scipy.special import logsumexp
 
 
 class AdaptiveTempering():
-    def __init__(self, N, target, alpha=0.5):
-        self.N = N  # Number of particles
-        self.target = target  # Target
+    def __init__(self, alpha=0.5):
         self.alpha = alpha  # ESS threshold
 
-    def calculate_phi(self, args):
+    def calculate_phi(self, smc_state):
         """
         Description
         -----------
@@ -26,11 +24,11 @@ class AdaptiveTempering():
         opt_lambda: value of lambda that maximises the ESS
         """
 
-        x_new, p_logpdf_x_new_phi_old, old_phi = args
+        x_new, p_logpdf_x_new_phi_old, old_phi = smc_state.positions, smc_state.log_pdfs, smc_state.phi
 
         # Precalculate the log prior and likelihood for efficiency
-        log_prior = self.target.logpdf(x_new, phi=0.0)
-        log_likelihood = self.target.logpdf(x_new, phi=1.0) - log_prior
+        log_prior = smc_state.target.logpdf(x_new, phi=0.0)
+        log_likelihood = smc_state.target.logpdf(x_new, phi=1.0) - log_prior
 
         def _ess(new_phi):
             # Calculate logw at the new temperature
@@ -47,11 +45,15 @@ class AdaptiveTempering():
             # Calculate the ESS
             ESS = 1 / np.sum(np.square(wn))
 
-            return ESS - self.N * self.alpha 
+            return ESS - smc_state.num_particles * self.alpha 
 
         if _ess(1.0) >= 0:
-            return 1.0
+            _phi = 1.0
+        else:
+            _phi = bisect(_ess, old_phi, 1.0)
 
-        opt_lambda = bisect(_ess, old_phi, 1.0)
+        smc_state.phi_old = smc_state.phi
+        smc_state.phi = _phi
 
-        return opt_lambda
+        print(smc_state.phi_old, smc_state.phi, smc_state.phi_old < smc_state.phi)
+        return smc_state
