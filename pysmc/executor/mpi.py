@@ -1,6 +1,10 @@
+import numpy as np
+
 from mpi4py import MPI
+from scipy.special import logsumexp
 
 from pysmc.executor.base import ExecutorBase
+
 
 def LSE(xmem, ymem, dt):
     """
@@ -34,8 +38,6 @@ class MPIExecutor(ExecutorBase):
 
     def bcast(self, x):
         return self.comm.bcast(x, root=0)
-
-    def redistribute(self, x):
 
     def logsumexp(self, x):
         """
