@@ -97,7 +97,7 @@ sampler = SMCSampler(
 ...
 ```
 
-**Sampling from a Stan model using PyBindStan**
+**Sampling from a Stan model using BridgeStan**
 
 ```
 from pysmc.model.bridgestan import StanModel
