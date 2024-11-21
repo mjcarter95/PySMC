@@ -101,23 +101,19 @@ sampler = SMCSampler(
 ```
 from pysmc.model.bridgestan import StanModel
 
+...
 
-# Specify model - CHANGE THIS TO CHANGE STAN MODEL
+# Specify model
 model_name = "normal_5d"
 
-# Load Stan model
+# Define paths to Stan model and data
 model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
-model_path = Path.joinpath(model_dir, f"{model_name}.stan")
-if not model_path.exists():
-    raise FileNotFoundError(f"Stan model {model_name} not found.")
-
-# Check for data
 model_data_path = Path.joinpath(model_dir, f"{model_name}.json")
-if not model_data_path.exists():
-    model_data_path = None
 
 # Load Stan model
 target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
+
+...
 
 ```
 
@@ -125,6 +121,7 @@ target = StanModel(model_name=args.model, model_path=str(model_path), data_path=
 
 ```
 ...
+
 sampler = SMCSampler(
     target=target,
     proposal="rw",
@@ -132,6 +129,7 @@ sampler = SMCSampler(
     executor=MPIExecutor(),
     seed=42
 )
+
 ...
 ```
 
