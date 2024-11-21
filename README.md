@@ -35,7 +35,7 @@ python3 -m pip install -e .
 
 A number of example problems are provided in the `examples` folder.
 
-**Example: Sampling from a 5D Multivariate Gaussian Distribution using a SMC Sampler with a Random Walk Proposal**
+**Example: Sampling from a 5D Multivariate Gaussian Distribution using an SMC Sampler with a Random Walk Proposal**
 
 ```
 # PySMC imports
@@ -107,11 +107,11 @@ from pysmc.model.bridgestan import StanModel
 model_name = "normal_5d"
 
 # Define paths to Stan model and data
-model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
+model_path = Path.joinpath(model_dir, f"{model_name}.stan")
 model_data_path = Path.joinpath(model_dir, f"{model_name}.json")
 
 # Load Stan model
-target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
+target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path))
 
 ...
 
