@@ -1,14 +1,7 @@
 import numpy as np
 from scipy.stats import multivariate_normal
 
-try:
-    from mpi4py import MPI
-
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
-
-from pysmc.utils import mpi_weighted_mean_covar
+from pysmc.executor.sequential import SequentialExecutor
 
 
 class GaussianApproxLKernel:
@@ -27,12 +20,11 @@ class GaussianApproxLKernel:
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, target, N: int, forward_kernel, comm=None):
+    def __init__(self, target, N: int, executor=SequentialExecutor()):
         self.target = target
         self.N = N
-        self.forward_kernel = forward_kernel
-        self.comm = comm
-
+        self.executor = executor
+        
     def calculate_rw(self, x, x_new):
         """
         Description:
@@ -56,11 +48,7 @@ class GaussianApproxLKernel:
         X = np.hstack([x, x_new])
 
         # Directly estimate the mean and covariance matrix of X
-        if self.comm and self.comm.Get_size() > 1:
-            mu_X, cov_X = mpi_weighted_mean_covar(X, np.ones(x.shape[0]) / self.N, self.comm)
-        else:
-            mu_X = np.mean(X, axis=0)
-            cov_X = np.cov(np.transpose(X))
+        mu_X, cov_X = self.executor.weighted_mean_covar(X, np.ones(x.shape[0]) / self.N)
 
         # Find mean of the joint distribution (p(x, x_new))
         mu_x, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
@@ -128,11 +116,7 @@ class GaussianApproxLKernel:
         X = np.hstack([-v_new, x_new])
 
         # Directly estimate the mean and covariance matrix of X
-        if self.comm and self.comm.Get_size() > 1:
-            mu_X, cov_X = mpi_weighted_mean_covar(X, np.ones(x_new.shape[0]) / self.N, self.comm)
-        else:
-            mu_X = np.mean(X, axis=0)
-            cov_X = np.cov(np.transpose(X))
+        mu_X, cov_X = self.executor.weighted_mean_covar(X, np.ones(x_new.shape[0]) / self.N)
 
         # Find mean of the joint distribution (p(v_-new, x_new))
         mu_negvnew, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
@@ -169,37 +153,3 @@ class GaussianApproxLKernel:
             lkernel_pdf[i] = L_logpdf_vnew(-v_new[i], x_new[i])
 
         return lkernel_pdf  # type: ignore
-
-    def update_weights(self, logw, x, x_new, v=None, v_new=None, phi_new=None, phi_old=None):
-        """
-        Description:
-            Update the particle weights using the Forward Kernel approximation
-            of the optimal L-kernel.
-
-        Args:
-            logw: Current particle log weights.
-            x: Current particle positions.
-            x_new: New particle positions.
-            v: Current particle velocities.
-            v_new: New particle velocities.
-
-        Returns:
-            logw: Updated particle log weights.
-        """
-
-        # Evaluate the target distribution, l kernel and forward kernel
-        p_logpdf_x = self.target.logpdf(x)
-        p_logpdf_xnew = self.target.logpdf(x_new)
-
-        if v is None and v_new is None:
-            lkernel_logpdf = self.calculate_rw(x, x_new)
-            q_logpdf = self.forward_kernel.logpdf(x, x_new)
-        else:
-            lkernel_logpdf = self.calculate_hmc(v_new, x_new)
-            q_logpdf = self.forward_kernel.logpdf(v)
-
-        logw_new = (
-            logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
-        )
-
-        return logw_new

@@ -29,107 +29,111 @@ python3 -m pip install -e .
 
 **NOTE**:
 - The [BridgeStan](https://github.com/roualdes/bridgestan) Pythonic interface to Stan must be installed in order to sample from Stan models.
-- MPI must be installed on your system to run in parallel. When running in parallel, the number of processes and samples used must be a power of two.
-- Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module. If this module is not installed, resampling will occur centrally on rank zero.
+- MPI must be installed on your system to run in parallel. Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module. If this module is not installed, resampling will occur centrally on rank zero.
 
 ## Using PySMC
 
 A number of example problems are provided in the `examples` folder.
 
-**Example: A random walk SMC sampler can be applied to a user-defined target density as follows**
+**Example: Sampling from a 5D Multivariate Gaussian Distribution using an SMC Sampler with a Random Walk Proposal**
 
 ```
-target = Target()
+# PySMC imports
+from pysmc.api import SMCSampler
 
-sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-lkernel = ForwardLKernel(target=target)
-recycling = ESSRecycling(K=K, target=target)
-momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-integrator = LeapfrogIntegrator(target=target, step_size=step_size)
-forward_kernel = RandomWalkProposal(target=target)
+# Define target distribution
+class Target():
+    def __init__(self, dim, mean, cov):
+        self.mean = mean
+        self.cov = cov
+        self.dim = dim
 
-rw_smcs = RWSMCSampler(
-    K=K,
-    N=N,
+    def logpdf(self, x, phi=1.0):
+        return AutoStats.multivariate_normal.logpdf(x, mean=self.mean, cov=self.cov)
+
+    def logpdfgrad(self, x, phi=1.0):
+        grad = egrad(self.logpdf)
+        return grad(x)
+
+dim = 5
+mean = np.array([-4.0, -2.0, 0.0, 2.0, 4.0])
+cov = np.eye(dim)
+target = Target(dim, mean, cov)
+
+# Method to run the sampler and return estimates
+def sample_and_estimate(target, sampler, num_samples, num_iters):
+    smc_state, smc_statistics = sampler.run(num_samples, num_iters, verbose=True)
+    print(f"Time taken: {smc_statistics.run_time:.5f}s")
+    print(f"Mean: {smc_statistics.mean_estimate[-1]}")
+    print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}")
+
+# Instantiate and run the SMC Sampler using a RW proposal
+sampler = SMCSampler(
     target=target,
-    forward_kernel=forward_kernel,
-    sample_proposal=sample_proposal,
-    lkernel=None,
-    recycling=recycling,
-    verbose=False,
+    proposal="rw",
+    proposal_args={"cov": 1.0}
 )
-
-rw_smcs.sample()
+sample_and_estimate(target, sampler, num_samples=256, num_iters=50)
 ```
 
 **Sampling in parallel using MPI4Py**
 
 ```
-comm = MPI.COMM_WORLD
+# PySMC imports
+from pysmc.api import SMCSampler
+from pysmc.executor.mpi import MPIExecutor
 
-# instantiate required SMC components
+...
 
-rw_smcs = RWSMCSampler(
-    # add SMC arguments
-    comm=comm,
+# Instantiate and run the SMC Sampler using a RW proposal
+sampler = SMCSampler(
+    target=target,
+    proposal="rw",
+    proposal_args={"cov": 1.0},
+    executor=MPIExecutor()
 )
 
-rw_smcs.sample()
+...
 ```
 
-**Sampling from a Stan model using PyBindStan**
+**Sampling from a Stan model using BridgeStan**
 
 ```
 from pysmc.model.bridgestan import StanModel
 
+...
 
-# Specify model - CHANGE THIS TO CHANGE STAN MODEL
+# Specify model
 model_name = "normal_5d"
 
-# Load Stan model
-model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
+# Define paths to Stan model and data
 model_path = Path.joinpath(model_dir, f"{model_name}.stan")
-if not model_path.exists():
-    raise FileNotFoundError(f"Stan model {model_name} not found.")
-
-# Check for data
 model_data_path = Path.joinpath(model_dir, f"{model_name}.json")
-if not model_data_path.exists():
-    model_data_path = None
 
 # Load Stan model
-target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
+target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path))
+
+...
 
 ```
 
-**Reproducible outputs with Numpys `base_rng`**
+**Reproducible outputs**
 
 ```
-rng = np.random.default_rng(42)
+...
 
-sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
-
-forward_kernel = RandomWalkProposal(
+sampler = SMCSampler(
     target=target,
-    cov=rw_cov,
-    rng=rng,
+    proposal="rw",
+    proposal_args={"cov": 1.0},
+    executor=MPIExecutor(),
+    seed=42
 )
 
-rw_smcs = RWSMCSampler(
-    K=K,
-    N=N,
-    target=target,
-    forward_kernel=forward_kernel,
-    sample_proposal=sample_proposal,
-    lkernel=lkernel,
-    recycling=recycling,
-    verbose=VERBOSE,
-    rng=rng,
-)
-
-rw_smcs.sample()
+...
 ```
+
+**Note:** Outputs are reproducible for a fixed number of ranks, varying the number of parallel ranks will produce different outputs.
 
 ## Contributing to PySMC
 
@@ -137,15 +141,16 @@ To contribute to PySMC, follow these steps:
 
 1. Fork this repository.
 2. Create a branch: `git checkout -b <branch_name>`.
-3. Make your changes and commit them: `git commit -m '<commit_message>'`
+3. Make your changes and commit them using [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `git commit -m '<commit_message>'`
 4. Push to the original branch: `git push origin <project_name>/<location>`
 5. Create the pull request.
 
 Alternatively, see the GitHub documentation on [creating a pull request](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/creating-a-pull-request).
 
+
 ## Contact
 
-If you want to contact me you can reach me at <mcarter (at) liverpool (dot) ac (dot) uk>.
+If you want to contact me you can reach me at <matthew (dot) carter (at) liverpool (dot) ac (dot) uk>.
 
 ## Citation
 
@@ -153,13 +158,13 @@ We appreciate citations as they let us discover what people have been doing with
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, Lee.,  Green, P. & Maskell, S. (2023). PySMC (1.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, L., Green, P. & Maskell, S. (2023). PySMC (2.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
 ```
 @misc{pysmc,
-  title = {PySMC (1.0.0)},
+  title = {PySMC (2.0.0)},
   author = {Carter, Matthew and Devlin, Lee and Green, Peter and Maskell, Simon},
   year = {2023},
   month = May,
@@ -169,6 +174,7 @@ Or use the following BibTeX entry:
 ```
 
 ## Contributors
+
 Thanks to the following people who have contributed to this project:
 
 * Cameron Hargreaves

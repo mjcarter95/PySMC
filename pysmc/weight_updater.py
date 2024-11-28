@@ -1,0 +1,72 @@
+import autograd.numpy as np
+
+from pysmc.executor.sequential import SequentialExecutor
+from pysmc.importance_sampling import normalise_weights
+from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
+from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
+from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
+
+
+class WeightUpdater:
+    def __init__(self, target, proposal, lkernel, executor=SequentialExecutor()):
+        self.target = target
+        self.proposal = proposal
+        self.lkernel = lkernel
+        self.executor = executor
+
+    def asymptotic_kernel_update(self, smc_state):
+        if smc_state.phi == smc_state.phi_old:
+            return smc_state
+
+        new_log_weights = (
+            smc_state.log_weights
+            + smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi)
+            - smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi_old)
+        )
+
+        normalised_weights, log_normalising_constant = normalise_weights(new_log_weights, self.executor)
+        smc_state.update_weights(new_log_weights, log_normalising_constant, normalised_weights)
+
+        return smc_state
+
+    def forward_kernel_update(self, smc_state):
+        if isinstance(self.proposal, RWProposal) or isinstance(self.proposal, RWProposalAcceptReject):
+            lkernel_lpdf = 0.0
+            proposal_lpdf = 0.0
+        else:
+            lkernel_lpdf = self.lkernel.calculate_hmc(smc_state.momenta)
+            proposal_lpdf = self.proposal.logpdf(smc_state.momenta_old)
+
+        return lkernel_lpdf, proposal_lpdf
+
+    def gaussian_kernel_update(self, smc_state):
+        if isinstance(self.proposal, RWProposal) or isinstance(self.proposal, RWProposalAcceptReject):
+            lkernel_lpdf = self.lkernel.calculate_rw(smc_state.positions_old, smc_state.positions)
+            proposal_lpdf = self.proposal.logpdf(smc_state.positions_old, smc_state.positions)
+        else:
+            lkernel_lpdf = self.lkernel.calculate_hmc(smc_state.momenta, smc_state.positions)
+            proposal_lpdf = self.proposal.logpdf(smc_state.momenta_old)
+    
+        return lkernel_lpdf, proposal_lpdf
+
+    def update(self, smc_state):
+        if isinstance(self.lkernel, AsymptoticLKernel):
+            return self.asymptotic_kernel_update(smc_state)
+        elif isinstance(self.lkernel, ForwardLKernel):
+            lkernel_lpdf, proposal_lpdf = self.forward_kernel_update(smc_state)
+        elif isinstance(self.lkernel, GaussianApproxLKernel):
+            lkernel_lpdf, proposal_lpdf = self.gaussian_kernel_update(smc_state)
+
+        new_log_weights = (
+            smc_state.log_weights
+            + smc_state.log_pdfs
+            - smc_state.log_pdfs_old
+            + lkernel_lpdf
+            - proposal_lpdf
+        )
+
+        normalised_weights, log_normalising_constant = normalise_weights(new_log_weights, self.executor)
+        smc_state.update_weights(new_log_weights, log_normalising_constant, normalised_weights)
+
+        return smc_state

@@ -1,5 +1,8 @@
+import numpy as np
+
+
 class LinearTempering():
-    def calculate_phi(self, args):
+    def calculate_phi(self, smc_state):
         """
         Description
         -----------
@@ -15,11 +18,17 @@ class LinearTempering():
         lambda: value of the linear schedule at iteration K
         """
 
-        k, K = args
+        k, K = smc_state.k, smc_state.num_iters
 
         if k == 0:
-            return 1 / K
+            _phi = 1 / K
+        else:
+            increment = (1 - 1 / K) / (K - 1)
 
-        increment = (1 - 1 / K) / (K - 1)
+            _phi = 1 / K + increment * k
 
-        return 1 / K + increment * k
+        _phi = np.clip(_phi, 0, 1)
+
+        smc_state.phi_old = smc_state.phi
+        smc_state.phi = _phi
+        return smc_state

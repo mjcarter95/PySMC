@@ -1,0 +1,99 @@
+import autograd.numpy as np
+from scipy.stats import multivariate_normal
+
+from pysmc.state import SMCState
+from pysmc.proposal.utils import rw_accept_reject
+
+
+class RWProposal:
+    """Random Walk Proposal
+
+    Propagate samples using a Gaussian random walk proposal.
+
+    Attributes:
+        D: Dimensionality of the system.
+        target: Target distribution of interest.
+    """
+
+    def __init__(
+        self, target, cov: float = 1.0, rng=np.random.default_rng()
+    ):
+        self.target = target  # Target distribution of interest
+        self.cov = cov  # Covariance of the Gaussian noise
+        self.rng = rng  # Random number generator
+
+        _cov_matrix = np.multiply(np.eye(self.target.dim), self.cov)
+
+        self._dist = multivariate_normal(np.zeros(self.target.dim), _cov_matrix, seed=self.rng)
+
+    def propose(self, smc_state: SMCState) -> SMCState:
+        """
+        Description:
+            Propogate a set of samples using Gaussian random walk.
+
+        Args:
+            x_cond: Current particle positions.
+            N: Number of particles to sample.
+
+        Returns:
+            x_prime: Updated particle positions.
+        """
+
+        # Propagate the particles
+        x_proposed = self.rvs(smc_state.num_particles, smc_state.positions)
+
+        # Return updated SMC state
+        smc_state.update_samples(x_proposed, np.zeros_like(x_proposed))
+
+        return smc_state
+
+    def rvs(self, N, x_cond):
+        rnd_values = self._dist.rvs(N)
+        if self.target.dim == 1:
+            rnd_values = rnd_values[:, np.newaxis]
+
+        return x_cond + rnd_values
+
+    def logpdf(self, x, x_new):
+        """
+        Description:
+            Calculate the log probability of the forward kernel.
+
+        Args:
+            x: Current particle positions.
+            x_new: New particle positions.
+
+        Returns:
+            log_prob: Log probability of the forward kernel.
+        """
+
+        return self._dist.logpdf(x_new - x)
+
+
+class RWProposalAcceptReject(RWProposal):
+    def __init__(self, target, cov: float = 1.0, rng=np.random.default_rng()):
+        super().__init__(target, cov, rng)
+
+    def propose(self, smc_state: SMCState) -> SMCState:
+        """
+        Description:
+            Propogate a set of samples using Gaussian random walk.
+
+        Args:
+            x_cond: Current particle positions.
+            N: Number of particles to sample.
+
+        Returns:
+            x_prime: Updated particle positions.
+        """
+
+        smc_state = super().propose(smc_state)
+
+        accepted = rw_accept_reject(
+            self.target.logpdf, self.logpdf, smc_state.positions_old, smc_state.positions, phi=smc_state.phi, rng=self.rng
+        )
+
+        smc_state.positions = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
+        smc_state.log_pdfs = np.where(accepted, smc_state.log_pdfs, smc_state.log_pdfs_old)
+
+        return smc_state

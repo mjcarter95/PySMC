@@ -1,6 +1,6 @@
 import autograd.numpy as np
 
-from .utils import hmc_accept_reject
+from pysmc.proposal.utils import hmc_accept_reject
 
 MAX_TREE_DEPTH = 10
 
@@ -34,54 +34,30 @@ class NUTSProposal:
         self,
         target,
         momentum_proposal,
-        integrator,
-        accept_reject: bool = False,
+        step_size: float,
         rng = np.random.default_rng(),
     ):
         self.target = target
         self.momentum_proposal = momentum_proposal
-        self.integrator = integrator
-        self.accept_reject = accept_reject
+        self.step_size = step_size
         self.rng = rng
 
-    def rvs(self, x_cond, phi: float = 1.0):
-        """
-        Description:
-            Propogate a set of samples using Hamiltonian Monte Carlo (HMC).
-
-        Args:
-            x_cond: Current particle positions.
-            v_cond: Current particle velocities.
-            grad_x: Current particle gradients.
-
-        Returns:
-            x_prime: Updated particle positions.
-            v_prime: Updated particle velocities.
-            T: Length of Leapfrog trajectories.
-        """
-
-        v_cond = self.momentum_proposal.rvs(x_cond.shape[0])
+    def propose(self, smc_state):
+        positions = smc_state.positions.copy()
+        momenta = self.momentum_proposal.rvs(smc_state.num_particles_local)
         if self.target.dim == 1:
-            v_cond = v_cond[:, np.newaxis]
+            momenta = momenta[:, np.newaxis]
+        smc_state.momenta = momenta.copy()
+        grad_x = smc_state.log_pdf_grads.copy()
 
-        grad_x = self.target.logpdfgrad(x_cond, phi=phi)
-
-        x_prime, v_prime = np.zeros_like(x_cond), np.zeros_like(v_cond)
-        T = np.zeros(x_cond.shape[0])
-
-        for i in range(len(x_cond)):
-            x_prime[i], v_prime[i], T[i] = self.generate_nuts_samples(
-                x_cond[i], v_cond[i], grad_x[i], phi=phi
+        for i in range(len(positions)):
+            positions[i], momenta[i], _ = self.generate_nuts_samples(
+                positions[i], momenta[i], grad_x[i], phi=smc_state.phi
             )
 
-        if self.accept_reject:
-            accepted = np.array([False] * len(x_prime))
-            for i in range(len(x_prime)):
-                accepted[i] = hmc_accept_reject(self.target.logpdf, x_cond[i], x_prime[i], v_cond[i], v_prime[i], rng=self.rng)
-            x_prime[~accepted] = x_cond[~accepted]
-            v_prime[~accepted] = v_cond[~accepted]
+        smc_state.update_samples(positions, momenta)
 
-        return x_prime, v_cond, v_prime
+        return smc_state
 
     def generate_nuts_samples(self, x0, v0, grad_x, phi: float = 1.0):
 
@@ -160,7 +136,7 @@ class NUTSProposal:
             vplus = vprime
             gradminus = gradprime
             gradplus = gradprime
-            tprime = t + self.integrator.step_size
+            tprime = t + self.step_size
             tminus=tprime
             tplus=tprime
         else:
@@ -205,10 +181,10 @@ class NUTSProposal:
         -----------
         Performs a single Leapfrog step returning the final position, velocity and gradient.
         """
-        v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
-        x = np.add(x, direction*self.integrator.step_size*np.dot(self.integrator.inverse_mass_matrix, v))
+        v = np.add(v, (direction*self.step_size/2)*grad_x)
+        x = np.add(x, direction*self.step_size*v)
         grad_x = self.target.logpdfgrad(x, phi=temperature)
-        v = np.add(v, (direction*self.integrator.step_size/2)*grad_x)
+        v = np.add(v, (direction*self.step_size/2)*grad_x)
         
         return x, v, grad_x
 
@@ -227,5 +203,36 @@ class NUTSProposal:
         return self.momentum_proposal.logpdf(v)
 
     def calcH(self, logp, r0):
-        H = logp - 0.5 * np.dot(r0, np.matmul(self.integrator.inverse_mass_matrix, r0.T))
+        H = logp - 0.5 * np.dot(r0, r0.T)
         return H
+
+
+class NUTSProposalAcceptReject(NUTSProposal):
+    def __init__(
+        self,
+        target,
+        momentum_proposal,
+        step_size: float,
+        rng = np.random.default_rng(),
+    ):
+        super().__init__(target, momentum_proposal, step_size, rng)
+    
+    def propose(self, smc_state):
+        smc_state = super().propose(smc_state)
+
+        accepted = hmc_accept_reject(
+            self.target.logpdf,
+            smc_state.positions_old,
+            smc_state.positions,
+            smc_state.momenta_old,
+            smc_state.momenta,
+            phi=smc_state.phi,
+            rng=self.rng,
+        )
+
+        smc_state.positions = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
+        smc_state.momenta = np.where(accepted[:, np.newaxis], smc_state.momenta, smc_state.momenta_old)
+        smc_state.log_pdfs = np.where(accepted, smc_state.log_pdfs, smc_state.log_pdfs_old)
+        smc_state.log_pdf_grads = np.where(accepted[:, np.newaxis], smc_state.log_pdf_grads, smc_state.log_pdf_grads_old)
+
+        return smc_state

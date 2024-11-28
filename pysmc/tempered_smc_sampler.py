@@ -1,0 +1,85 @@
+import autograd.numpy as np
+
+from abc import ABC, abstractmethod
+from tqdm import tqdm
+from time import time
+
+from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
+from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.executor.sequential import SequentialExecutor
+from pysmc.weight_updater import WeightUpdater
+from pysmc.tempering.linear_tempering import LinearTempering
+from pysmc.importance_sampling import estimate_moments, estimate_moments_tempered
+
+
+class TemperedSMCStatistics:
+    def __init__(self, N, K, dim, executor):
+        self.N = N
+        self.K = K
+        self.dim = dim
+        self.executor = executor
+        self.mean_estimate = np.zeros([K, dim])
+        self.recycled_mean_estimate = np.zeros([K, dim])
+        self.variance_estimate = np.zeros([K, dim])
+        self.recycled_variance_estimate = np.zeros([K, dim])
+        self.log_likelihood = np.zeros(K)
+        self.resampled = [False] * (K)
+        self.ess = np.zeros(K)
+        self.phi = np.zeros(K)
+        self.recycling_constants = np.zeros(K)
+        self.acceptance_rate = np.zeros(K)
+        self.run_time = None
+
+    def update(self, k, smc_state):
+        self.ess[k] = smc_state.ess
+        self.phi[k] = smc_state.phi
+        self.log_likelihood[k] = smc_state.log_normalising_constant
+        self.acceptance_rate[k] = 1.0
+        self.resampled[k] = False
+
+
+class TemperedSMCSampler:
+    def __init__(self, target, forward_kernel, tempering=LinearTempering(), executor=SequentialExecutor()):
+        self.target = target  # Target distribution
+        self.forward_kernel = forward_kernel  # Forward kernel distribution
+        self.tempering = tempering  # Tempering scheme
+        self.executor = executor # Executor (Sequential, MPI)
+
+        self.resample_method = MultinomialResampling(executor=self.executor)
+        self.lkernel = AsymptoticLKernel()
+        self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
+
+    def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):
+        start_time = time()
+
+        smc_states = []
+        for k in tqdm(range(num_iters), "Sampling"):
+            smc_state.k = k + 1
+
+            smc_state, smc_statistics = self.step(k, smc_statistics, smc_state)
+
+            smc_states.append(smc_state)
+
+        smc_states, smc_statistics = estimate_moments_tempered(smc_states, smc_statistics, executor=self.executor)
+
+        smc_statistics.run_time = time() - start_time
+
+        return smc_states if record_states else smc_states[-1], smc_statistics
+
+    def step(self, k, smc_statistics, smc_state):
+        # Resample if needed
+        smc_state = self.resample_method.resample_if_required(smc_state)
+
+        # Propose new particles
+        smc_state = self.forward_kernel.propose(smc_state)
+
+        # Update temperature
+        smc_state = self.tempering.calculate_phi(smc_state)
+
+        # Update weights
+        smc_state = self.weight_updater.update(smc_state)
+
+        # Estimate moments and diagnostics
+        smc_statistics.update(k, smc_state)
+
+        return smc_state, smc_statistics

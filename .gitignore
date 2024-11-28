@@ -5,6 +5,7 @@ build
 .ipynb_checkpoints
 *.out
 *.txt
+env
 
 # Test files
 **/build
