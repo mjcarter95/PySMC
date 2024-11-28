@@ -51,11 +51,10 @@ class SMCSampler:
     def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):
         start_time = time()
 
-        smc_states = []
         iterator = range(num_iters)
-        if self.executor.rank == 0 and verbose:
-            iterator = tqdm(iterator, desc="Sampling")
+        iterator = tqdm(iterator, desc="Sampling") if self.executor.rank == 0 and verbose else iterator
 
+        smc_states = []
         for k in iterator:
             smc_state, smc_statistics = self.step(k, smc_statistics, smc_state)
 

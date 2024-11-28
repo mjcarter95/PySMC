@@ -40,18 +40,18 @@ class MultinomialResampling(BaseResampling):
         if smccomponents_available:
             # Resample using smccomponents
             rng=np.random.default_rng()
+
+            # Resample all the particles
             n_copies = get_ncopies(smc_state.normalised_weights, smc_state.num_particles, self.executor.comm, rng)
             n_copies = check_stability(n_copies, smc_state.num_particles, smc_state.num_particles_local, self.executor.comm)
 
+            # Redistribute the resampled particles
             x_new = fixed_size_redistribution(smc_state.positions, n_copies)
-            p_new = fixed_size_redistribution(smc_state.momenta, n_copies)
-            log_pdf_new = fixed_size_redistribution(smc_state.log_pdfs.reshape(-1, 1), n_copies).flatten()
-            log_pdf_grad_new = fixed_size_redistribution(smc_state.log_pdf_grads, n_copies)
 
+            # Update SMCState
             smc_state.positions = x_new
-            smc_state.momenta = p_new
-            smc_state.log_pdfs = log_pdf_new
-            smc_state.log_pdf_grads = log_pdf_grad_new
+            smc_state.log_pdfs = smc_state.target.log_pdf(x_new, phi=smc_state.phi)
+            smc_state.log_pdf_grads = smc_state.target.log_pdf_grad(x_new, phi=smc_state.phi)
         else:
             # Resample centrally if smccomponents is not available
             all_smc_state = SMCState(
@@ -60,20 +60,18 @@ class MultinomialResampling(BaseResampling):
                 executor=self.executor
             )
             self.executor.comm.Allgather(smc_state.positions, all_smc_state.positions)
-            self.executor.comm.Allgather(smc_state.momenta, all_smc_state.momenta)
-            self.executor.comm.Allgather(smc_state.log_pdfs, all_smc_state.log_pdfs)
-            self.executor.comm.Allgather(smc_state.log_pdf_grads, all_smc_state.log_pdf_grads)
-            self.executor.comm.Allgather(smc_state.normalised_weights, all_smc_state.normalised_weights)
+
 
             # Resample all the particles in the root process
             if self.executor.rank == 0:
                 all_smc_state = self._sequential_resample(all_smc_state)
 
-            # Scatter the resampled particles to all the processes
+            # Redistributed the resampled particles
             self.executor.comm.Scatter(all_smc_state.positions, smc_state.positions)
-            self.executor.comm.Scatter(all_smc_state.momenta, smc_state.momenta)
-            self.executor.comm.Scatter(all_smc_state.log_pdfs, smc_state.log_pdfs)
-            self.executor.comm.Scatter(all_smc_state.log_pdf_grads, smc_state.log_pdf_grads)
+
+            # Update SMCState
+            smc_state.log_pdfs = smc_state.target.log_pdf(x_new, phi=smc_state.phi)
+            smc_state.log_pdf_grads = smc_state.target.log_pdf_grad(x_new, phi=smc_state.phi)
 
         # Set weights
         smc_state.log_weights = np.log(np.ones(smc_state.num_particles_local)) - np.log(smc_state.num_particles)
