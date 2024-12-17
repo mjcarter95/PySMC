@@ -4,7 +4,9 @@ from abc import ABC, abstractmethod
 from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.initialise import UniformInitialiser, GaussianInitialiser, TemperedInitialiser
+from pysmc.initialise.uniform import UniformInitialiser
+from pysmc.initialise.gaussian import GaussianInitialiser
+from pysmc.initialise.tempered import  TemperedInitialiser
 from pysmc.smc_sampler import SMCSampler as SMCS, SMCStatistics
 from pysmc.tempered_smc_sampler import TemperedSMCSampler as TemperedSMCS, TemperedSMCStatistics
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
