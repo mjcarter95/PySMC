@@ -11,6 +11,7 @@ from pysmc.lkernel import ForwardLKernel, GaussianApproxLKernel, AsymptoticLKern
 from pysmc.proposal import RWProposal, RWProposalAcceptReject, HMCProposal, HMCProposalAcceptReject, NUTSProposal, NUTSProposalAcceptReject
 from pysmc.recycling import NoRecycling, ESSRecycling, CESSRecycling, NCRecycling, BNCRecycling
 from pysmc.tempering import LinearTempering, AdaptiveTempering
+from pysmc.adaption import ParallelWindowedAdaption
 
 
 def create_proposal(proposal, target, proposal_args, accept_reject=False):
@@ -161,6 +162,41 @@ class SMCSampler(BaseAPI):
         smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
         return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
+
+class AdaptiveSMCSampler(BaseAPI):
+    def __init__(
+        self,
+        target,
+        lkernel="reverse_proposal",
+        recycling_scheme="none",
+        executor=SequentialExecutor()
+    ):
+        self.target = target
+        self.executor = executor
+
+        # Create forward kernel
+        forward_kernel = create_proposal("nuts", target, {})
+
+        # Create L-kernel
+        lkernel = create_lkernel(lkernel, target, forward_kernel)
+
+        # Create recycling scheme
+        self.recycling = create_recycling(recycling_scheme)
+
+        # Instantiate sampler components
+        self.initialiser = GaussianInitialiser(target, forward_kernel, executor)
+        self.adaption = ParallelWindowedAdaption(target, forward_kernel, lkernel, executor)
+
+
+    def run(self, num_samples, num_iters, record_states=False, verbose=False):
+        initial_state = self.initialiser.init(num_samples)
+        smc_state, forward_kernel, lkernel = self.adaption.adapt(initial_state)
+
+        
+
+        # smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
+        # return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
+        return None, None
 
 class TemperedSMCSampler(BaseAPI):
     def __init__(

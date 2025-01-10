@@ -1,6 +1,5 @@
 import autograd.numpy as np
-from autograd import elementwise_grad as egrad
-from autograd.scipy import stats as AutoStats
+
 from pathlib import Path
 from time import time
 
