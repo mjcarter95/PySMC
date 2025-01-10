@@ -1,3 +1,7 @@
+import autograd.numpy as np
+
+from scipy.stats import uniform
+
 from pysmc.state import SMCState
 from pysmc.initialise.base import InitialiserBase
 

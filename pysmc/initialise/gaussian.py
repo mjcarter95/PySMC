@@ -1,6 +1,6 @@
 import autograd.numpy as np
 
-from scipy.stats import uniform, multivariate_normal
+from scipy.stats import multivariate_normal
 
 from pysmc.state import SMCState
 from pysmc.importance_sampling import normalise_weights

@@ -4,24 +4,13 @@ from abc import ABC, abstractmethod
 from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.initialise.uniform import UniformInitialiser
-from pysmc.initialise.gaussian import GaussianInitialiser
-from pysmc.initialise.tempered import  TemperedInitialiser
+from pysmc.initialise import UniformInitialiser, GaussianInitialiser, TemperedInitialiser
 from pysmc.smc_sampler import SMCSampler as SMCS, SMCStatistics
 from pysmc.tempered_smc_sampler import TemperedSMCSampler as TemperedSMCS, TemperedSMCStatistics
-from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
-from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
-from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
-from pysmc.proposal.hmc import HMCProposal, HMCProposalAcceptReject
-from pysmc.proposal.nuts import NUTSProposal, NUTSProposalAcceptReject
-from pysmc.recycling.none import NoRecycling
-from pysmc.recycling.ess import ESSRecycling
-from pysmc.recycling.cess import CESSRecycling
-from pysmc.recycling.nc import NCRecycling
-from pysmc.recycling.bnc import BNCRecycling
-from pysmc.tempering.linear_tempering import LinearTempering
-from pysmc.tempering.adaptive_tempering import AdaptiveTempering
+from pysmc.lkernel import ForwardLKernel, GaussianApproxLKernel, AsymptoticLKernel
+from pysmc.proposal import RWProposal, RWProposalAcceptReject, HMCProposal, HMCProposalAcceptReject, NUTSProposal, NUTSProposalAcceptReject
+from pysmc.recycling import NoRecycling, ESSRecycling, CESSRecycling, NCRecycling, BNCRecycling
+from pysmc.tempering import LinearTempering, AdaptiveTempering
 
 
 def create_proposal(proposal, target, proposal_args, accept_reject=False):
