@@ -124,9 +124,9 @@ class MCMCSampler(BaseAPI):
         # Create sampler API
         self.api = SamplerAPI(
             initialiser=UniformInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor},
+            initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor, "rng": self.rng},
             sampler=SMCS,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "executor": executor},
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "executor": executor, "rng": self.rng},
         )
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
@@ -162,9 +162,9 @@ class SMCSampler(BaseAPI):
         # Create sampler API
         self.api = SamplerAPI(
             initialiser=GaussianInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor},
+            initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor, "rng": self.rng},
             sampler=SMCS,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "recycling": recycling, "executor": executor},
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "lkernel": lkernel, "recycling": recycling, "executor": executor, "rng": self.rng},
         )
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
@@ -200,14 +200,23 @@ class AdaptiveSMCSampler(BaseAPI):
         self.adaption = ParallelWindowedAdaption(target, forward_kernel, lkernel, executor, self.rng)
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
-        initial_state = self.initialiser.init(num_samples)
         start_time = time()
-        smc_state, forward_kernel, lkernel = self.adaption.adapt(initial_state)
-        print(f"Time taken: {time() - start_time:.5f}s")
 
-        # smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
-        # return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
-        return None, None
+        # Initialise samples
+        initial_state = self.initialiser.init(num_samples)
+
+        # Initialise proposal hyperparameters
+        smc_state, forward_kernel, lkernel = self.adaption.adapt(initial_state)
+
+        # Instantiate sampler components
+        smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
+        sampler = SMCS(target=self.target, forward_kernel=forward_kernel, lkernel=lkernel, recycling=self.recycling, executor=self.executor, rng=self.rng)
+
+        # Generate samples
+        smc_state = sampler.sample(smc_state, smc_statistics, num_iters, record_states, verbose)
+
+        smc_statistics.run_time = time() - start_time
+        return smc_state, smc_statistics
 
 
 class TemperedSMCSampler(BaseAPI):
@@ -225,6 +234,7 @@ class TemperedSMCSampler(BaseAPI):
         self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
 
         # Create forward kernel
+        proposal_args["rng"] = self.rng
         forward_kernel = create_proposal(proposal, target, proposal_args)
 
         # Create tempering scheme
@@ -233,9 +243,9 @@ class TemperedSMCSampler(BaseAPI):
         # Create sampler API
         self.api = SamplerAPI(
             initialiser=TemperedInitialiser,
-            initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor},
+            initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor, "rng": self.rng},
             sampler=TemperedSMCS,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "tempering": tempering_scheme, "executor": executor},
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "tempering": tempering_scheme, "executor": executor, "rng": self.rng},
         )
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
