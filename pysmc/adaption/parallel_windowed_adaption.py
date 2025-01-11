@@ -67,10 +67,6 @@ class StepSizeAdaption:
         return delta_H
 
     def adapt(self, acceptance, Hbar, mu, k):
-        # print("Mu: ", mu)
-        # print("Acceptance:", acceptance)
-        # import sys; sys.exit()
-
         eta = 1. / float(k + self.t0)
         Hbar = (1. - eta) * Hbar + eta * (self.delta - acceptance)
     
@@ -141,10 +137,13 @@ class ParallelWindowedAdaption:
         self.mass_matrix_adaption.adapt(smc_state)
         count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.1, 3, 50)
 
-        print(f"Inverse metric: \n{self.forward_kernel.inv_metric}")
-        print(f"Step size: \n{smc_state.normalised_weights @ step_size}")
+        # TO DO: Add propose and resample steps?
 
-        print(estimate_moments(smc_state, self.executor))
+        # Set final step size
+        final_step_size = self.executor.weighted_sum(step_size, smc_state.normalised_weights)
+        self.forward_kernel.set_step_size(final_step_size)
+
+        # print(f"Final step size: {final_step_size}")
 
         return smc_state, self.forward_kernel, self.lkernel
 
@@ -162,8 +161,6 @@ class ParallelWindowedAdaption:
 
             # Update weights
             smc_state = self.weight_updater.update(smc_state)
-
-            print(estimate_moments(smc_state, self.executor))
 
             # Resample if needed
             self.ess = smc_state.ess
