@@ -28,7 +28,7 @@ def main():
     true_mean, true_variance = load_ground_truth(Path.joinpath(model_dir, f"{model_name}.params"))
 
     # Sampler configuration
-    num_samples = 256  # Number of samples
+    num_samples = 512  # Number of samples
     num_steps = 25  # Number of iterations
     recycling_scheme = "ess"
 

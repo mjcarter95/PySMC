@@ -13,6 +13,8 @@ from pysmc.recycling import NoRecycling, ESSRecycling, CESSRecycling, NCRecyclin
 from pysmc.tempering import LinearTempering, AdaptiveTempering
 from pysmc.adaption import ParallelWindowedAdaption
 
+from time import time
+
 
 def create_proposal(proposal, target, proposal_args, accept_reject=False):
     available_proposals = ["rw", "hmc", "nuts"]
@@ -187,12 +189,11 @@ class AdaptiveSMCSampler(BaseAPI):
         self.initialiser = GaussianInitialiser(target, forward_kernel, executor)
         self.adaption = ParallelWindowedAdaption(target, forward_kernel, lkernel, executor)
 
-
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
         initial_state = self.initialiser.init(num_samples)
+        start_time = time()
         smc_state, forward_kernel, lkernel = self.adaption.adapt(initial_state)
-
-        
+        print(f"Time taken: {time() - start_time:.5f}s")
 
         # smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
         # return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)

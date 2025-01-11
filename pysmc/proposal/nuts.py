@@ -39,6 +39,7 @@ class NUTSProposal:
     ):
         self.target = target
         self.momentum_proposal = momentum_proposal
+        self.inv_metric = np.ones(target.dim)
         self.step_size = step_size
         self.rng = rng
 
@@ -49,6 +50,7 @@ class NUTSProposal:
             momenta = momenta[:, np.newaxis]
         smc_state.momenta = momenta.copy()
         grad_x = smc_state.log_pdf_grads.copy()
+        acceptance_rate = np.zeros(smc_state.num_particles_local)
 
         for i in range(len(positions)):
             # TO DO: Tidy this up
@@ -57,117 +59,119 @@ class NUTSProposal:
             else:
                 step_size = self.step_size[i]
 
-            positions[i], momenta[i], _ = self.generate_nuts_samples(
+            positions[i], momenta[i], acceptance_rate[i] = self.generate_nuts_samples(
                 positions[i], momenta[i], grad_x[i], step_size, phi=smc_state.phi
             )
 
         smc_state.update_samples(positions, momenta)
+        smc_state.acceptance_rate = acceptance_rate
 
         return smc_state
 
-    def generate_nuts_samples(self, x0, v0, grad_x, step_size, phi: float = 1.0):
+    def generate_nuts_samples(self, x0, r0, grad_x, step_size, phi: float = 1.0):
 
         """
         Description
         -----------
-        Checks if a U-turn is present in the furthest nodes in the NUTS
-        tree
+        Generates samples using the NUTS proposal, Based off Alg. 3 in [1]
         """
-        
-        #joint lnp of x and momentum r
-        logp = self.target.logpdf(x0, phi=phi)    
-        self.H0 = self.calcH(logp, v0)         
+
+        logp = self.target.logpdf(x0, phi=phi)
+
+        self.H0 = logp - 0.5 * np.dot(r0, np.multiply(self.inv_metric,r0).T)
+
         logu = float(self.H0 - self.rng.exponential(1))
         
-        # initialize the tree 
+        # initialize the NUTS tree 
         x = x0
         xminus = x0
         xplus = x0
-        vminus = v0
-        vplus = v0
-        v = -v0
+        rminus = r0
+        rplus = r0
+        r = r0
         gradminus = grad_x
         gradplus = grad_x
-        t=0
-        tplus=t
-        tminus=t
 
-        depth = 0  # initial depth of the tree
-        n = 1  # Initially the only valid point is the initial point.
-        stop = 0  # Main loop: will keep going until stop == 1.
+        depth = 0  
+        n = 1  
+        stop = 0  
 
         while (stop == 0):
-            # Choose a direction. -1 = backwards, 1 = forwards.
+            # Using a Bernoulli trial choose a direction. -1 (backwards) or +1 (forwards)
             direction = int(2 * (self.rng.uniform(0,1) < 0.5) - 1)
 
             if (direction == -1):
-                xminus, vminus, gradminus, _, _, _, xprime, vprime, logpprime, nprime, stopprime, tminus, _, tprime = self.build_tree(xminus, vminus, gradminus, logu, direction, depth, tminus, step_size, phi)
+                xminus, rminus, gradminus, _, _, _, xprime, rprime, nprime, stopprime, alpha, nalpha = self.build_tree(xminus, rminus, gradminus, logu, direction, depth, step_size, phi)
             else:
-                _, _, _, xplus, vplus, gradplus, xprime, vprime, logpprime, nprime, stopprime, _, tplus, tprime    = self.build_tree(xplus, vplus, gradplus, logu, direction, depth, tplus, step_size, phi)
+                _, _, _, xplus, rplus, gradplus, xprime, rprime, nprime, stopprime, alpha, nalpha  = self.build_tree(xplus, rplus, gradplus, logu, direction, depth, step_size, phi)
 
-            # Use Metropolis-Hastings to decide whether or not to move to a
-            # point from the half-tree we just generated.
             if (stopprime == 0 and self.rng.uniform() < min(1., float(nprime) / float(n))):
                 x = xprime
-                v = vprime
-                t = tprime
+                r = rprime
 
-            # Update number of valid points we've seen.
             n += nprime
 
-            # Decide if it's time to stop.
-            stop = stopprime or self.stop_criterion(xminus, xplus, vminus, vplus)           
+            stop = stopprime or self.stop_criterion(xminus, xplus, rminus, rplus)           
             
-            # Increment depth.
             depth += 1
             
             if(depth > MAX_TREE_DEPTH):
-                # print("Max tree size in NUTS reached")
                 break
         
-        return x, v, t
+        acceptance = alpha / nalpha
 
-    def build_tree(self, x, v, grad_x, logu, direction, depth, t, step_size, temperature=1.0):
+        return x, r, acceptance
+
+    def build_tree(self, x, r, grad_x, logu, direction, depth, step_size, temperature=1.0):
+        """
+        Description
+        -----------
+        Generates samples using the recursive NUTS tree-building procedure [1]
+        """
         if (depth == 0):
-            xprime, vprime, gradprime = self.NUTSLeapfrog(x, v, grad_x, direction, temperature)
+            xprime, rprime, gradprime = self.NUTSLeapfrog(x, r, grad_x, direction, step_size, temperature)
             logpprime = self.target.logpdf(xprime, phi=temperature)
-            # joint = logpprime - 0.5 * np.dot(vprime, vprime.T)
-            joint = self.calcH(logpprime, vprime)
+            joint = logpprime - 0.5 * np.dot(rprime, np.multiply(self.inv_metric,rprime).T)
+            
             nprime = int(logu < joint)
             stopprime = int((logu - 100.) >= joint)
             xminus = xprime
             xplus = xprime
-            vminus = vprime
-            vplus = vprime
+            rminus = rprime
+            rplus = rprime
             gradminus = gradprime
             gradplus = gradprime
-            tprime = t + self.step_size
-            tminus=tprime
-            tplus=tprime
+
+            alphaprime = float(np.exp(joint-self.H0))
+       
+            if np.isnan(alphaprime):
+                alphaprime = 0.0
+            else:
+                alphaprime = np.min([1.0, alphaprime])
+                
+            nalphaprime = 1
+
         else:
-            # Recursion: Implicitly build the height j-1 left and right subtrees.                                                                               
-            xminus, vminus, gradminus, xplus, vplus, gradplus, xprime, vprime, logpprime, nprime, stopprime, tminus, tplus, tprime  = self.build_tree(x, v, grad_x, logu, direction, depth - 1, t, step_size, temperature)
+                                                                                         
+            xminus, rminus, gradminus, xplus, rplus, gradplus, xprime, rprime,  nprime, stopprime, alphaprime, nalphaprime = self.build_tree(x, r, grad_x, logu, direction, depth - 1, step_size, temperature)
             
-            # No need to keep going if the stopping criteria were met in the first subtree.
             if (stopprime == 0):
                 if (direction == -1):
-                    xminus, vminus, gradminus, _, _, _, xprime2, vprime2, logpprime2, nprime2, stopprime2, tminus, _,  tprime2    = self.build_tree(xminus, vminus, gradminus, logu, direction, depth - 1, tminus, step_size, temperature)
+                    xminus, rminus, gradminus, _, _, _, xprime2, rprime2, nprime2, stopprime2, alphaprime2, nalphaprime2  = self.build_tree(xminus, rminus, gradminus, logu, direction, depth - 1, step_size, temperature)
                 else:
-                    _, _, _, xplus, vplus, gradplus, xprime2, vprime2, logpprime2, nprime2, stopprime2, _, tplus, tprime2       = self.build_tree(xplus, vplus, gradplus, logu, direction, depth - 1, tplus, step_size, temperature)           
+                    _, _, _, xplus, rplus, gradplus, xprime2, rprime2, nprime2, stopprime2, alphaprime2, nalphaprime2   = self.build_tree(xplus, rplus, gradplus, logu, direction, depth - 1, step_size, temperature)           
                
                 if (self.rng.uniform() < (float(nprime2) / max(float(int(nprime) + int(nprime2)), 1.))):
                     xprime = xprime2
-                    logpprime = logpprime2
-                    vprime = vprime2
-                    tprime=tprime2
+                    rprime = rprime2
 
-                # Update the number of valid points.
                 nprime = int(nprime) + int(nprime2)
+                stopprime = int(stopprime or stopprime2 or self.stop_criterion(xminus, xplus, rminus, rplus))
+                alphaprime = alphaprime + alphaprime2
+                nalphaprime = nalphaprime + nalphaprime2
 
-                # Update the stopping criterion.
-                stopprime = int(stopprime or stopprime2 or self.stop_criterion(xminus, xplus, vminus, vplus))
+        return xminus, rminus, gradminus, xplus, rplus, gradplus, xprime, rprime,  nprime, stopprime, alphaprime, nalphaprime
 
-        return xminus, vminus, gradminus, xplus, vplus, gradplus, xprime, vprime, logpprime, nprime, stopprime, tminus, tplus, tprime
 
     def stop_criterion(self, xminus, xplus, rminus, rplus):
         """
@@ -179,40 +183,45 @@ class NUTSProposal:
         dx = xplus - xminus
         return (np.dot(dx, rminus.T) < 0) or (np.dot(dx, rplus.T) < 0)
 
-    def NUTSLeapfrog(self, x, v, grad_x, direction, step_size, temperature=1.0):
+    def NUTSLeapfrog(self, x, r, grad_x, direction, step_size, temperature=1.0, print_text=True):
     
         """
         Description
         -----------
-        Performs a single Leapfrog step returning the final position, velocity and gradient.
+        Performs a single Leapfrog step returning the final position, momentum and gradient.
         """
-        v = np.add(v, (direction*step_size/2)*grad_x)
-        x = np.add(x, direction*step_size*v)
-        grad_x = self.target.logpdfgrad(x, phi=temperature)
-        v = np.add(v, (direction*step_size/2)*grad_x)
-        
-        return x, v, grad_x
 
-    def logpdf(self, v):
+        r = np.add(r, (direction*step_size/2)*grad_x)
+        x = np.add(x, direction*step_size*np.multiply(self.inv_metric, r))
+        
+        grad_x = self.target.logpdfgrad(x, phi=temperature)
+  
+        r = np.add(r, (direction*step_size/2)*grad_x)
+
+        return x, r, grad_x
+
+    def logpdf(self, r):
         """
         Description:
-            Calculate the log probability of the forward kernel.
+            Calculate the log probability of the forward kernel, i.e. the momentum.
 
         Args:
-            v: Particle velocities.
+            r: Particle momenta.
 
         Returns:
             log_prob: Log probability of the forward kernel.
         """
 
-        return self.momentum_proposal.logpdf(v)
-
-    def calcH(self, logp, r0):
-        H = logp - 0.5 * np.dot(r0, r0.T)
-        return H
+        return self.momentum_proposal.logpdf(r)
+    
+    def set_inv_metric(self, diag_elements_as_array):
+        self.inv_metric = diag_elements_as_array
 
     def set_step_size(self, step_size):
         self.step_size = step_size
+
+    def calcH(self, logp, r0):
+        return logp - 0.5 * np.dot(r0, np.multiply(self.inv_metric, r0).T)
 
 
 class NUTSProposalAcceptReject(NUTSProposal):

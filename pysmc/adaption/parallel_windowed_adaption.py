@@ -1,6 +1,11 @@
 import autograd.numpy as np
 
+from scipy.stats import multivariate_normal
+
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.weight_updater import WeightUpdater
+from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.importance_sampling import estimate_moments
 
 
 class StepSizeAdaption:
@@ -9,6 +14,14 @@ class StepSizeAdaption:
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
         self.executor = executor
+
+        # Adaption parameters
+        self.t0 = 10
+        self.gamma = 0.05
+        self.delta = 0.8
+
+        self.rng = np.random.default_rng()
+
 
     def find_reasonable_epsilon(self, smc_state):
         step_size = np.ones(smc_state.num_particles_local)
@@ -44,7 +57,7 @@ class StepSizeAdaption:
         r = self.forward_kernel.momentum_proposal.rvs(1)
 
         #Take a leapfrog step with momentum r
-        x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(x, r, grad_x, 1.0, epsilon)
+        x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(x, r, grad_x, 1.0, epsilon, print_text=False)
 
         # Calculate the (log) Hamiltonians at the end and start of the proposal
         H0 = self.target.logpdf(x, phi=1.0) - (0.5 * np.dot(r, r))
@@ -55,10 +68,43 @@ class StepSizeAdaption:
 
         return delta_H
 
+    def adapt(self, acceptance, Hbar, mu, k):
+        # print("Mu: ", mu)
+        # print("Acceptance:", acceptance)
+        # import sys; sys.exit()
+
+        eta = 1. / float(k + self.t0)
+        Hbar = (1. - eta) * Hbar + eta * (self.delta - acceptance)
+    
+        epsilon = np.exp(mu - np.sqrt(k) / self.gamma * Hbar)
+
+        return epsilon, Hbar
+
+    def resample_epsilon(self, N, epsilon, Hbar, mu, wn):
+        i = np.linspace(0, N-1, N, dtype=int)
+        i_new = self.rng.choice(i, N, p=wn)
+        epsilon = epsilon[i_new]
+        Hbar = Hbar[i_new]
+        mu = mu[i_new]
+        return epsilon, Hbar, mu
+
 
 class MassMatrixAdaption:
-    def __init__(self):
-        pass
+    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor()):
+        self.target = target
+        self.forward_kernel = forward_kernel
+        self.lkernel = lkernel
+        self.executor = executor
+
+    def adapt(self, smc_state):
+        mean = self.executor.weighted_sum(smc_state.positions, smc_state.normalised_weights)
+        var = self.executor.weighted_sum(np.square(smc_state.positions - mean), smc_state.normalised_weights)
+
+        metric = 1 / var # set metric to 1/var
+        
+        # Set metric parameters where needed, i.e. in forwards proposal and for weight update eq.s
+        self.forward_kernel.set_inv_metric(var)
+        self.forward_kernel.momentum_proposal = multivariate_normal(mean=np.zeros(self.target.dim), cov=np.diag(metric))
 
 
 class ParallelWindowedAdaption:
@@ -70,11 +116,68 @@ class ParallelWindowedAdaption:
 
         # Initialize the step size adaption and mass matrix adaption objects
         self.step_size_adaption = StepSizeAdaption(target, forward_kernel, lkernel, executor)
+        self.mass_matrix_adaption = MassMatrixAdaption(target, forward_kernel, lkernel, executor)
+
+        # Sampler components
+        self.resample_method = MultinomialResampling(executor=self.executor)
+        self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 
     def adapt(self, smc_state):
         # Find reasonable initial step size
         initial_step_size = self.step_size_adaption.find_reasonable_epsilon(smc_state)
+        self.forward_kernel.set_step_size(initial_step_size)
 
+        # Set adaption parameters
+        Hbar = np.zeros(smc_state.num_particles_local)
+        count = 0
+        self.mu = np.log(10 * initial_step_size)
 
-        import sys; sys.exit()
+        # Main adaption step. Alternate between adapting step-size and mass matrix. Make sure to finish with step-size adaption
+        count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.5, 5, 30)
+        self.mass_matrix_adaption.adapt(smc_state)
+        count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.4, 3, 40)
+        self.mass_matrix_adaption.adapt(smc_state)
+        count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.2, 3, 40)
+        self.mass_matrix_adaption.adapt(smc_state)
+        count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.1, 3, 50)
+
+        print(f"Inverse metric: \n{self.forward_kernel.inv_metric}")
+        print(f"Step size: \n{smc_state.normalised_weights @ step_size}")
+
+        print(estimate_moments(smc_state, self.executor))
+
         return smc_state, self.forward_kernel, self.lkernel
+
+    def step(self, smc_state, count, Hbar, Tol, WindowSize, MaxWindowRange):
+        Step_converged = False
+        Array_of_steps = []
+
+        while_count = 1
+        while(Step_converged == False and while_count < MaxWindowRange):
+            # Move samples
+            smc_state = self.forward_kernel.propose(smc_state)
+
+            # Adapt samples
+            step_size, Hbar = self.step_size_adaption.adapt(smc_state.acceptance_rate, Hbar, self.mu, count)
+
+            # Update weights
+            smc_state = self.weight_updater.update(smc_state)
+
+            # Resample if needed
+            self.ess = smc_state.ess
+            if self.ess < 0.5 * smc_state.num_particles:
+                step_size, Hbar, self.mu = self.step_size_adaption.resample_epsilon(smc_state.num_particles_local, step_size, Hbar, self.mu, smc_state.normalised_weights)
+                smc_state = self.resample_method._resample(smc_state)
+
+            self.forward_kernel.set_step_size(step_size)
+
+            Array_of_steps.append(smc_state.normalised_weights.T @ step_size)
+
+            if while_count > WindowSize-1:
+                if(np.abs(np.std(Array_of_steps[-WindowSize:])/np.mean(Array_of_steps[-WindowSize:])) < Tol and self.ess > smc_state.num_particles / 2):
+                    Step_converged = True
+
+            while_count += 1
+            count += 1
+
+        return count, Hbar, smc_state, step_size
