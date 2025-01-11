@@ -12,7 +12,7 @@ class TemperedInitialiser(InitialiserBase):
         smc_state = SMCState(self.target, num_particles, self.executor)
         smc_state.num_iters = num_iters
         smc_state.phi_old, smc_state.phi = 0.0, 0.0
-        smc_state.positions = multivariate_normal.rvs(mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim), size=smc_state.num_particles_local)
+        smc_state.positions = multivariate_normal.rvs(mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim), size=smc_state.num_particles_local, random_state=self.rng)
         smc_state.log_pdfs = self.target.logpdf(smc_state.positions, phi=0.0)
         smc_state = sampler.tempering.calculate_phi(smc_state)
         smc_state.momenta = np.zeros_like(smc_state.positions)

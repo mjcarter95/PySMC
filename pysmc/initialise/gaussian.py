@@ -10,7 +10,7 @@ from pysmc.initialise.base import InitialiserBase
 class GaussianInitialiser(InitialiserBase):
     def init(self, num_particles) -> SMCState:
         smc_state = SMCState(self.target, num_particles, self.executor)
-        smc_state.positions = multivariate_normal.rvs(mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim), size=smc_state.num_particles_local)
+        smc_state.positions = multivariate_normal.rvs(mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim), size=smc_state.num_particles_local, random_state=self.rng)
         smc_state.momenta = np.zeros_like(smc_state.positions)
         smc_state.log_pdfs = self.target.logpdf(smc_state.positions)
         smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions)

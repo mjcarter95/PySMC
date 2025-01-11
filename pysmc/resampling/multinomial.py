@@ -22,7 +22,7 @@ class MultinomialResampling(BaseResampling):
 
     def _sequential_resample(self, smc_state):
         indices = np.linspace(0, smc_state.num_particles - 1, smc_state.num_particles, dtype=int)
-        resampled_indices = np.random.choice(indices, size=smc_state.num_particles, replace=True, p=smc_state.normalised_weights)
+        resampled_indices = self.rng.choice(indices, size=smc_state.num_particles, replace=True, p=smc_state.normalised_weights)
 
         smc_state.positions = smc_state.positions[resampled_indices]
         smc_state.momenta = smc_state.momenta[resampled_indices]
@@ -38,11 +38,8 @@ class MultinomialResampling(BaseResampling):
         """ TO DO: Tidy up this function.
         """
         if smccomponents_available:
-            # Resample using smccomponents
-            rng=np.random.default_rng()
-
             # Resample all the particles
-            n_copies = get_ncopies(smc_state.normalised_weights, smc_state.num_particles, self.executor.comm, rng)
+            n_copies = get_ncopies(smc_state.normalised_weights, smc_state.num_particles, self.executor.comm, self.rng)
             n_copies = check_stability(n_copies, smc_state.num_particles, smc_state.num_particles_local, self.executor.comm)
 
             # Redistribute the resampled particles

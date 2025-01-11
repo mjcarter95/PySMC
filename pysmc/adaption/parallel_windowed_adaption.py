@@ -9,19 +9,17 @@ from pysmc.importance_sampling import estimate_moments
 
 
 class StepSizeAdaption:
-    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor()):
+    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor(), rng=np.random.default_rng()):
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
         self.executor = executor
+        self.rng = rng
 
         # Adaption parameters
         self.t0 = 10
         self.gamma = 0.05
         self.delta = 0.8
-
-        self.rng = np.random.default_rng()
-
 
     def find_reasonable_epsilon(self, smc_state):
         step_size = np.ones(smc_state.num_particles_local)
@@ -54,7 +52,7 @@ class StepSizeAdaption:
 
     def CheckEpsilon(self, x, grad_x, epsilon):
         # samples a new momentum
-        r = self.forward_kernel.momentum_proposal.rvs(1)
+        r = self.forward_kernel.momentum_proposal.rvs(1, random_state=self.rng)
 
         #Take a leapfrog step with momentum r
         x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(x, r, grad_x, 1.0, epsilon, print_text=False)
@@ -90,11 +88,12 @@ class StepSizeAdaption:
 
 
 class MassMatrixAdaption:
-    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor()):
+    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor(), rng=np.random.default_rng()):
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
         self.executor = executor
+        self.rng = rng
 
     def adapt(self, smc_state):
         mean = self.executor.weighted_sum(smc_state.positions, smc_state.normalised_weights)
@@ -108,18 +107,19 @@ class MassMatrixAdaption:
 
 
 class ParallelWindowedAdaption:
-    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor()):
+    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor(), rng=np.random.default_rng()):
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
         self.executor = executor
+        self.rng = rng
 
         # Initialize the step size adaption and mass matrix adaption objects
-        self.step_size_adaption = StepSizeAdaption(target, forward_kernel, lkernel, executor)
-        self.mass_matrix_adaption = MassMatrixAdaption(target, forward_kernel, lkernel, executor)
+        self.step_size_adaption = StepSizeAdaption(target, forward_kernel, lkernel, executor, rng)
+        self.mass_matrix_adaption = MassMatrixAdaption(target, forward_kernel, lkernel, executor, rng)
 
         # Sampler components
-        self.resample_method = MultinomialResampling(executor=self.executor)
+        self.resample_method = MultinomialResampling(executor=self.executor, rng=self.rng)
         self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 
     def adapt(self, smc_state):
@@ -162,6 +162,8 @@ class ParallelWindowedAdaption:
 
             # Update weights
             smc_state = self.weight_updater.update(smc_state)
+
+            print(estimate_moments(smc_state, self.executor))
 
             # Resample if needed
             self.ess = smc_state.ess

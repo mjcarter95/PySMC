@@ -15,6 +15,8 @@ from pysmc.adaption import ParallelWindowedAdaption
 
 from time import time
 
+default_seed = lambda: int(time.time())
+
 
 def create_proposal(proposal, target, proposal_args, accept_reject=False):
     available_proposals = ["rw", "hmc", "nuts"]
@@ -107,11 +109,13 @@ class SamplerAPI(BaseAPI):
 
 
 class MCMCSampler(BaseAPI):
-    def __init__(self, target, proposal="rw", proposal_args={}, executor=SequentialExecutor()):
+    def __init__(self, target, proposal="rw", proposal_args={}, executor=SequentialExecutor(), seed=None):
         self.target = target
         self.executor = executor
+        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
 
         # Create forward kernel
+        proposal_args["rng"] = self.rng
         forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
 
         # Create L-kernel
@@ -138,12 +142,15 @@ class SMCSampler(BaseAPI):
         proposal_args={},
         lkernel="reverse_proposal",
         recycling_scheme="none",
-        executor=SequentialExecutor()
+        executor=SequentialExecutor(),
+        seed=None,
     ):
         self.target = target
         self.executor = executor
+        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
 
         # Create forward kernel
+        proposal_args["rng"] = self.rng
         forward_kernel = create_proposal(proposal, target, proposal_args)
 
         # Create L-kernel
@@ -171,13 +178,16 @@ class AdaptiveSMCSampler(BaseAPI):
         target,
         lkernel="reverse_proposal",
         recycling_scheme="none",
-        executor=SequentialExecutor()
+        executor=SequentialExecutor(),
+        seed=None,
     ):
         self.target = target
         self.executor = executor
+        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
 
         # Create forward kernel
-        forward_kernel = create_proposal("nuts", target, {})
+        proposal_args = {"step_size": 0.5, "rng": self.rng}
+        forward_kernel = create_proposal("nuts", target, proposal_args)
 
         # Create L-kernel
         lkernel = create_lkernel(lkernel, target, forward_kernel)
@@ -186,8 +196,8 @@ class AdaptiveSMCSampler(BaseAPI):
         self.recycling = create_recycling(recycling_scheme)
 
         # Instantiate sampler components
-        self.initialiser = GaussianInitialiser(target, forward_kernel, executor)
-        self.adaption = ParallelWindowedAdaption(target, forward_kernel, lkernel, executor)
+        self.initialiser = GaussianInitialiser(target, forward_kernel, executor, self.rng)
+        self.adaption = ParallelWindowedAdaption(target, forward_kernel, lkernel, executor, self.rng)
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
         initial_state = self.initialiser.init(num_samples)
@@ -199,6 +209,7 @@ class AdaptiveSMCSampler(BaseAPI):
         # return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
         return None, None
 
+
 class TemperedSMCSampler(BaseAPI):
     def __init__(
         self,
@@ -206,10 +217,12 @@ class TemperedSMCSampler(BaseAPI):
         proposal="rw",
         proposal_args={},
         tempering_scheme="linear",
-        executor=SequentialExecutor()
+        executor=SequentialExecutor(),
+        seed=None,
     ):
         self.target = target
         self.executor = executor
+        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
 
         # Create forward kernel
         forward_kernel = create_proposal(proposal, target, proposal_args)
