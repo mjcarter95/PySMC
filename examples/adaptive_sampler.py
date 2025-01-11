@@ -3,7 +3,7 @@ import autograd.numpy as np
 from time import time
 from pathlib import Path
 
-from pysmc import AdaptiveSMCSampler, StanModel, load_ground_truth
+from pysmc import AdaptiveSMCSampler, StanModel, load_stan_ground_truth
 
 
 def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_variance):
@@ -24,7 +24,7 @@ def main():
     model_path = Path.joinpath(model_dir, f"{model_name}.stan")
     model_data_path = Path.joinpath(model_dir, f"{model_name}.json")
     target = StanModel(model_name=model_name, model_path=str(model_path), data_path=str(model_data_path))
-    true_mean, true_variance = load_ground_truth(Path.joinpath(model_dir, f"{model_name}.params"))
+    true_mean, true_variance = load_stan_ground_truth(Path.joinpath(model_dir, f"{model_name}.params"))
 
     # Sampler configuration
     num_samples = 512  # Number of samples
