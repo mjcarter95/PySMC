@@ -3,8 +3,7 @@ import autograd.numpy as np
 from pathlib import Path
 from time import time
 
-from pysmc.api import TemperedSMCSampler
-from pysmc.model.bridgestan import StanModel, load_ground_truth
+from pysmc import TemperedSMCSampler, StanModel, load_stan_ground_truth
 
 
 def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_variance):
@@ -23,7 +22,7 @@ def main():
     model_path = Path.joinpath(model_dir, f"arK.stan")
     model_data_path = Path.joinpath(model_dir, f"arK.json")
     target = StanModel(model_name="arK", model_path=str(model_path), data_path=str(model_data_path))
-    true_mean, true_variance = load_ground_truth(Path.joinpath(model_dir, f"arK.params"))
+    true_mean, true_variance = load_stan_ground_truth(Path.joinpath(model_dir, f"arK.params"))
 
     # Sampler configuration
     tempering_scheme = "adaptive"

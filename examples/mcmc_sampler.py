@@ -2,7 +2,7 @@ import autograd.numpy as np
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 
-from pysmc.api import MCMCSampler
+from pysmc import MCMCSampler
 
 class Target():
     def __init__(self, dim, mean, cov):

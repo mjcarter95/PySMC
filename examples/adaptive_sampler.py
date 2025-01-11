@@ -3,8 +3,7 @@ import autograd.numpy as np
 from time import time
 from pathlib import Path
 
-from pysmc.api import AdaptiveSMCSampler
-from pysmc.model.bridgestan import StanModel, load_ground_truth
+from pysmc import AdaptiveSMCSampler, StanModel, load_ground_truth
 
 
 def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_variance):

@@ -39,7 +39,7 @@ A number of example problems are provided in the `examples` folder.
 
 ```
 # PySMC imports
-from pysmc.api import SMCSampler
+from pysmc import SMCSampler
 
 # Define target distribution
 class Target():
@@ -80,7 +80,7 @@ sample_and_estimate(target, sampler, num_samples=256, num_iters=50)
 
 ```
 # PySMC imports
-from pysmc.api import SMCSampler
+from pysmc import SMCSampler
 from pysmc.executor.mpi import MPIExecutor
 
 ...
@@ -99,7 +99,7 @@ sampler = SMCSampler(
 **Sampling from a Stan model using BridgeStan**
 
 ```
-from pysmc.model.bridgestan import StanModel
+from pysmc import StanModel
 
 ...
 
@@ -118,6 +118,7 @@ target = StanModel(model_name=args.model, model_path=str(model_path), data_path=
 ```
 
 **Reproducible outputs**
+A seed can be specified when calling the top-level API
 
 ```
 ...

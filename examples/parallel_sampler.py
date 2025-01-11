@@ -3,7 +3,7 @@ from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 from time import time
 
-from pysmc.api import MCMCSampler, SMCSampler
+from pysmc import MCMCSampler, SMCSampler
 from pysmc.executor.mpi import MPIExecutor
 
 
