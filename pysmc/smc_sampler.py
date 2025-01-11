@@ -38,14 +38,15 @@ class SMCStatistics:
 
 
 class SMCSampler:
-    def __init__(self, target, forward_kernel, lkernel, recycling=NoRecycling(), executor=SequentialExecutor()):
+    def __init__(self, target, forward_kernel, lkernel, recycling=NoRecycling(), executor=SequentialExecutor(), rng=np.random.default_rng()):
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.lkernel = lkernel  # L-kernel distribution
         self.recycling = recycling  # Recycling scheme
         self.executor = executor # Executor (Sequential, MPI)
+        self.rng = rng
 
-        self.resample_method = MultinomialResampling(executor=self.executor)
+        self.resample_method = MultinomialResampling(executor=self.executor, rng=self.rng)
         self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 
     def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):
