@@ -131,7 +131,7 @@ class MCMCSampler(BaseAPI):
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
         smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
-        return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
+        return self.api.run(num_samples, smc_statistics, record_states, verbose)
 
 
 class SMCSampler(BaseAPI):
@@ -168,7 +168,7 @@ class SMCSampler(BaseAPI):
         )
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
-        smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
+        smc_statistics = SMCStatistics(num_samples, self.target.dim, self.executor)
         return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
 
@@ -197,18 +197,20 @@ class AdaptiveSMCSampler(BaseAPI):
 
         # Instantiate sampler components
         self.initialiser = GaussianInitialiser(target, forward_kernel, executor, self.rng)
-        self.adaption = ParallelWindowedAdaption(target, forward_kernel, lkernel, executor, self.rng)
+        self.adaption = ParallelWindowedAdaption(target, forward_kernel, lkernel, self.recycling, executor, self.rng)
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
-        smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
+        dim = self.target.constrained_dim if hasattr(self.target, "constrained_dim") else self.target.dim
+        smc_statistics = SMCStatistics(num_samples, dim, self.executor)
 
         # Initialise samples
         initial_state = self.initialiser.init(num_samples)
 
         # Initialise proposal hyperparameters
         start_time = time()
-        smc_state, forward_kernel, lkernel = self.adaption.adapt(initial_state)
+        smc_state, forward_kernel, lkernel = self.adaption.adapt(initial_state, smc_statistics)
         smc_statistics.adaption_time = time() - start_time
+        smc_statistics.adaption_K = smc_statistics.K
 
         # Instantiate sampler
         sampler = SMCS(target=self.target, forward_kernel=forward_kernel, lkernel=lkernel, recycling=self.recycling, executor=self.executor, rng=self.rng)

@@ -7,6 +7,7 @@ from pysmc.executor.sequential import SequentialExecutor
 from pysmc.weight_updater import WeightUpdater
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.importance_sampling import estimate_moments
+from pysmc.recycling import NoRecycling
 
 
 class StepSizeAdaption:
@@ -104,10 +105,11 @@ class MassMatrixAdaption:
 
 
 class ParallelWindowedAdaption:
-    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor(), rng=np.random.default_rng()):
+    def __init__(self, target, forward_kernel, lkernel, recycling=NoRecycling(), executor=SequentialExecutor(), rng=np.random.default_rng()):
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
+        self.recycling = recycling
         self.executor = executor
         self.rng = rng
 
@@ -119,7 +121,7 @@ class ParallelWindowedAdaption:
         self.resample_method = MultinomialResampling(executor=self.executor, rng=self.rng)
         self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 
-    def adapt(self, smc_state):
+    def adapt(self, smc_state, adaption_statistics):
         # Initialize progress bar
         with tqdm(total=5, desc="Warmup", leave=False) as pbar:
             # Find reasonable initial step size
@@ -135,22 +137,22 @@ class ParallelWindowedAdaption:
 
             # Main adaption steps
             pbar.set_description("Warmup Phase 2")
-            count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.5, 5, 30)
+            count, Hbar, smc_state, step_size = self.step(smc_state, adaption_statistics, count, Hbar, 0.5, 5, 30)
             self.mass_matrix_adaption.adapt(smc_state)
             pbar.update(1)
 
             pbar.set_description("Warmup Phase 3")
-            count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.4, 3, 40)
+            count, Hbar, smc_state, step_size = self.step(smc_state, adaption_statistics, count, Hbar, 0.4, 3, 40)
             self.mass_matrix_adaption.adapt(smc_state)
             pbar.update(1)
 
             pbar.set_description("Warmup Phase 4")
-            count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.2, 3, 40)
+            count, Hbar, smc_state, step_size = self.step(smc_state, adaption_statistics, count, Hbar, 0.2, 3, 40)
             self.mass_matrix_adaption.adapt(smc_state)
             pbar.update(1)
 
             pbar.set_description("Warmup Phase 5")
-            count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.1, 3, 50)
+            count, Hbar, smc_state, step_size = self.step(smc_state, adaption_statistics, count, Hbar, 0.1, 3, 50)
             pbar.update(1)
 
             # Set final step size
@@ -161,7 +163,7 @@ class ParallelWindowedAdaption:
 
         return smc_state, self.forward_kernel, self.lkernel
 
-    def step(self, smc_state, count, Hbar, Tol, WindowSize, MaxWindowRange):
+    def step(self, smc_state, adaption_statistics, count, Hbar, Tol, WindowSize, MaxWindowRange):
         Step_converged = False
         Array_of_steps = []
 
@@ -175,6 +177,12 @@ class ParallelWindowedAdaption:
 
             # Update weights
             smc_state = self.weight_updater.update(smc_state)
+
+            # Calculate recycling constant
+            smc_state = self.recycling.calculate_constant(smc_state)
+
+            # Estimate moments and diagnostics
+            adaption_statistics.update(smc_state)
 
             # Resample if needed
             self.ess = smc_state.ess
