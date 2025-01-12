@@ -1,6 +1,7 @@
 import autograd.numpy as np
 
 from scipy.stats import multivariate_normal
+from tqdm import tqdm
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.weight_updater import WeightUpdater
@@ -119,31 +120,44 @@ class ParallelWindowedAdaption:
         self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 
     def adapt(self, smc_state):
-        # Find reasonable initial step size
-        initial_step_size = self.step_size_adaption.find_reasonable_epsilon(smc_state)
-        self.forward_kernel.set_step_size(initial_step_size)
+        # Initialize progress bar
+        with tqdm(total=5, desc="Warmup", leave=False) as pbar:
+            # Find reasonable initial step size
+            pbar.set_description("Warmup Phase 1")
+            initial_step_size = self.step_size_adaption.find_reasonable_epsilon(smc_state)
+            self.forward_kernel.set_step_size(initial_step_size)
+            pbar.update(1)
 
-        # Set adaption parameters
-        Hbar = np.zeros(smc_state.num_particles_local)
-        count = 0
-        self.mu = np.log(10 * initial_step_size)
+            # Set adaption parameters
+            Hbar = np.zeros(smc_state.num_particles_local)
+            count = 0
+            self.mu = np.log(10 * initial_step_size)
 
-        # Main adaption step. Alternate between adapting step-size and mass matrix. Make sure to finish with step-size adaption
-        count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.5, 5, 30)
-        self.mass_matrix_adaption.adapt(smc_state)
-        count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.4, 3, 40)
-        self.mass_matrix_adaption.adapt(smc_state)
-        count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.2, 3, 40)
-        self.mass_matrix_adaption.adapt(smc_state)
-        count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.1, 3, 50)
+            # Main adaption steps
+            pbar.set_description("Warmup Phase 2")
+            count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.5, 5, 30)
+            self.mass_matrix_adaption.adapt(smc_state)
+            pbar.update(1)
 
-        # TO DO: Add propose and resample steps?
+            pbar.set_description("Warmup Phase 3")
+            count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.4, 3, 40)
+            self.mass_matrix_adaption.adapt(smc_state)
+            pbar.update(1)
 
-        # Set final step size
-        final_step_size = self.executor.weighted_sum(step_size, smc_state.normalised_weights)
-        self.forward_kernel.set_step_size(final_step_size)
+            pbar.set_description("Warmup Phase 4")
+            count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.2, 3, 40)
+            self.mass_matrix_adaption.adapt(smc_state)
+            pbar.update(1)
 
-        # print(f"Final step size: {final_step_size}")
+            pbar.set_description("Warmup Phase 5")
+            count, Hbar, smc_state, step_size = self.step(smc_state, count, Hbar, 0.1, 3, 50)
+            pbar.update(1)
+
+            # Set final step size
+            pbar.set_description("Final Warmup Phase")
+            final_step_size = self.executor.weighted_sum(step_size, smc_state.normalised_weights)
+            self.forward_kernel.set_step_size(final_step_size)
+            pbar.update(1)
 
         return smc_state, self.forward_kernel, self.lkernel
 
