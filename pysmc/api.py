@@ -200,22 +200,24 @@ class AdaptiveSMCSampler(BaseAPI):
         self.adaption = ParallelWindowedAdaption(target, forward_kernel, lkernel, executor, self.rng)
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
-        start_time = time()
+        smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
 
         # Initialise samples
         initial_state = self.initialiser.init(num_samples)
 
         # Initialise proposal hyperparameters
+        start_time = time()
         smc_state, forward_kernel, lkernel = self.adaption.adapt(initial_state)
+        smc_statistics.adaption_time = time() - start_time
 
-        # Instantiate sampler components
-        smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
+        # Instantiate sampler
         sampler = SMCS(target=self.target, forward_kernel=forward_kernel, lkernel=lkernel, recycling=self.recycling, executor=self.executor, rng=self.rng)
 
         # Generate samples
         smc_state = sampler.sample(smc_state, smc_statistics, num_iters, record_states, verbose)
 
-        smc_statistics.run_time = time() - start_time
+        smc_statistics.total_run_time = smc_statistics.adaption_time + smc_statistics.run_time
+
         return smc_state, smc_statistics
 
 
