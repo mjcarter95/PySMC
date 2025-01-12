@@ -118,6 +118,7 @@ target = StanModel(model_name=args.model, model_path=str(model_path), data_path=
 ```
 
 **Reproducible outputs**
+
 A seed can be specified when calling the top-level API
 
 ```
