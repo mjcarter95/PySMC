@@ -39,13 +39,14 @@ class TemperedSMCStatistics:
 
 
 class TemperedSMCSampler:
-    def __init__(self, target, forward_kernel, tempering=LinearTempering(), executor=SequentialExecutor()):
+    def __init__(self, target, forward_kernel, tempering=LinearTempering(), executor=SequentialExecutor(), rng=np.random.default_rng()):
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.tempering = tempering  # Tempering scheme
         self.executor = executor # Executor (Sequential, MPI)
+        self.rng = rng
 
-        self.resample_method = MultinomialResampling(executor=self.executor)
+        self.resample_method = MultinomialResampling(executor=self.executor, rng=self.rng)
         self.lkernel = AsymptoticLKernel()
         self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
 

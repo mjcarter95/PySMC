@@ -21,21 +21,24 @@ class SMCState:
         self.k = 0
         self.phi = 1.0
         self.recycling_constant = 1.0
-        self.positions = np.empty((num_particles, target.dim))
-        self.momenta = np.empty((num_particles, target.dim))
-        self.log_pdfs = np.empty(num_particles)
-        self.log_pdf_grads = np.empty((num_particles, target.dim))
-        self.log_weights = np.empty(num_particles)
+        self.positions = np.empty((self.num_particles_local, target.dim))
+        self.momenta = np.empty((self.num_particles_local, target.dim))
+        self.log_pdfs = np.empty(self.num_particles_local)
+        self.log_pdf_grads = np.empty((self.num_particles_local, target.dim))
+        self.log_weights = np.empty(self.num_particles_local)
         self.log_normalising_constant = np.empty(1)
-        self.normalised_weights = np.empty(num_particles)
+        self.normalised_weights = np.empty(self.num_particles_local)
 
         # Old state
         self.phi_old = 1.0
-        self.positions_old = np.empty((num_particles, target.dim))
-        self.momenta_old = np.empty((num_particles, target.dim))
-        self.log_pdfs_old = np.empty(num_particles)
-        self.log_pdf_grads_old = np.empty((num_particles, target.dim))
-        self.normalised_weights_old = np.empty(num_particles)
+        self.positions_old = np.empty((self.num_particles_local, target.dim))
+        self.momenta_old = np.empty((self.num_particles_local, target.dim))
+        self.log_pdfs_old = np.empty(self.num_particles_local)
+        self.log_pdf_grads_old = np.empty((self.num_particles_local, target.dim))
+        self.normalised_weights_old = np.empty(self.num_particles_local)
+
+        # Adaption information
+        self.acceptance_rate = np.zeros(num_particles)
 
     @property
     def ess(self):
