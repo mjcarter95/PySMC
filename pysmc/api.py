@@ -181,6 +181,9 @@ class AdaptiveSMCSampler(BaseAPI):
         executor=SequentialExecutor(),
         seed=None,
     ):
+        if not isinstance(executor, SequentialExecutor):
+            raise ValueError("Parallel execution is currently not supported for adaptive SMC samplers.")
+
         self.target = target
         self.executor = executor
         self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
@@ -233,6 +236,9 @@ class TemperedSMCSampler(BaseAPI):
         executor=SequentialExecutor(),
         seed=None,
     ):
+        if not isinstance(executor, SequentialExecutor):
+            raise ValueError("Parallel execution is currently not supported for tempered SMC samplers.")
+
         self.target = target
         self.executor = executor
         self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
