@@ -15,6 +15,7 @@ def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true
     print(f"Recycled Mean: {smc_statistics.recycled_mean_estimate[-1]}, MSE: {mse(smc_statistics.recycled_mean_estimate[-1], true_mean)}")
     print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.variance_estimate[-1]), np.sqrt(true_variance))}")
     print(f"Recycled Variance: {np.sqrt(smc_statistics.recycled_variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.recycled_variance_estimate[-1]), np.sqrt(true_variance))}")
+    print(f"Effective Sample Size: {smc_statistics.ess}")
     print("-"*50, end="\n\n")
 
     num_rows = target.dim // 3 + 1
@@ -31,6 +32,20 @@ def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true
         axs[i].legend()
     plt.tight_layout()
     plt.savefig("mean_estimates.png")
+
+    fig, axs = plt.subplots(num_rows, 3, figsize=(15, 5*num_rows))
+    axs = axs.flatten()
+    for i in range(target.dim):
+        axs[i].plot(np.sqrt(smc_statistics.variance_estimate[:, i]), label="Variance estimate")
+        axs[i].plot(np.sqrt(smc_statistics.recycled_variance_estimate[:, i]), label="Recycled variance estimate")
+        axs[i].axhline(np.sqrt(true_variance[i]), color="green", linestyle="--", label="True variance")
+        axs[i].axvline(smc_statistics.adaption_K, color="grey", linestyle="--", alpha=0.5, label="Adaption end")
+        axs[i].set_title(f"Dimension {i+1}")
+        axs[i].set_xlabel("Iteration")
+        axs[i].set_ylabel("Standard Deviation")
+        axs[i].legend()
+    plt.tight_layout()
+    plt.savefig("variance_estimates.png")
 
 
 def main():
