@@ -45,11 +45,12 @@ class MultinomialResampling(BaseResampling):
 
             # Redistribute the resampled particles
             x_new = fixed_size_redistribution(smc_state.positions, n_copies)
+            x_new = fixed_size_redistribution(smc_state.momenta, n_copies)
 
             # Update SMCState
             smc_state.positions = x_new
-            smc_state.log_pdfs = smc_state.target.log_pdf(x_new, phi=smc_state.phi)
-            smc_state.log_pdf_grads = smc_state.target.log_pdf_grad(x_new, phi=smc_state.phi)
+            smc_state.log_pdfs = smc_state.target.logpdf(x_new, phi=smc_state.phi)
+            smc_state.log_pdf_grads = smc_state.target.logpdfgrad(x_new, phi=smc_state.phi)
         else:
             # Resample centrally if smccomponents is not available
             all_smc_state = SMCState(
