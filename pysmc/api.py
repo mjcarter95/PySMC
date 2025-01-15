@@ -130,8 +130,8 @@ class MCMCSampler(BaseAPI):
         )
 
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
-        smc_statistics = SMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
-        return self.api.run(num_samples, smc_statistics, record_states, verbose)
+        smc_statistics = SMCStatistics(num_samples, self.target.dim, self.executor)
+        return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
 
 class SMCSampler(BaseAPI):
