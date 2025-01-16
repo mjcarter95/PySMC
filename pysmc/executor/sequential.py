@@ -35,3 +35,6 @@ class SequentialExecutor(ExecutorBase):
         cov = np.cov(X, rowvar=False, aweights=w)
 
         return mu, cov
+    
+    def barrier(self):
+        pass

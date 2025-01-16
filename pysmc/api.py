@@ -15,8 +15,9 @@ from pysmc.adaption import ParallelWindowedAdaption
 
 from time import time
 
-default_seed = lambda: int(time.time())
 
+def default_seed(rank=0):
+    return int(time.time()) + rank
 
 def create_proposal(proposal, target, proposal_args, accept_reject=False):
     available_proposals = ["rw", "hmc", "nuts"]
@@ -57,18 +58,18 @@ def create_lkernel(lkernel, target, forward_kernel):
         raise ValueError(f"Invalid L-kernel, available L-kernels are: {available_lkernels.join(', ')}.")
 
 
-def create_recycling(recycling_scheme):
+def create_recycling(recycling_scheme, executor=SequentialExecutor()):
     available_recycling_schemes = ["none", "ess", "cess", "nc", "bnc"]
     if recycling_scheme == "none":
-        return NoRecycling()
+        return NoRecycling(executor)
     elif recycling_scheme == "ess":
-        return ESSRecycling()
+        return ESSRecycling(executor)
     elif recycling_scheme == "cess":
-        return CESSRecycling()
+        return CESSRecycling(executor)
     elif recycling_scheme == "nc":
-        return NCRecycling()
+        return NCRecycling(executor)
     elif recycling_scheme == "bnc":
-        return BNCRecycling()
+        return BNCRecycling(executor)
     else:
         raise ValueError(f"Invalid recycling scheme, available recycling schemes are: {available_recycling_schemes.join(', ')}.")
 
@@ -181,12 +182,9 @@ class AdaptiveSMCSampler(BaseAPI):
         executor=SequentialExecutor(),
         seed=None,
     ):
-        if not isinstance(executor, SequentialExecutor):
-            raise ValueError("Parallel execution is currently not supported for adaptive SMC samplers.")
-
         self.target = target
         self.executor = executor
-        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
+        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng(executor.rank)
 
         # Create forward kernel
         proposal_args = {"step_size": 0.5, "rng": self.rng}
@@ -196,7 +194,7 @@ class AdaptiveSMCSampler(BaseAPI):
         lkernel = create_lkernel(lkernel, target, forward_kernel)
 
         # Create recycling scheme
-        self.recycling = create_recycling(recycling_scheme)
+        self.recycling = create_recycling(recycling_scheme, executor)
 
         # Instantiate sampler components
         self.initialiser = GaussianInitialiser(target, forward_kernel, executor, self.rng)

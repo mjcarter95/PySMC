@@ -9,6 +9,14 @@ from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.importance_sampling import estimate_moments
 from pysmc.recycling import NoRecycling
 
+try:
+    from smccomponents.resample.mpi.redistribution import fixed_size_redistribution
+    from smccomponents.resample.mpi.ncopies import get_ncopies, check_stability
+    smccomponents_available = True
+except ImportError:
+    smccomponents_available = False
+    pass
+
 
 class StepSizeAdaption:
     def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor(), rng=np.random.default_rng()):
@@ -76,12 +84,29 @@ class StepSizeAdaption:
 
         return epsilon, Hbar
 
-    def resample_epsilon(self, N, epsilon, Hbar, mu, wn):
-        i = np.linspace(0, N-1, N, dtype=int)
-        i_new = self.rng.choice(i, N, p=wn)
-        epsilon = epsilon[i_new]
-        Hbar = Hbar[i_new]
-        mu = mu[i_new]
+    def resample_epsilon(self, smc_state, epsilon, Hbar, mu, wn):
+        if isinstance(self.executor, SequentialExecutor):
+            i = np.linspace(0, smc_state.num_particles-1, smc_state.num_particles, dtype=int)
+            i_new = self.rng.choice(i, smc_state.num_particles, p=wn)
+            epsilon = epsilon[i_new]
+            Hbar = Hbar[i_new]
+            mu = mu[i_new]
+        else:
+            n_copies = get_ncopies(wn, smc_state.num_particles, self.executor.comm, self.rng)
+            n_copies = check_stability(n_copies, smc_state.num_particles, smc_state.num_particles_local, self.executor.comm)
+
+            epsilon = epsilon.reshape(smc_state.num_particles_local, 1)
+            Hbar = Hbar.reshape(smc_state.num_particles_local, 1)
+            mu = mu.reshape(smc_state.num_particles_local, 1)
+
+            epsilon = fixed_size_redistribution(epsilon, n_copies)
+            Hbar = fixed_size_redistribution(Hbar, n_copies)
+            mu = fixed_size_redistribution(mu, n_copies)
+
+            epsilon = epsilon.reshape(smc_state.num_particles_local)
+            Hbar = Hbar.reshape(smc_state.num_particles_local)
+            mu = mu.reshape(smc_state.num_particles_local)
+
         return epsilon, Hbar, mu
 
 
@@ -123,12 +148,15 @@ class ParallelWindowedAdaption:
 
     def adapt(self, smc_state, adaption_statistics):
         # Initialize progress bar
+        iterator = tqdm(total=5, desc="Warmup", leave=False) if self.executor.rank == 0 else None
         with tqdm(total=5, desc="Warmup", leave=False) as pbar:
             # Find reasonable initial step size
-            pbar.set_description("Warmup Phase 1")
+            if self.executor.rank == 0:
+                pbar.set_description("Warmup Phase 1")
             initial_step_size = self.step_size_adaption.find_reasonable_epsilon(smc_state)
             self.forward_kernel.set_step_size(initial_step_size)
-            pbar.update(1)
+            if self.executor.rank == 0:
+                pbar.update(1)
 
             # Set adaption parameters
             Hbar = np.zeros(smc_state.num_particles_local)
@@ -136,30 +164,40 @@ class ParallelWindowedAdaption:
             self.mu = np.log(10 * initial_step_size)
 
             # Main adaption steps
-            pbar.set_description("Warmup Phase 2")
+            if self.executor.rank == 0:
+                pbar.set_description("Warmup Phase 2")
             count, Hbar, smc_state, step_size = self.step(smc_state, adaption_statistics, count, Hbar, 0.5, 5, 30)
             self.mass_matrix_adaption.adapt(smc_state)
-            pbar.update(1)
+            if self.executor.rank == 0:
+                pbar.update(1)
 
-            pbar.set_description("Warmup Phase 3")
+            if self.executor.rank == 0:
+                pbar.set_description("Warmup Phase 3")
             count, Hbar, smc_state, step_size = self.step(smc_state, adaption_statistics, count, Hbar, 0.4, 3, 40)
             self.mass_matrix_adaption.adapt(smc_state)
-            pbar.update(1)
+            if self.executor.rank == 0:
+                pbar.update(1)
 
-            pbar.set_description("Warmup Phase 4")
+            if self.executor.rank == 0:
+                pbar.set_description("Warmup Phase 4")
             count, Hbar, smc_state, step_size = self.step(smc_state, adaption_statistics, count, Hbar, 0.2, 3, 40)
             self.mass_matrix_adaption.adapt(smc_state)
-            pbar.update(1)
+            if self.executor.rank == 0:
+                pbar.update(1)
 
-            pbar.set_description("Warmup Phase 5")
+            if self.executor.rank == 0:
+                pbar.set_description("Warmup Phase 5")
             count, Hbar, smc_state, step_size = self.step(smc_state, adaption_statistics, count, Hbar, 0.1, 3, 50)
-            pbar.update(1)
+            if self.executor.rank == 0:
+                pbar.update(1)
 
             # Set final step size
-            pbar.set_description("Final Warmup Phase")
+            if self.executor.rank == 0:
+                pbar.set_description("Final Warmup Phase")
             final_step_size = self.executor.weighted_sum(step_size, smc_state.normalised_weights)
             self.forward_kernel.set_step_size(final_step_size)
-            pbar.update(1)
+            if self.executor.rank == 0:
+                pbar.update(1)
 
         return smc_state, self.forward_kernel, self.lkernel
 
@@ -187,12 +225,12 @@ class ParallelWindowedAdaption:
             # Resample if needed
             self.ess = smc_state.ess
             if self.ess < 0.5 * smc_state.num_particles:
-                step_size, Hbar, self.mu = self.step_size_adaption.resample_epsilon(smc_state.num_particles_local, step_size, Hbar, self.mu, smc_state.normalised_weights)
+                step_size, Hbar, self.mu = self.step_size_adaption.resample_epsilon(smc_state, step_size, Hbar, self.mu, smc_state.normalised_weights)
                 smc_state = self.resample_method._resample(smc_state)
 
             self.forward_kernel.set_step_size(step_size)
 
-            Array_of_steps.append(smc_state.normalised_weights.T @ step_size)
+            Array_of_steps.append(self.executor.weighted_sum(step_size, smc_state.normalised_weights))
 
             if while_count > WindowSize-1:
                 if(np.abs(np.std(Array_of_steps[-WindowSize:])/np.mean(Array_of_steps[-WindowSize:])) < Tol and self.ess > smc_state.num_particles / 2):

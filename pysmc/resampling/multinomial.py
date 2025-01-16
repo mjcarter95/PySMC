@@ -28,7 +28,7 @@ class MultinomialResampling(BaseResampling):
         smc_state.momenta = smc_state.momenta[resampled_indices]
         smc_state.log_pdfs = smc_state.log_pdfs[resampled_indices]
         smc_state.log_pdf_grads = smc_state.log_pdf_grads[resampled_indices]
-        smc_state.log_weights = np.log(np.ones(smc_state.num_particles_local)) - np.log(smc_state.num_particles_local)
+        smc_state.log_weights = np.log(np.ones(smc_state.num_particles_local)) - np.log(smc_state.num_particles)
         smc_state.log_normalising_constant = 1.0
         smc_state.normalised_weights = np.full(smc_state.num_particles_local, 1 / smc_state.num_particles)
 
@@ -45,12 +45,11 @@ class MultinomialResampling(BaseResampling):
 
             # Redistribute the resampled particles
             x_new = fixed_size_redistribution(smc_state.positions, n_copies)
-            x_new = fixed_size_redistribution(smc_state.momenta, n_copies)
+            momenta = fixed_size_redistribution(smc_state.momenta, n_copies)
 
             # Update SMCState
             smc_state.positions = x_new
-            smc_state.log_pdfs = smc_state.target.logpdf(x_new, phi=smc_state.phi)
-            smc_state.log_pdf_grads = smc_state.target.logpdfgrad(x_new, phi=smc_state.phi)
+            smc_state.momenta = momenta
         else:
             # Resample centrally if smccomponents is not available
             all_smc_state = SMCState(
@@ -79,12 +78,13 @@ class MultinomialResampling(BaseResampling):
             self.executor.comm.Scatter(all_smc_state.positions, smc_state.positions)
             self.executor.comm.Scatter(all_smc_state.momenta, smc_state.momenta)
 
-            # Update SMCState
-            smc_state.log_pdfs = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
-            smc_state.log_pdf_grads = smc_state.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
+        # Update SMCState
+        smc_state.log_pdfs = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
+        smc_state.log_pdf_grads = smc_state.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
 
         # Set weights
         smc_state.log_weights = np.log(np.ones(smc_state.num_particles_local)) - np.log(smc_state.num_particles)
         smc_state.log_normalising_constant = 1.0
+        smc_state.normalised_weights = np.full(smc_state.num_particles_local, 1 / smc_state.num_particles)
 
         return smc_state
