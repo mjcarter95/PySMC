@@ -3,6 +3,8 @@ import json
 import bridgestan as bs
 import autograd.numpy as np
 
+from pysmc.executor.sequential import SequentialExecutor
+
 
 def load_ground_truth(ground_truth_path):
     true_mean = []
@@ -18,18 +20,16 @@ def load_ground_truth(ground_truth_path):
 
 
 class StanModel():
-    def __init__(self, model_name, model_path, data_path=None, comm=None):
+    def __init__(self, model_name, model_path, data_path=None, executor=SequentialExecutor()):
         self.model_name = model_name
         self.model_path = model_path
         self.data_path = data_path
-        self.comm = comm
+        self.executor = executor
 
-        if comm is None or (comm is not None and comm.Get_rank() == 0):
+        if self.executor.rank == 0:
             self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
 
-        if comm:
-            comm.barrier()
-
+        self.executor.barrier()
         self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
 
         if self.data_path and data_path:
@@ -150,7 +150,7 @@ class StanModel():
         """
         self.last_phi = phi
 
-        if (self.comm is None or (self.comm is not None and self.comm.Get_rank() == 0)):
+        if self.executor.rank == 0:
             # Open json file and change phi
             with open(self.data_path, "r") as f:
                 data = json.load(f)
@@ -161,8 +161,7 @@ class StanModel():
                     f.flush()
                     os.fsync(f.fileno())
 
-        if self.comm:
-            self.comm.barrier()
+        self.executor.barrier()
 
         self.last_phi = phi
 

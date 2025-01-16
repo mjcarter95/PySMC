@@ -52,7 +52,7 @@ class NUTSProposal:
         grad_x = smc_state.log_pdf_grads.copy()
         acceptance_rate = np.zeros(smc_state.num_particles_local)
 
-        for i in range(len(positions)):
+        for i in range(smc_state.num_particles_local):
             # TO DO: Tidy this up
             if isinstance(self.step_size, float):
                 step_size = self.step_size

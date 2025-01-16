@@ -16,5 +16,5 @@ class GaussianInitialiser(InitialiserBase):
         smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions)
         smc_state.log_weights = smc_state.log_pdfs - multivariate_normal.logpdf(smc_state.positions, mean=np.zeros(self.target.dim), cov=np.eye(self.target.dim))
         smc_state.normalised_weights, smc_state.log_normalising_constant = normalise_weights(smc_state.log_weights, self.executor)
-        
+
         return smc_state

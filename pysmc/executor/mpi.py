@@ -48,7 +48,7 @@ class MPIExecutor(ExecutorBase):
         op = MPI.Op.Create(LSE, commute=True)
         log_sum = np.zeros_like(1, x.dtype)
         MPI_dtype = MPI._typedict[x.dtype.char]
-        leaf_node = np.x([-np.inf]).astype(x.dtype) if len(x) == 0 else logsumexp(x)
+        leaf_node = np.array([-np.inf]).astype(x.dtype) if len(x) == 0 else logsumexp(x)
 
         MPI.COMM_WORLD.Allreduce(sendbuf=[leaf_node, MPI_dtype], recvbuf=[log_sum, MPI_dtype], op=op)
 
@@ -78,3 +78,6 @@ class MPIExecutor(ExecutorBase):
         covar = self.reduce(loc_covar)
 
         return mean, covar
+    
+    def barrier(self):
+        self.comm.Barrier()
