@@ -27,7 +27,7 @@ class ESSRecycling(RecyclingBase):
 
         smc_state.recycling_constant = (
             1 / self.executor.reduce(
-                self.executor.sum(np.square(smc_state.normalised_weights))
+                np.sum(np.square(smc_state.normalised_weights))
             )
         )
 
