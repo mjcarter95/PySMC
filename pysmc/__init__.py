@@ -1,12 +1,20 @@
 from .api import MCMCSampler, SMCSampler, AdaptiveSMCSampler, TemperedSMCSampler
-from pysmc.model.bridgestan import StanModel
-from pysmc.model.bridgestan import load_ground_truth as load_stan_ground_truth
+
+try:
+    from pysmc.model.bridgestan import StanModel, load_ground_truth as load_stan_ground_truth
+    has_bridgestan = True
+except ImportError:
+    has_bridgestan = False
 
 __all__ = [
     "MCMCSampler",
     "SMCSampler",
     "AdaptiveSMCSampler",
     "TemperedSMCSampler",
-    "StanModel",
-    "load_stan_ground_truth",
 ]
+
+if has_bridgestan:
+    __all__.extend([
+        "StanModel",
+        "load_stan_ground_truth",
+    ])
