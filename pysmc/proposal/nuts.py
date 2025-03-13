@@ -200,19 +200,19 @@ class NUTSProposal:
 
         return x, r, grad_x
 
-    def logpdf(self, r):
+    def logpdf(self, smc_state):
         """
         Description:
-            Calculate the log probability of the forward kernel, i.e. the momentum.
+            Calculate the log probability of the forward kernel.
 
         Args:
-            r: Particle momenta.
+            v: Particle velocities.
 
         Returns:
             log_prob: Log probability of the forward kernel.
         """
 
-        return self.momentum_proposal.logpdf(r)
+        return self.momentum_proposal.logpdf(smc_state.momenta_old)
     
     def set_inv_metric(self, diag_elements_as_array):
         self.inv_metric = diag_elements_as_array

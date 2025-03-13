@@ -20,54 +20,49 @@ class GaussianApproxLKernel:
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, target, N: int, executor=SequentialExecutor()):
-        self.target = target
-        self.N = N
+    def __init__(self, executor=SequentialExecutor()):
         self.executor = executor
         
-    def calculate_rw(self, x, x_new):
+    def calculate_rw(self, smc_state):
         """
         Description:
             Calculate the Forward Kernel approximation of the optimal L-kernel
             for a random walk proposal.
 
         Args:
-            x: Current particle positions.
-            x_new: New particle positions.
+            smc_state: The current state of the SMC sampler.
 
         Returns:
             log_pdf: The forward kernel approximation of the optimal L-kernel.
 
-        Todo:
-            Vectorize this function.
         """
 
-        lkernel_pdf = np.zeros(x.shape[0])
+        lkernel_pdf = np.zeros(smc_state.num_particles_local)
 
         # Collect x and x_new together into X
-        X = np.hstack([x, x_new])
+        X = np.hstack([smc_state.positions_old, smc_state.positions])
 
         # Directly estimate the mean and covariance matrix of X
-        mu_X, cov_X = self.executor.weighted_mean_covar(X, np.ones(x.shape[0]) / self.N)
+        mu_X, cov_X = self.executor.weighted_mean_covar(X, np.ones(smc_state.num_particles_local) / smc_state.num_particles)
 
         # Find mean of the joint distribution (p(x, x_new))
-        mu_x, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
+        mu_x, mu_xnew = mu_X[0:smc_state.target.dim], mu_X[smc_state.target.dim:2 * smc_state.target.dim]
 
         # Find covariance matrix of joint distribution (p(x, x_new))
         (cov_x_x,
             cov_x_xnew,
             cov_xnew_x,
-            cov_xnew_xnew) = (cov_X[0:self.target.dim, 0:self.target.dim],
-                            cov_X[0:self.target.dim, self.target.dim:2 * self.target.dim],
-                            cov_X[self.target.dim:2 * self.target.dim, 0:self.target.dim],
-                            cov_X[self.target.dim:2 * self.target.dim, self.target.dim:2 * self.target.dim])
+            cov_xnew_xnew) = (cov_X[0:smc_state.target.dim, 0:smc_state.target.dim],
+                            cov_X[0:smc_state.target.dim, smc_state.target.dim:2 * smc_state.target.dim],
+                            cov_X[smc_state.target.dim:2 * smc_state.target.dim, 0:smc_state.target.dim],
+                            cov_X[smc_state.target.dim:2 * smc_state.target.dim, smc_state.target.dim:2 * smc_state.target.dim])
 
         # Variance of approximately optimal L-kernel
         cov = (cov_x_x - cov_x_xnew @
                 np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x)
 
         # Add ridge to avoid singularities
-        cov += np.eye(self.target.dim) * 1e-6
+        cov += np.eye(smc_state.target.dim) * 1e-6
 
         # Log det covariance matrix
         sign, logdet = np.linalg.slogdet(cov)
@@ -88,54 +83,51 @@ class GaussianApproxLKernel:
 
             return logpdf
 
-        for i in range(x.shape[0]):
-            lkernel_pdf[i] = L_logpdf_x(x[i], x_new[i])
+        for i in range(smc_state.num_particles_local):
+            lkernel_pdf[i] = L_logpdf_x(smc_state.positions_old[i], smc_state.positions[i])
 
         return lkernel_pdf  # type: ignore
 
-    def calculate_hmc(self, v_new, x_new):
+    def calculate_hmc(self, smc_state):
         """
         Description:
             Calculate the Forward Kernel approximation of the optimal L-kernel
             for a Hamiltonian Monte Carlo (HMC) proposal.
 
         Args:
-            v_new: New particle velocities.
-            x_new: New particle positions.
+            smc_state: The current state of the SMC sampler.
 
         Returns:
             log_pdf: The forward kernel approximation of the optimal L-kernel.
 
-        Todo:
-            Vectorize this function.
         """
 
-        lkernel_pdf = np.zeros(x_new.shape[0])
+        lkernel_pdf = np.zeros(smc_state.num_particles_local)
 
         # Collect v_new and x_new together into X
-        X = np.hstack([-v_new, x_new])
+        X = np.hstack([-smc_state.momenta, smc_state.positions])
 
         # Directly estimate the mean and covariance matrix of X
-        mu_X, cov_X = self.executor.weighted_mean_covar(X, np.ones(x_new.shape[0]) / self.N)
+        mu_X, cov_X = self.executor.weighted_mean_covar(X, np.ones(smc_state.num_particles_local) / smc_state.num_particles)
 
         # Find mean of the joint distribution (p(v_-new, x_new))
-        mu_negvnew, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
+        mu_negvnew, mu_xnew = mu_X[0:smc_state.target.dim], mu_X[smc_state.target.dim:2 * smc_state.target.dim]
 
         # Find covariance matrix of joint distribution (p(-v_new, x_new))
         (cov_negvnew_negv,
             cov_negvnew_xnew,
             cov_xnew_negvnew,
-            cov_xnew_xnew) = (cov_X[0:self.target.dim, 0:self.target.dim],
-                            cov_X[0:self.target.dim, self.target.dim:2 * self.target.dim],
-                            cov_X[self.target.dim:2 * self.target.dim, 0:self.target.dim],
-                            cov_X[self.target.dim:2 * self.target.dim, self.target.dim:2 * self.target.dim])
+            cov_xnew_xnew) = (cov_X[0:smc_state.target.dim, 0:smc_state.target.dim],
+                            cov_X[0:smc_state.target.dim, smc_state.target.dim:2 * smc_state.target.dim],
+                            cov_X[smc_state.target.dim:2 * smc_state.target.dim, 0:smc_state.target.dim],
+                            cov_X[smc_state.target.dim:2 * smc_state.target.dim, smc_state.target.dim:2 * smc_state.target.dim])
 
         # Variance of approximately optimal L-kernel
         cov = (cov_negvnew_negv - cov_negvnew_xnew @
                 np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew)
 
         # Add ridge to avoid singularities
-        cov += np.eye(self.target.dim) * 1e-6
+        cov += np.eye(smc_state.target.dim) * 1e-6
 
         # Define new L-kernel
         def L_logpdf_vnew(negvnew, x_new):
@@ -149,7 +141,7 @@ class GaussianApproxLKernel:
 
             return logpdf
 
-        for i in range(x_new.shape[0]):
-            lkernel_pdf[i] = L_logpdf_vnew(-v_new[i], x_new[i])
+        for i in range(smc_state.num_particles_local):
+            lkernel_pdf[i] = L_logpdf_vnew(-smc_state.momenta[i], smc_state.positions[i])
 
         return lkernel_pdf  # type: ignore

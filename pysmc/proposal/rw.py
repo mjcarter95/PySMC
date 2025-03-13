@@ -54,7 +54,7 @@ class RWProposal:
 
         return x_cond + rnd_values
 
-    def logpdf(self, x, x_new):
+    def logpdf(self, smc_state):
         """
         Description:
             Calculate the log probability of the forward kernel.
@@ -67,7 +67,7 @@ class RWProposal:
             log_prob: Log probability of the forward kernel.
         """
 
-        return self._dist.logpdf(x_new - x)
+        return self._dist.logpdf(smc_state.positions - smc_state.positions_old)
 
 
 class RWProposalAcceptReject(RWProposal):

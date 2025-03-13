@@ -50,7 +50,7 @@ class HMCProposal:
 
         return smc_state
 
-    def logpdf(self, v):
+    def logpdf(self, smc_state):
         """
         Description:
             Calculate the log probability of the forward kernel.
@@ -62,7 +62,7 @@ class HMCProposal:
             log_prob: Log probability of the forward kernel.
         """
 
-        return self.momentum_proposal.logpdf(v)
+        return self.momentum_proposal.logpdf(smc_state.momenta_old)
 
 
 class HMCProposalAcceptReject(HMCProposal):
