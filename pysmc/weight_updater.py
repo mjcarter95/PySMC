@@ -17,6 +17,8 @@ class WeightUpdater:
 
     def asymptotic_kernel_update(self, smc_state):
         if smc_state.phi == smc_state.phi_old:
+            """ No tempering, weights stay fixed
+            """
             return smc_state
 
         new_log_weights = (
@@ -35,18 +37,18 @@ class WeightUpdater:
             lkernel_lpdf = 0.0
             proposal_lpdf = 0.0
         else:
-            lkernel_lpdf = self.lkernel.calculate_hmc(smc_state.momenta)
-            proposal_lpdf = self.proposal.logpdf(smc_state.momenta_old)
+            lkernel_lpdf = self.lkernel.calculate_hmc(smc_state)
+            proposal_lpdf = self.proposal.logpdf(smc_state)
 
         return lkernel_lpdf, proposal_lpdf
 
     def gaussian_kernel_update(self, smc_state):
         if isinstance(self.proposal, RWProposal) or isinstance(self.proposal, RWProposalAcceptReject):
-            lkernel_lpdf = self.lkernel.calculate_rw(smc_state.positions_old, smc_state.positions)
-            proposal_lpdf = self.proposal.logpdf(smc_state.positions_old, smc_state.positions)
+            lkernel_lpdf = self.lkernel.calculate_rw(smc_state)
+            proposal_lpdf = self.proposal.logpdf(smc_state)
         else:
-            lkernel_lpdf = self.lkernel.calculate_hmc(smc_state.momenta, smc_state.positions)
-            proposal_lpdf = self.proposal.logpdf(smc_state.momenta_old)
+            lkernel_lpdf = self.lkernel.calculate_hmc(smc_state)
+            proposal_lpdf = self.proposal.logpdf(smc_state)
     
         return lkernel_lpdf, proposal_lpdf
 

@@ -45,33 +45,33 @@ def create_proposal(proposal, target, proposal_args, accept_reject=False):
         else:
             return NUTSProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
     else:
-        raise ValueError(f"Invalid proposal, available proposals are: {available_proposals.join(', ')}.")
+        raise ValueError(f"Invalid proposal, available proposals are: {', '.join(available_proposals)}.")
 
 
-def create_lkernel(lkernel, target, forward_kernel):
-    available_lkernels = ["reverse_proposal", "gaussian_approx"]
+def create_lkernel(lkernel, forward_kernel, exector=SequentialExecutor()):
+    available_lkernels = ["reverse_proposal", "gaussian_approximation"]
     if lkernel == "reverse_proposal":
-        return ForwardLKernel(target=target, forward_kernel=forward_kernel)
-    elif lkernel == "gaussian_approx":
-        return GaussianApproxLKernel(target=target, forward_kernel=forward_kernel)
+        return ForwardLKernel(forward_kernel=forward_kernel)
+    elif lkernel == "gaussian_approximation":
+        return GaussianApproxLKernel(executor=exector)
     else:
-        raise ValueError(f"Invalid L-kernel, available L-kernels are: {available_lkernels.join(', ')}.")
+        raise ValueError(f"Invalid L-kernel, available L-kernels are: {', '.join(available_lkernels)}.")
 
 
 def create_recycling(recycling_scheme, executor=SequentialExecutor()):
     available_recycling_schemes = ["none", "ess", "cess", "nc", "bnc"]
     if recycling_scheme == "none":
-        return NoRecycling(executor)
+        return NoRecycling()
     elif recycling_scheme == "ess":
-        return ESSRecycling(executor)
+        return ESSRecycling(executor=executor)
     elif recycling_scheme == "cess":
-        return CESSRecycling(executor)
+        return CESSRecycling(executor=executor)
     elif recycling_scheme == "nc":
-        return NCRecycling(executor)
+        return NCRecycling(executor=executor)
     elif recycling_scheme == "bnc":
-        return BNCRecycling(executor)
+        return BNCRecycling(executor=executor)
     else:
-        raise ValueError(f"Invalid recycling scheme, available recycling schemes are: {available_recycling_schemes.join(', ')}.")
+        raise ValueError(f"Invalid recycling scheme, available recycling schemes are: {', '.join(available_recycling_schemes)}.")
 
 
 def create_tempering(tempering_scheme):
@@ -81,7 +81,8 @@ def create_tempering(tempering_scheme):
     elif tempering_scheme == "adaptive":
         return AdaptiveTempering()
     else:
-        raise ValueError(f"Invalid tempering scheme, available tempering schemes are: {available_tempering_schemes.join(', ')}.")
+        raise ValueError(f"Invalid tempering scheme, available tempering schemes are: {', '.join(available_tempering_schemes)}.")
+
 
 
 class BaseAPI(ABC):
@@ -155,7 +156,7 @@ class SMCSampler(BaseAPI):
         forward_kernel = create_proposal(proposal, target, proposal_args)
 
         # Create L-kernel
-        lkernel = create_lkernel(lkernel, target, forward_kernel)
+        lkernel = create_lkernel(lkernel, forward_kernel)
 
         # Create recycling scheme
         recycling = create_recycling(recycling_scheme)
