@@ -62,7 +62,6 @@ def estimate_moments_tempered(smc_states, smc_statistics, recycling=NoRecycling(
     SMC sampler estimate by recycling all past simulated samples.
     """
 
-
     for k, smc_state in enumerate(smc_states):
         # Using weights calculated in the the sampler draw a set a set of samples
         z = np.linspace(0, smc_state.num_particles - 1, smc_state.num_particles, dtype=int)
@@ -70,22 +69,15 @@ def estimate_moments_tempered(smc_states, smc_statistics, recycling=NoRecycling(
         x = smc_state.positions[z_new]
 
         # Calculate importance weights and normalise
-        ess_logw = smc_state.target.logpdf(smc_state.positions) - smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
-        ess_wn, _ = normalise_weights(ess_logw)
+        smc_state.logw = smc_state.target.logpdf(smc_state.positions) - smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
+        smc_state.normalised_weights, _ = normalise_weights(smc_state.logw)
 
         # Calculate mean and variance estimates, as well as recycling coefficients
         smc_statistics.mean_estimate[k], smc_statistics.variance_estimate[k] = estimate_moments(smc_state, executor=executor)
-        # smcs.recycling_constant[k] = smcs.recycling.constant(ess_wn)
+        smc_statistics.recycling_constants[k] = recycling.calculate_constant(smc_state).recycling_constant
 
-    # # Recycle mean and variance estimates using recycling coefficients
-    # smcs.recycled_mean_estimate = smcs.recycling.recycle_mean(
-    #     smcs.mean_estimate, smcs.recycling_constant
-    # )
-    # smcs.recycled_variance_estimate = smcs.recycling.recycle_variance(
-    #     smcs.variance_estimate,
-    #     smcs.mean_estimate,
-    #     smcs.recycled_mean_estimate,
-    #     smcs.recycling_constant,
-    # )
+    # Recycle mean and variance estimates using recycling coefficients
+    smc_statistics = recycling.recycle_mean(smc_statistics)
+    smc_statistics = recycling.recycle_variance(smc_statistics)
 
     return smc_states, smc_statistics
