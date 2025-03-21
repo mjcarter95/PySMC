@@ -1,3 +1,4 @@
+import copy
 import autograd.numpy as np
 
 from scipy.special import logsumexp
@@ -61,3 +62,6 @@ class SMCState:
         self.log_normalising_constant = log_normalising_constant
         self.normalised_weights_old = self.normalised_weights
         self.normalised_weights = normalised_weights
+
+    def copy(self):
+        return copy.copy(self)

@@ -66,7 +66,7 @@ class SMCSampler:
             smc_state, smc_statistics = self.step(k, smc_statistics, smc_state)
 
             if record_states:
-                smc_states.append(smc_state)
+                smc_states.append(smc_state.copy())
 
         # Recycle mean and variance estimates
         smc_statistics = self.recycling.recycle_mean(smc_statistics)
