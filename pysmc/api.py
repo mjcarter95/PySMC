@@ -232,6 +232,7 @@ class TemperedSMCSampler(BaseAPI):
         proposal="rw",
         proposal_args={},
         tempering_scheme="linear",
+        recycling_scheme="none",
         executor=SequentialExecutor(),
         seed=None,
     ):
@@ -249,14 +250,16 @@ class TemperedSMCSampler(BaseAPI):
         # Create tempering scheme
         tempering_scheme = create_tempering(tempering_scheme)
 
+        # Create recycling scheme
+        recycling_scheme = create_recycling(recycling_scheme, executor)
+
         # Create sampler API
         self.api = SamplerAPI(
             initialiser=TemperedInitialiser,
             initialiser_args={"target": target, "proposal": forward_kernel, "executor": executor, "rng": self.rng},
             sampler=TemperedSMCS,
-            sampler_args={"target": target, "forward_kernel": forward_kernel, "tempering": tempering_scheme, "executor": executor, "rng": self.rng},
+            sampler_args={"target": target, "forward_kernel": forward_kernel, "tempering": tempering_scheme, "recycling_scheme": recycling_scheme, "executor": executor, "rng": self.rng},
         )
-
     def run(self, num_samples, num_iters, record_states=False, verbose=False):
         smc_statistics = TemperedSMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
         initial_state = self.api.initialiser.init(num_samples, num_iters, self.api.sampler)

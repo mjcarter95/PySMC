@@ -8,7 +8,8 @@ from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.weight_updater import WeightUpdater
-from pysmc.tempering.linear_tempering import LinearTempering
+from pysmc.tempering import LinearTempering
+from pysmc.recycling import NoRecycling
 from pysmc.importance_sampling import estimate_moments, estimate_moments_tempered
 
 
@@ -22,7 +23,7 @@ class TemperedSMCStatistics:
         self.recycled_mean_estimate = np.zeros([K, dim])
         self.variance_estimate = np.zeros([K, dim])
         self.recycled_variance_estimate = np.zeros([K, dim])
-        self.log_likelihood = np.zeros(K)
+        self.log_normalising_constant = np.zeros(K)
         self.resampled = [False] * (K)
         self.ess = np.zeros(K)
         self.phi = np.zeros(K)
@@ -33,16 +34,17 @@ class TemperedSMCStatistics:
     def update(self, k, smc_state):
         self.ess[k] = smc_state.ess
         self.phi[k] = smc_state.phi
-        self.log_likelihood[k] = smc_state.log_normalising_constant
+        self.log_normalising_constant[k] = smc_state.log_normalising_constant
         self.acceptance_rate[k] = 1.0
         self.resampled[k] = False
 
 
 class TemperedSMCSampler:
-    def __init__(self, target, forward_kernel, tempering=LinearTempering(), executor=SequentialExecutor(), rng=np.random.default_rng()):
+    def __init__(self, target, forward_kernel, tempering=LinearTempering(), recycling_scheme=NoRecycling(), executor=SequentialExecutor(), rng=np.random.default_rng()):
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.tempering = tempering  # Tempering scheme
+        self.recycling_scheme = recycling_scheme  # Recycling scheme
         self.executor = executor # Executor (Sequential, MPI)
         self.rng = rng
 
@@ -61,7 +63,7 @@ class TemperedSMCSampler:
 
             smc_states.append(smc_state.copy())
 
-        smc_states, smc_statistics = estimate_moments_tempered(smc_states, smc_statistics, executor=self.executor)
+        smc_states, smc_statistics = estimate_moments_tempered(smc_states, smc_statistics, self.recycling_scheme, executor=self.executor)
 
         smc_statistics.run_time = time() - start_time
 
