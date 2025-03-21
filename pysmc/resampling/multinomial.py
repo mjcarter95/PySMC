@@ -1,3 +1,4 @@
+import warnings
 import autograd.numpy as np
 
 from pysmc.state import SMCState
@@ -9,8 +10,8 @@ try:
     from smccomponents.resample.mpi.ncopies import get_ncopies, check_stability
     smccomponents_available = True
 except ImportError:
+    warnings.warn("SMCComponents is not installed. Resampling will occur centrally when sampling in parallel.\nVisit https://github.com/UoL-SignalProcessingGroup/SMCComponents for installation instructions")
     smccomponents_available = False
-    pass
 
 
 class MultinomialResampling(BaseResampling):
