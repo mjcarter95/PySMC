@@ -59,7 +59,7 @@ class TemperedSMCSampler:
 
             smc_state, smc_statistics = self.step(k, smc_statistics, smc_state)
 
-            smc_states.append(smc_state)
+            smc_states.append(smc_state.copy())
 
         smc_states, smc_statistics = estimate_moments_tempered(smc_states, smc_statistics, executor=self.executor)
 
