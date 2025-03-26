@@ -111,10 +111,8 @@ class StepSizeAdaption:
         smc_state.momenta = smc_state.momenta[i_new]
         smc_state.log_pdfs = smc_state.log_pdfs[i_new]
         smc_state.log_pdf_grads = smc_state.log_pdf_grads[i_new]
-        # smc_state.log_weights = np.full(smc_state.num_particles_local, smc_state.log_normalising_constant - np.log(smc_state.num_particles))
-        # smc_state.normalised_weights = np.exp(smc_state.log_weights)
-        smc_state.log_weights = np.full(smc_state.num_particles_local, np.log(1 / smc_state.num_particles))
-        smc_state.normalised_weights = np.full(smc_state.num_particles_local, 1 / smc_state.num_particles)
+        smc_state.log_weights = np.full(smc_state.num_particles_local, smc_state.log_normalising_constant - np.log(smc_state.num_particles))
+        smc_state.normalised_weights = np.exp(smc_state.log_weights)
 
         return smc_state, Hbar, mu
 
@@ -158,8 +156,6 @@ class ParallelWindowedAdaption:
 
     def adapt(self, smc_state, adaption_statistics):
         # Initialize progress bar
-        from time import time
-        start_time = time()
         iterator = tqdm(total=5, desc="Warmup", leave=False) if self.executor.rank == 0 else None
         with tqdm(total=5, desc="Warmup", leave=False) as pbar:
             # Find reasonable initial step size
@@ -203,12 +199,8 @@ class ParallelWindowedAdaption:
                 pbar.update(1)
 
             # Set final step size
-            if self.executor.rank == 0:
-                pbar.set_description("Final Warmup Phase")
             final_step_size = np.ones(smc_state.num_particles_local) * self.executor.weighted_sum(self.forward_kernel.step_size, smc_state.normalised_weights)
             self.forward_kernel.set_step_size(final_step_size)
-            if self.executor.rank == 0:
-                pbar.update(1)
 
         return smc_state, self.forward_kernel, self.lkernel
 
@@ -227,18 +219,16 @@ class ParallelWindowedAdaption:
             # Update weights
             smc_state = self.weight_updater.update(smc_state)
 
-            # # Calculate recycling constant
-            # smc_state = self.recycling.calculate_constant(smc_state)
+            # Calculate recycling constant
+            smc_state = self.recycling.calculate_constant(smc_state)
 
-            # # Estimate moments and diagnostics
-            # adaption_statistics.update(smc_state)
+            # Estimate moments and diagnostics
+            adaption_statistics.update(smc_state)
 
             # Resample if needed
             ess = smc_state.ess
             if ess < 0.5 * smc_state.num_particles:
                 smc_state, Hbar, self.mu = self.step_size_adaption.resample_epsilon(smc_state, Hbar, self.mu)
-
-            # import sys; sys.exit()
 
             Array_of_steps.append(self.executor.weighted_sum(self.forward_kernel.step_size, smc_state.normalised_weights))
             # print(Array_of_steps)
