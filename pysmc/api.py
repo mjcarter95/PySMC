@@ -16,8 +16,12 @@ from pysmc.adaption import ParallelWindowedAdaption
 from time import time
 
 
-def default_seed(rank=0):
-    return int(time.time()) + rank
+def set_seed(seed, rank=0):
+    if seed:
+        return np.random.RandomState(42)
+
+    return np.random.RandomState(int(time()) + rank)
+
 
 def create_proposal(proposal, target, proposal_args, accept_reject=False):
     available_proposals = ["rw", "hmc", "nuts"]
@@ -185,14 +189,14 @@ class AdaptiveSMCSampler(BaseAPI):
     ):
         self.target = target
         self.executor = executor
-        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng(executor.rank)
+        self.rng = set_seed(seed, rank=0)
 
         # Create forward kernel
         proposal_args = {"step_size": 0.5, "rng": self.rng}
         forward_kernel = create_proposal("nuts", target, proposal_args)
 
         # Create L-kernel
-        lkernel = create_lkernel(lkernel, target, forward_kernel)
+        lkernel = create_lkernel(lkernel, forward_kernel)
 
         # Create recycling scheme
         self.recycling = create_recycling(recycling_scheme, executor)
