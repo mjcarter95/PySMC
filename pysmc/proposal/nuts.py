@@ -44,26 +44,21 @@ class NUTSProposal:
         self.rng = rng
 
     def propose(self, smc_state):
-        positions = smc_state.positions.copy()
-        momenta = self.momentum_proposal.rvs(smc_state.num_particles_local, random_state=self.rng)
+        x_prime = np.zeros((smc_state.num_particles_local, self.target.dim))
+        smc_state.momenta = self.momentum_proposal.rvs(smc_state.num_particles_local, random_state=self.rng)
         if self.target.dim == 1:
-            momenta = momenta[:, np.newaxis]
-        smc_state.momenta = momenta.copy()
-        grad_x = smc_state.log_pdf_grads.copy()
+            smc_state.momenta = smc_state.momenta[:, np.newaxis]
         acceptance_rate = np.zeros(smc_state.num_particles_local)
+        depths = np.zeros(smc_state.num_particles_local)
+        r_prime = np.zeros((smc_state.num_particles_local, self.target.dim))
 
         for i in range(smc_state.num_particles_local):
-            # TO DO: Tidy this up
-            if isinstance(self.step_size, float):
-                step_size = self.step_size
-            else:
-                step_size = self.step_size[i]
-
-            positions[i], momenta[i], acceptance_rate[i] = self.generate_nuts_samples(
-                positions[i], momenta[i], grad_x[i], step_size, phi=smc_state.phi
+            step_size = self.step_size if isinstance(self.step_size, float) else self.step_size[i]
+            x_prime[i], r_prime[i], acceptance_rate[i], depths[i] = self.generate_nuts_samples(
+                smc_state.positions[i], smc_state.momenta[i], smc_state.log_pdf_grads[i], step_size, phi=smc_state.phi
             )
 
-        smc_state.update_samples(positions, momenta)
+        smc_state.update_samples(x_prime, r_prime)
         smc_state.acceptance_rate = acceptance_rate
 
         return smc_state
@@ -75,8 +70,9 @@ class NUTSProposal:
         -----------
         Generates samples using the NUTS proposal, Based off Alg. 3 in [1]
         """
-
-        logp = self.target.logpdf(x0, phi=phi)
+        
+        logp = self.target.logpdf(x0, phi=phi)    
+        #self.H0 = logp - 0.5 * np.dot(r0, r0.T)
 
         self.H0 = logp - 0.5 * np.dot(r0, np.multiply(self.inv_metric,r0).T)
 
@@ -91,6 +87,7 @@ class NUTSProposal:
         r = r0
         gradminus = grad_x
         gradplus = grad_x
+ 
 
         depth = 0  
         n = 1  
@@ -101,9 +98,10 @@ class NUTSProposal:
             direction = int(2 * (self.rng.uniform(0,1) < 0.5) - 1)
 
             if (direction == -1):
-                xminus, rminus, gradminus, _, _, _, xprime, rprime, nprime, stopprime, alpha, nalpha = self.build_tree(xminus, rminus, gradminus, logu, direction, depth, step_size, phi)
+                xminus, rminus, gradminus, _, _, _, xprime, rprime, nprime, stopprime, alpha, nalpha= self.build_tree(xminus, rminus, gradminus, logu, direction, depth,  step_size, phi)
             else:
                 _, _, _, xplus, rplus, gradplus, xprime, rprime, nprime, stopprime, alpha, nalpha  = self.build_tree(xplus, rplus, gradplus, logu, direction, depth, step_size, phi)
+
 
             if (stopprime == 0 and self.rng.uniform() < min(1., float(nprime) / float(n))):
                 x = xprime
@@ -118,9 +116,9 @@ class NUTSProposal:
             if(depth > MAX_TREE_DEPTH):
                 break
         
-        acceptance = alpha / nalpha
-
-        return x, r, acceptance
+        acceptance = alpha/nalpha
+        #print(depth-1)
+        return x, r, acceptance, depth
 
     def build_tree(self, x, r, grad_x, logu, direction, depth, step_size, temperature=1.0):
         """
@@ -131,6 +129,7 @@ class NUTSProposal:
         if (depth == 0):
             xprime, rprime, gradprime = self.NUTSLeapfrog(x, r, grad_x, direction, step_size, temperature)
             logpprime = self.target.logpdf(xprime, phi=temperature)
+            #joint = logpprime - 0.5 * np.dot(rprime, rprime.T)
             joint = logpprime - 0.5 * np.dot(rprime, np.multiply(self.inv_metric,rprime).T)
             
             nprime = int(logu < joint)
@@ -147,17 +146,18 @@ class NUTSProposal:
             if np.isnan(alphaprime):
                 alphaprime = 0.0
             else:
+
                 alphaprime = np.min([1.0, alphaprime])
                 
             nalphaprime = 1
 
         else:
                                                                                          
-            xminus, rminus, gradminus, xplus, rplus, gradplus, xprime, rprime,  nprime, stopprime, alphaprime, nalphaprime = self.build_tree(x, r, grad_x, logu, direction, depth - 1, step_size, temperature)
+            xminus, rminus, gradminus, xplus, rplus, gradplus, xprime, rprime,  nprime, stopprime, alphaprime, nalphaprime = self.build_tree(x, r, grad_x, logu, direction, depth - 1,  step_size, temperature)
             
             if (stopprime == 0):
                 if (direction == -1):
-                    xminus, rminus, gradminus, _, _, _, xprime2, rprime2, nprime2, stopprime2, alphaprime2, nalphaprime2  = self.build_tree(xminus, rminus, gradminus, logu, direction, depth - 1, step_size, temperature)
+                    xminus, rminus, gradminus, _, _, _, xprime2, rprime2, nprime2, stopprime2, alphaprime2, nalphaprime2  = self.build_tree(xminus, rminus, gradminus, logu, direction, depth - 1,  step_size, temperature)
                 else:
                     _, _, _, xplus, rplus, gradplus, xprime2, rprime2, nprime2, stopprime2, alphaprime2, nalphaprime2   = self.build_tree(xplus, rplus, gradplus, logu, direction, depth - 1, step_size, temperature)           
                
@@ -170,8 +170,8 @@ class NUTSProposal:
                 alphaprime = alphaprime + alphaprime2
                 nalphaprime = nalphaprime + nalphaprime2
 
-        return xminus, rminus, gradminus, xplus, rplus, gradplus, xprime, rprime,  nprime, stopprime, alphaprime, nalphaprime
 
+        return xminus, rminus, gradminus, xplus, rplus, gradplus, xprime, rprime,  nprime, stopprime, alphaprime, nalphaprime
 
     def stop_criterion(self, xminus, xplus, rminus, rplus):
         """
@@ -183,7 +183,7 @@ class NUTSProposal:
         dx = xplus - xminus
         return (np.dot(dx, rminus.T) < 0) or (np.dot(dx, rplus.T) < 0)
 
-    def NUTSLeapfrog(self, x, r, grad_x, direction, step_size, temperature=1.0, print_text=True):
+    def NUTSLeapfrog(self, x, r, grad_x, direction, step_size, temperature=1.0):
     
         """
         Description
@@ -198,6 +198,9 @@ class NUTSProposal:
   
         r = np.add(r, (direction*step_size/2)*grad_x)
 
+        #print(x)
+        #print(r)
+        #exit()
         return x, r, grad_x
 
     def logpdf(self, smc_state):
@@ -216,12 +219,10 @@ class NUTSProposal:
     
     def set_inv_metric(self, diag_elements_as_array):
         self.inv_metric = diag_elements_as_array
-
+    
     def set_step_size(self, step_size):
         self.step_size = step_size
 
-    def calcH(self, logp, r0):
-        return logp - 0.5 * np.dot(r0, np.multiply(self.inv_metric, r0).T)
 
 
 class NUTSProposalAcceptReject(NUTSProposal):
