@@ -8,14 +8,7 @@ from pysmc.weight_updater import WeightUpdater
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.importance_sampling import estimate_moments
 from pysmc.recycling import NoRecycling
-
-try:
-    from smccomponents.resample.mpi.redistribution import fixed_size_redistribution
-    from smccomponents.resample.mpi.ncopies import get_ncopies, check_stability
-    smccomponents_available = True
-except ImportError:
-    smccomponents_available = False
-    pass
+from pysmc.state import SMCState
 
 
 class StepSizeAdaption:
@@ -101,16 +94,61 @@ class StepSizeAdaption:
         return Hbar
 
     def resample_epsilon(self, smc_state,  Hbar, mu):
-        i = np.linspace(0, smc_state.num_particles-1, smc_state.num_particles, dtype=int)
-        i_new = self.rng.choice(i, smc_state.num_particles, p=smc_state.normalised_weights)
-        self.forward_kernel.step_size = self.forward_kernel.step_size[i_new]
-        Hbar = Hbar[i_new]
-        mu = mu[i_new]
+        # if isinstance(self.executor, SequentialExecutor):
+        if self.executor.num_procs == 1:
+            i = np.linspace(0, smc_state.num_particles-1, smc_state.num_particles, dtype=int)
+            i_new = self.rng.choice(i, smc_state.num_particles, p=smc_state.normalised_weights)
+            self.forward_kernel.step_size = self.forward_kernel.step_size[i_new]
+            Hbar = Hbar[i_new]
+            mu = mu[i_new]
 
-        smc_state.positions = smc_state.positions[i_new]
-        smc_state.momenta = smc_state.momenta[i_new]
-        smc_state.log_pdfs = smc_state.log_pdfs[i_new]
-        smc_state.log_pdf_grads = smc_state.log_pdf_grads[i_new]
+            smc_state.positions = smc_state.positions[i_new]
+            smc_state.momenta = smc_state.momenta[i_new]
+        else:
+            all_smc_state = SMCState(
+                target=smc_state.target,
+                num_particles=smc_state.num_particles,
+                executor=self.executor
+            )
+
+            # Force all_smc_state to have correct shape
+            all_smc_state.positions = np.empty((smc_state.num_particles, smc_state.target.dim))
+            all_smc_state.normalised_weights = np.empty(smc_state.num_particles)
+            all_smc_state.log_pdfs = np.empty(smc_state.num_particles)
+            all_smc_state.log_pdf_grads = np.empty((smc_state.num_particles, smc_state.target.dim))
+            all_smc_state.momenta = np.empty((smc_state.num_particles, smc_state.target.dim))
+            all_step_size = np.empty(smc_state.num_particles)
+            all_Hbar = np.empty(smc_state.num_particles)
+            all_mu = np.empty(smc_state.num_particles)
+
+            # Gather particles and weights to the root process
+            self.executor.comm.Gather(smc_state.positions, all_smc_state.positions, root=0)
+            self.executor.comm.Gather(smc_state.normalised_weights, all_smc_state.normalised_weights, root=0)
+            self.executor.comm.Gather(smc_state.momenta, all_smc_state.momenta, root=0)
+            self.executor.comm.Gather(self.forward_kernel.step_size, all_step_size, root=0)
+            self.executor.comm.Gather(Hbar, all_Hbar, root=0)
+            self.executor.comm.Gather(mu, all_mu, root=0)
+
+            # Resample all the particles in the root process
+            if self.executor.rank == 0:
+                i = np.linspace(0, smc_state.num_particles-1, smc_state.num_particles, dtype=int)
+                i_new = self.rng.choice(i, smc_state.num_particles, p=smc_state.normalised_weights)
+                all_smc_state.positions = all_smc_state.positions[i_new]
+                all_smc_state.momenta = all_smc_state.momenta[i_new]
+                all_smc_state.normalised_weights = all_smc_state.normalised_weights[i_new]
+                all_step_size = all_step_size[i_new]
+                all_Hbar = all_Hbar[i_new]
+                all_mu = all_mu[i_new]
+
+            # Redistributed the resampled particles
+            self.executor.comm.Scatter(all_smc_state.positions, smc_state.positions)
+            self.executor.comm.Scatter(all_smc_state.momenta, smc_state.momenta)
+            self.executor.comm.Scatter(all_step_size, self.forward_kernel.step_size)
+            self.executor.comm.Scatter(all_Hbar, Hbar)
+            self.executor.comm.Scatter(all_mu, mu)
+
+        smc_state.log_pdfs = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
+        smc_state.log_pdf_grads = smc_state.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
         smc_state.log_weights = np.full(smc_state.num_particles_local, smc_state.log_normalising_constant - np.log(smc_state.num_particles))
         smc_state.normalised_weights = np.exp(smc_state.log_weights)
 
@@ -146,6 +184,9 @@ class ParallelWindowedAdaption:
         self.executor = executor
         self.rng = rng
 
+        print(self.executor.rank)
+        import sys; sys.exit()
+
         # Initialize the step size adaption and mass matrix adaption objects
         self.step_size_adaption = StepSizeAdaption(target, forward_kernel, lkernel, executor, rng)
         self.mass_matrix_adaption = MassMatrixAdaption(target, forward_kernel, lkernel, executor, rng)
@@ -157,50 +198,53 @@ class ParallelWindowedAdaption:
     def adapt(self, smc_state, adaption_statistics):
         # Initialize progress bar
         iterator = tqdm(total=5, desc="Warmup", leave=False) if self.executor.rank == 0 else None
-        with tqdm(total=5, desc="Warmup", leave=False) as pbar:
-            # Find reasonable initial step size
-            if self.executor.rank == 0:
-                pbar.set_description("Warmup Phase 1")
-            self.step_size_adaption.find_reasonable_epsilon(smc_state)
-            if self.executor.rank == 0:
-                pbar.update(1)
+        # with tqdm(total=5, desc="Warmup", leave=False) as pbar:
+        iterator = range(5)
+        iterator = tqdm(iterator, desc="Warmup") if self.executor.rank == 0 else iterator
 
-            # Set adaption parameters
-            Hbar = np.zeros(smc_state.num_particles_local)
-            count = 0
-            self.mu = np.log(10 * self.forward_kernel.step_size)
+        # Find reasonable initial step size
+        if self.executor.rank == 0:
+            iterator.set_description("Warmup Phase 1")
+        self.step_size_adaption.find_reasonable_epsilon(smc_state)
+        if self.executor.rank == 0:
+            iterator.update(1)
 
-            # Main adaption steps
-            if self.executor.rank == 0:
-                pbar.set_description("Warmup Phase 2")
-            count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.5, 5, 30)
-            self.mass_matrix_adaption.adapt(smc_state)
-            if self.executor.rank == 0:
-                pbar.update(1)
+        # Set adaption parameters
+        Hbar = np.zeros(smc_state.num_particles_local)
+        count = 0
+        self.mu = np.log(10 * self.forward_kernel.step_size)
 
-            if self.executor.rank == 0:
-                pbar.set_description("Warmup Phase 3")
-            count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.4, 3, 40)
-            self.mass_matrix_adaption.adapt(smc_state)
-            if self.executor.rank == 0:
-                pbar.update(1)
+        # Main adaption steps
+        if self.executor.rank == 0:
+            iterator.set_description("Warmup Phase 2")
+        count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.5, 5, 30)
+        self.mass_matrix_adaption.adapt(smc_state)
+        if self.executor.rank == 0:
+            iterator.update(1)
 
-            if self.executor.rank == 0:
-                pbar.set_description("Warmup Phase 4")
-            count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.2, 3, 40)
-            self.mass_matrix_adaption.adapt(smc_state)
-            if self.executor.rank == 0:
-                pbar.update(1)
+        if self.executor.rank == 0:
+            iterator.set_description("Warmup Phase 3")
+        count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.4, 3, 40)
+        self.mass_matrix_adaption.adapt(smc_state)
+        if self.executor.rank == 0:
+            iterator.update(1)
 
-            if self.executor.rank == 0:
-                pbar.set_description("Warmup Phase 5")
-            count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.1, 3, 50)
-            if self.executor.rank == 0:
-                pbar.update(1)
+        if self.executor.rank == 0:
+            iterator.set_description("Warmup Phase 4")
+        count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.2, 3, 40)
+        self.mass_matrix_adaption.adapt(smc_state)
+        if self.executor.rank == 0:
+            iterator.update(1)
 
-            # Set final step size
-            final_step_size = np.ones(smc_state.num_particles_local) * self.executor.weighted_sum(self.forward_kernel.step_size, smc_state.normalised_weights)
-            self.forward_kernel.set_step_size(final_step_size)
+        if self.executor.rank == 0:
+            iterator.set_description("Warmup Phase 5")
+        count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.1, 3, 50)
+        if self.executor.rank == 0:
+            iterator.update(1)
+
+        # Set final step size
+        final_step_size = np.ones(smc_state.num_particles_local) * self.executor.weighted_sum(self.forward_kernel.step_size, smc_state.normalised_weights)
+        self.forward_kernel.set_step_size(final_step_size)
 
         return smc_state, self.forward_kernel, self.lkernel
 
