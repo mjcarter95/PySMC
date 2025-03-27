@@ -21,6 +21,11 @@ class MPIExecutor(ExecutorBase):
         self.rank = self.comm.Get_rank()
         self.num_procs = self.comm.Get_size()
 
+
+
+        # print(self.rank, self.num_procs)
+        # import sys; sys.exit()
+
         assert self.num_procs & (self.num_procs - 1) == 0, "Number of processors must be a power of 2."
 
     def max(self, x):

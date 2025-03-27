@@ -10,6 +10,14 @@ from pysmc.importance_sampling import estimate_moments
 from pysmc.recycling import NoRecycling
 from pysmc.state import SMCState
 
+try:
+    from smccomponents.resample.mpi.redistribution import fixed_size_redistribution
+    from smccomponents.resample.mpi.ncopies import get_ncopies, check_stability
+    smccomponents_available = True
+except ImportError:
+    warnings.warn("SMCComponents is not installed. Resampling will occur centrally when sampling in parallel.\nVisit https://github.com/UoL-SignalProcessingGroup/SMCComponents for installation instructions")
+    smccomponents_available = False
+
 
 class StepSizeAdaption:
     def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor(), rng=np.random.default_rng()):
@@ -94,58 +102,84 @@ class StepSizeAdaption:
         return Hbar
 
     def resample_epsilon(self, smc_state,  Hbar, mu):
-        # if isinstance(self.executor, SequentialExecutor):
+        """ TO DO: Resampling needs to be tidied up. The resampling module should be
+            modified to redistribute several matrices / arrays at once.
+        """
+
         if self.executor.num_procs == 1:
             i = np.linspace(0, smc_state.num_particles-1, smc_state.num_particles, dtype=int)
             i_new = self.rng.choice(i, smc_state.num_particles, p=smc_state.normalised_weights)
             self.forward_kernel.step_size = self.forward_kernel.step_size[i_new]
-            Hbar = Hbar[i_new]
-            mu = mu[i_new]
-
             smc_state.positions = smc_state.positions[i_new]
             smc_state.momenta = smc_state.momenta[i_new]
+            Hbar = Hbar[i_new]
+            mu = mu[i_new]
         else:
-            all_smc_state = SMCState(
-                target=smc_state.target,
-                num_particles=smc_state.num_particles,
-                executor=self.executor
-            )
+            if smccomponents_available:
+                # Resample all the particles
+                n_copies = get_ncopies(smc_state.normalised_weights, smc_state.num_particles, self.executor.comm, self.rng)
+                n_copies = check_stability(n_copies, smc_state.num_particles, smc_state.num_particles_local, self.executor.comm)
 
-            # Force all_smc_state to have correct shape
-            all_smc_state.positions = np.empty((smc_state.num_particles, smc_state.target.dim))
-            all_smc_state.normalised_weights = np.empty(smc_state.num_particles)
-            all_smc_state.log_pdfs = np.empty(smc_state.num_particles)
-            all_smc_state.log_pdf_grads = np.empty((smc_state.num_particles, smc_state.target.dim))
-            all_smc_state.momenta = np.empty((smc_state.num_particles, smc_state.target.dim))
-            all_step_size = np.empty(smc_state.num_particles)
-            all_Hbar = np.empty(smc_state.num_particles)
-            all_mu = np.empty(smc_state.num_particles)
+                # Reshape lists
+                _epsilon = self.forward_kernel.step_size.reshape(smc_state.num_particles_local, 1)
+                Hbar = Hbar.reshape(smc_state.num_particles_local, 1)
+                mu = mu.reshape(smc_state.num_particles_local, 1)
 
-            # Gather particles and weights to the root process
-            self.executor.comm.Gather(smc_state.positions, all_smc_state.positions, root=0)
-            self.executor.comm.Gather(smc_state.normalised_weights, all_smc_state.normalised_weights, root=0)
-            self.executor.comm.Gather(smc_state.momenta, all_smc_state.momenta, root=0)
-            self.executor.comm.Gather(self.forward_kernel.step_size, all_step_size, root=0)
-            self.executor.comm.Gather(Hbar, all_Hbar, root=0)
-            self.executor.comm.Gather(mu, all_mu, root=0)
+                # Redistribute the resampled particles
+                x_new = fixed_size_redistribution(smc_state.positions, n_copies)
+                momenta = fixed_size_redistribution(smc_state.momenta, n_copies)
+                _epsilon = fixed_size_redistribution(_epsilon, n_copies)
+                Hbar = fixed_size_redistribution(Hbar, n_copies)
+                mu = fixed_size_redistribution(mu, n_copies)
 
-            # Resample all the particles in the root process
-            if self.executor.rank == 0:
-                i = np.linspace(0, smc_state.num_particles-1, smc_state.num_particles, dtype=int)
-                i_new = self.rng.choice(i, smc_state.num_particles, p=smc_state.normalised_weights)
-                all_smc_state.positions = all_smc_state.positions[i_new]
-                all_smc_state.momenta = all_smc_state.momenta[i_new]
-                all_smc_state.normalised_weights = all_smc_state.normalised_weights[i_new]
-                all_step_size = all_step_size[i_new]
-                all_Hbar = all_Hbar[i_new]
-                all_mu = all_mu[i_new]
+                # Update SMCState
+                smc_state.positions = x_new
+                smc_state.momenta = momenta
+                self.forward_kernel.step_size = _epsilon.reshape(smc_state.num_particles_local)
+                Hbar = Hbar.reshape(smc_state.num_particles_local)
+                mu = mu.reshape(smc_state.num_particles_local)
+            else:
+                all_smc_state = SMCState(
+                    target=smc_state.target,
+                    num_particles=smc_state.num_particles,
+                    executor=self.executor
+                )
 
-            # Redistributed the resampled particles
-            self.executor.comm.Scatter(all_smc_state.positions, smc_state.positions)
-            self.executor.comm.Scatter(all_smc_state.momenta, smc_state.momenta)
-            self.executor.comm.Scatter(all_step_size, self.forward_kernel.step_size)
-            self.executor.comm.Scatter(all_Hbar, Hbar)
-            self.executor.comm.Scatter(all_mu, mu)
+                # Force all_smc_state to have correct shape
+                all_smc_state.positions = np.empty((smc_state.num_particles, smc_state.target.dim))
+                all_smc_state.normalised_weights = np.empty(smc_state.num_particles)
+                all_smc_state.log_pdfs = np.empty(smc_state.num_particles)
+                all_smc_state.log_pdf_grads = np.empty((smc_state.num_particles, smc_state.target.dim))
+                all_smc_state.momenta = np.empty((smc_state.num_particles, smc_state.target.dim))
+                all_step_size = np.empty(smc_state.num_particles)
+                all_Hbar = np.empty(smc_state.num_particles)
+                all_mu = np.empty(smc_state.num_particles)
+
+                # Gather particles and weights to the root process
+                self.executor.comm.Gather(smc_state.positions, all_smc_state.positions, root=0)
+                self.executor.comm.Gather(smc_state.normalised_weights, all_smc_state.normalised_weights, root=0)
+                self.executor.comm.Gather(smc_state.momenta, all_smc_state.momenta, root=0)
+                self.executor.comm.Gather(self.forward_kernel.step_size, all_step_size, root=0)
+                self.executor.comm.Gather(Hbar, all_Hbar, root=0)
+                self.executor.comm.Gather(mu, all_mu, root=0)
+
+                # Resample all the particles in the root process
+                if self.executor.rank == 0:
+                    i = np.linspace(0, smc_state.num_particles-1, smc_state.num_particles, dtype=int)
+                    i_new = self.rng.choice(i, all_smc_state.num_particles, p=all_smc_state.normalised_weights)
+                    all_smc_state.positions = all_smc_state.positions[i_new]
+                    all_smc_state.momenta = all_smc_state.momenta[i_new]
+                    all_smc_state.normalised_weights = all_smc_state.normalised_weights[i_new]
+                    all_step_size = all_step_size[i_new]
+                    all_Hbar = all_Hbar[i_new]
+                    all_mu = all_mu[i_new]
+
+                # Redistributed the resampled particles
+                self.executor.comm.Scatter(all_smc_state.positions, smc_state.positions)
+                self.executor.comm.Scatter(all_smc_state.momenta, smc_state.momenta)
+                self.executor.comm.Scatter(all_step_size, self.forward_kernel.step_size)
+                self.executor.comm.Scatter(all_Hbar, Hbar)
+                self.executor.comm.Scatter(all_mu, mu)
 
         smc_state.log_pdfs = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
         smc_state.log_pdf_grads = smc_state.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
@@ -183,9 +217,6 @@ class ParallelWindowedAdaption:
         self.recycling = recycling
         self.executor = executor
         self.rng = rng
-
-        print(self.executor.rank)
-        import sys; sys.exit()
 
         # Initialize the step size adaption and mass matrix adaption objects
         self.step_size_adaption = StepSizeAdaption(target, forward_kernel, lkernel, executor, rng)
