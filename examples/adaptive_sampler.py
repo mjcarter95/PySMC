@@ -5,7 +5,6 @@ from time import time
 from pathlib import Path
 
 from pysmc import AdaptiveSMCSampler, StanModel, load_stan_ground_truth
-from pysmc.executor.mpi import MPIExecutor
 from pysmc.executor.sequential import SequentialExecutor
 
 
@@ -48,8 +47,7 @@ def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true
 
 
 def main():
-    executor = MPIExecutor()
-    # executor = SequentialExecutor()
+    executor = SequentialExecutor()
 
     # Load Stan model
     model_name = "arma"
