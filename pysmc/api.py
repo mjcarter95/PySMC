@@ -18,7 +18,7 @@ from time import time
 
 def set_seed(seed, rank=0):
     if seed:
-        return np.random.RandomState(42)
+        return np.random.RandomState(seed)
 
     return np.random.RandomState(int(time()) + rank)
 
