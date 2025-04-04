@@ -2,6 +2,7 @@ import autograd.numpy as np
 
 from scipy.stats import multivariate_normal
 from tqdm import tqdm
+import warnings
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.weight_updater import WeightUpdater
