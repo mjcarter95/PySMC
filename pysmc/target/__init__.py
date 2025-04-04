@@ -1,3 +1,3 @@
-from .base import BaseTarget
+from .base import TargetBase
 
-__all__ = ['BaseTarget']
+__all__ = ['TargetBase']

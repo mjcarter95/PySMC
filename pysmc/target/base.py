@@ -1,7 +1,7 @@
 import numpy as np
 import numpy.typing as npt
 
-class BaseTarget():
+class TargetBase():
     def __init__(self):
         self.dim : int = None
 
