@@ -3,10 +3,10 @@ from scipy.stats import multivariate_normal
 
 from pysmc.state import SMCState
 from pysmc.proposal.utils import rw_accept_reject
-from pysmc.proposal.base import BaseProposal
+from pysmc.proposal.base import ProposalBase
 
 
-class RWProposal(BaseProposal):
+class RWProposal(ProposalBase):
     """Random Walk Proposal
 
     Propagate samples using a Gaussian random walk proposal.

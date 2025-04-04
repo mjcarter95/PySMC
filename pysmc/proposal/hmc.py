@@ -2,10 +2,10 @@ import autograd.numpy as np
 
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import hmc_accept_reject
-from pysmc.proposal.base import BaseProposal
+from pysmc.proposal.base import ProposalBase
 
 
-class HMCProposal(BaseProposal):
+class HMCProposal(ProposalBase):
     """Hamiltonian Monte Carlo Proposal
 
     Propagate samples using a Hamiltonian Monte Carlo (HMC) proposal. HMC propagates

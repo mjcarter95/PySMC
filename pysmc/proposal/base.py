@@ -4,11 +4,11 @@ import numpy.typing as npt
 from abc import ABC, abstractmethod
 
 from state import SMCState
-from pysmc.target import BaseTarget
+from pysmc.target import TargetBase
 
-class BaseProposal(ABC):
+class ProposalBase(ABC):
     def __init__(self) -> None:
-        self.target : BaseTarget = None
+        self.target : TargetBase = None
         self.rng : np.random.RandomState = None
 
     @abstractmethod
