@@ -9,9 +9,10 @@ except ImportError:
     mpi4py_installed = False
 
 from pysmc.utils import mpi_weighted_mean_covar
+from pysmc.lkernel.base import BaseLKernel
 
 
-class GaussianApproxLOOLKernel:
+class GaussianApproxLOOLKernel(BaseLKernel):
     """Gaussian L Kernel
 
     The Gaussian approximation of the optimal L-kernel presented

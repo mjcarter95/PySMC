@@ -2,9 +2,10 @@ import numpy as np
 from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.lkernel.base import BaseLKernel
 
 
-class GaussianApproxLKernel:
+class GaussianApproxLKernel(BaseLKernel):
     """Gaussian L Kernel
 
     The Gaussian approximation of the optimal L-kernel presented

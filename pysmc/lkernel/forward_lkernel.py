@@ -1,7 +1,8 @@
 import autograd.numpy as np
 
+from pysmc.lkernel.base import BaseLKernel
 
-class ForwardLKernel:
+class ForwardLKernel(BaseLKernel):
     """Forward Kernel L Kernel
 
     The forward kernel approximation of the optimal L-kernel is
