@@ -1,7 +1,7 @@
 import autograd.numpy as np
 
 from abc import ABC, abstractmethod
-from typing import Any, Type
+from typing import Any, Type, Union
 from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
@@ -19,7 +19,7 @@ from pysmc.state import SMCState
 from time import time
 
 
-def set_seed(seed : None | int, 
+def set_seed(seed : Union[None, int], 
              rank : int = 0,
              ) -> np.random.RandomState:
     if seed:
@@ -75,7 +75,7 @@ def create_lkernel(lkernel : str,
 
 
 def create_recycling(recycling_scheme : str, 
-                     executor=SequentialExecutor()
+                     executor = SequentialExecutor()
                      ) -> RecyclingBase:
     available_recycling_schemes = ["none", "ess", "cess", "nc", "bnc"]
     if recycling_scheme == "none":
@@ -107,8 +107,8 @@ class BaseAPI(ABC):
     def __init__(self, 
                  initialiser : Type[InitialiserBase], 
                  sampler : Type[SMCS], 
-                 initialiser_args : dict[str, Any] | None = None, 
-                 sampler_args : dict[str, Any] | None = None
+                 initialiser_args : Union[dict[str, Any], None] = None, 
+                 sampler_args : Union[dict[str, Any], None] = None
                  ) -> None:
         self.initialiser = initialiser
         self.initialiser_args = initialiser_args
@@ -127,8 +127,8 @@ class SamplerAPI(BaseAPI):
     def __init__(self, 
                  initialiser : Type[InitialiserBase], 
                  sampler : Type[SMCS], 
-                 initialiser_args : dict[str, Any] | None = None, 
-                 sampler_args : dict[str, Any] | None = None
+                 initialiser_args : Union[dict[str, Any], None] = None, 
+                 sampler_args : Union[dict[str, Any], None] = None
                  ) -> None:
         self.initialiser = initialiser(**initialiser_args)
         self.sampler = sampler(**sampler_args)
@@ -139,7 +139,7 @@ class SamplerAPI(BaseAPI):
             smc_statistics : SMCStatistics, 
             record_states: bool = False, 
             verbose : bool = False
-            ) -> tuple[SMCState, SMCStatistics] | list[SMCState]:
+            ) -> Union[tuple[SMCState, SMCStatistics], list[SMCState]]:
         initial_state = self.initialiser.init(num_samples)
         initial_state.num_iters = num_iters
         final_state = self.sampler.sample(initial_state, smc_statistics, num_iters, record_states, verbose)
@@ -152,8 +152,8 @@ class MCMCSampler(BaseAPI):
                  target : TargetBase, 
                  proposal : str = "rw", 
                  proposal_args : dict[str, Any] = {}, 
-                 executor=SequentialExecutor(), 
-                 seed : int | bool =None
+                 executor = SequentialExecutor(), 
+                 seed : Union[int, bool] = None
                  ) -> None:
         self.target = target
         self.executor = executor
@@ -192,7 +192,7 @@ class SMCSampler(BaseAPI):
             lkernel : str = "reverse_proposal",
             recycling_scheme : str = "none",
             executor = SequentialExecutor(),
-            seed : int | None = None,
+            seed : Union[int, None] = None,
             ) -> None:
         self.target = target
         self.executor = executor
@@ -221,7 +221,7 @@ class SMCSampler(BaseAPI):
             num_iters : int, 
             record_states : bool =False, 
             verbose : bool =False
-            ) -> tuple[SMCState, SMCStatistics] | list[SMCState]:
+            ) -> Union[tuple[SMCState, SMCStatistics], list[SMCState]]:
         smc_statistics = SMCStatistics(num_samples, self.target.dim, self.executor)
         return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
@@ -232,7 +232,7 @@ class AdaptiveSMCSampler(BaseAPI):
             lkernel : str = "reverse_proposal",
             recycling_scheme : str = "none",
             executor=SequentialExecutor(),
-            seed : int | None = None,
+            seed : Union[int, None] = None,
             ) -> None:
         self.target = target
         self.executor = executor
@@ -289,7 +289,7 @@ class TemperedSMCSampler(BaseAPI):
             tempering_scheme : str = "linear",
             recycling_scheme : str = "none",
             executor=SequentialExecutor(),
-            seed : int | None = None,
+            seed : Union[int, None] = None,
             ) -> None:
         if not isinstance(executor, SequentialExecutor):
             raise ValueError("Parallel execution is currently not supported for tempered SMC samplers.")
