@@ -1,7 +1,8 @@
 import numpy as np
 
+from pysmc.tempering.base import TemperingBase
 
-class LinearTempering():
+class LinearTempering(TemperingBase):
     def calculate_phi(self, smc_state):
         """
         Description
