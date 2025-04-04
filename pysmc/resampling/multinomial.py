@@ -2,7 +2,7 @@ import warnings
 import autograd.numpy as np
 
 from pysmc.state import SMCState
-from pysmc.resampling.base import BaseResampling
+from pysmc.resampling.base import ResamplingBase
 from pysmc.executor.sequential import SequentialExecutor
 
 try:
@@ -14,7 +14,7 @@ except ImportError:
     smccomponents_available = False
 
 
-class MultinomialResampling(BaseResampling):
+class MultinomialResampling(ResamplingBase):
     def _resample(self, smc_state):
         if isinstance(self.executor, SequentialExecutor):
             return self._sequential_resample(smc_state)

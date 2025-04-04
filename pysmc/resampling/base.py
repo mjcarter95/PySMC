@@ -4,7 +4,7 @@ from pysmc.state import SMCState
 from pysmc.executor.sequential import SequentialExecutor
 
 
-class BaseResampling:
+class ResamplingBase:
     def __init__(self, resampling_threshold=0.5, executor=SequentialExecutor(), rng=np.random.default_rng()):
         self.resampling_threshold = resampling_threshold
         self.executor = executor
