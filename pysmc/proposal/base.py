@@ -3,7 +3,7 @@ import numpy.typing as npt
 
 from abc import ABC, abstractmethod
 
-from state import SMCState
+from pysmc.state import SMCState
 from pysmc.target import TargetBase
 
 class ProposalBase(ABC):

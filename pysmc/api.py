@@ -14,7 +14,7 @@ from pysmc.recycling import RecyclingBase, NoRecycling, ESSRecycling, CESSRecycl
 from pysmc.tempering import TemperingBase, LinearTempering, AdaptiveTempering
 from pysmc.adaption import ParallelWindowedAdaption
 from pysmc.target import TargetBase
-from state import SMCState
+from pysmc.state import SMCState
 
 from time import time
 
