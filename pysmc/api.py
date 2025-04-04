@@ -179,7 +179,7 @@ class MCMCSampler(BaseAPI):
             num_iters : int, 
             record_states : bool = False, 
             verbose : bool = False
-            ) -> tuple[SMCState, SMCStatistics] | list[SMCState]:
+            ) -> Union[tuple[SMCState, SMCStatistics], list[SMCState]]:
         smc_statistics = SMCStatistics(num_samples, self.target.dim, self.executor)
         return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
