@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 
 from state import SMCState
 
-class BaseLKernel(ABC):
+class LKernelBase(ABC):
     @abstractmethod
     def calculate_rw(self, 
                      smc_state : SMCState

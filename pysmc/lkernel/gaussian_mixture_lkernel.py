@@ -11,10 +11,10 @@ except ImportError:
     mpi4py_installed = False
 
 from pysmc.utils import log_sum_exp, mpi_weighted_mean_covar
-from pysmc.lkernel.base import BaseLKernel
+from pysmc.lkernel.base import LKernelBase
 
 
-class GaussianMixtureApproxLKernel(BaseLKernel):
+class GaussianMixtureApproxLKernel(LKernelBase):
     """Gaussian Mixture L Kernel
 
     The Gaussian Mixture approximation of the optimal L-kernel presented

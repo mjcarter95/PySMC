@@ -1,6 +1,6 @@
 import autograd.numpy as np
 
-from pysmc.lkernel.base import BaseLKernel
+from pysmc.lkernel.base import LKernelBase
 
-class AsymptoticLKernel(BaseLKernel):
+class AsymptoticLKernel(LKernelBase):
     pass
