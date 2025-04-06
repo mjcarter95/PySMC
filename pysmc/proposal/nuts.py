@@ -1,6 +1,7 @@
 import autograd.numpy as np
 
 from pysmc.proposal.utils import hmc_accept_reject
+from pysmc.proposal.base import ProposalBase
 
 MAX_TREE_DEPTH = 10
 
@@ -13,7 +14,7 @@ UP AND TESTING.
 CURRENTLY RUNS SEQUENTIALLY AND IS NOT VECTORISED.
 """
 
-class NUTSProposal:
+class NUTSProposal(ProposalBase):
     """Hamiltonian Monte Carlo Proposal
 
     Propagate samples using a Hamiltonian Monte Carlo (HMC) proposal. HMC propagates

@@ -2,8 +2,9 @@ import autograd.numpy as np
 from scipy.optimize import bisect
 from scipy.special import logsumexp
 
+from pysmc.tempering.base import TemperingBase
 
-class AdaptiveTempering():
+class AdaptiveTempering(TemperingBase):
     def __init__(self, alpha=0.5):
         self.alpha = alpha  # ESS threshold
 
