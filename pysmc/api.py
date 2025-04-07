@@ -19,13 +19,14 @@ from pysmc.state import SMCState
 from time import time
 
 
+from numpy.random import Generator
 def set_seed(seed : Union[None, int], 
              rank : int = 0,
-             ) -> np.random.RandomState:
+             ) -> Generator:
     if seed:
-        return np.random.RandomState(seed)
+        return np.random.default_rng(seed)
 
-    return np.random.RandomState(int(time()) + rank)
+    return np.random.default_rng(int(time()) + rank)
 
 
 def create_proposal(proposal : str, 
@@ -153,7 +154,7 @@ class MCMCSampler(BaseAPI):
                  proposal : str = "rw", 
                  proposal_args : dict[str, Any] = {}, 
                  executor = SequentialExecutor(), 
-                 seed : Union[int, bool] = None
+                 seed : Union[int, None] = None
                  ) -> None:
         self.target = target
         self.executor = executor
