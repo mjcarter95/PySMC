@@ -1,5 +1,6 @@
 import autograd.numpy as np
 import numpy.typing as npt
+from numpy.random import Generator
 
 from abc import ABC, abstractmethod
 
@@ -9,7 +10,7 @@ from pysmc.target import TargetBase
 class ProposalBase(ABC):
     def __init__(self) -> None:
         self.target : TargetBase = None
-        self.rng : np.random.RandomState = None
+        self.rng : Generator = None
 
     @abstractmethod
     def propose(self,
