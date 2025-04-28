@@ -180,7 +180,8 @@ class MCMCSampler(BaseAPI):
             record_states : bool = False, 
             verbose : bool = False
             ) -> Union[tuple[SMCState, SMCStatistics], list[SMCState]]:
-        smc_statistics = SMCStatistics(num_samples, self.target.dim, self.executor)
+        dim = self.target.constrained_dim if hasattr(self.target, "constrained_dim") else self.target.dim
+        smc_statistics = SMCStatistics(num_samples, dim, self.executor)
         return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
 
@@ -222,7 +223,8 @@ class SMCSampler(BaseAPI):
             record_states : bool =False, 
             verbose : bool =False
             ) -> Union[tuple[SMCState, SMCStatistics], list[SMCState]]:
-        smc_statistics = SMCStatistics(num_samples, self.target.dim, self.executor)
+        dim = self.target.constrained_dim if hasattr(self.target, "constrained_dim") else self.target.dim
+        smc_statistics = SMCStatistics(num_samples, dim, self.executor)
         return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
 
 
@@ -322,7 +324,8 @@ class TemperedSMCSampler(BaseAPI):
             record_states : bool = False, 
             verbose : bool = False
             ) -> SMCState:
-        smc_statistics = TemperedSMCStatistics(num_samples, num_iters, self.target.dim, self.executor)
+        dim = self.target.constrained_dim if hasattr(self.target, "constrained_dim") else self.target.dim
+        smc_statistics = TemperedSMCStatistics(num_samples, num_iters, dim, self.executor)
         initial_state = self.api.initialiser.init(num_samples, num_iters, self.api.sampler)
         final_state = self.api.sampler.sample(initial_state, smc_statistics, num_iters, record_states, verbose)
 
