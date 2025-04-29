@@ -240,13 +240,7 @@ class NUTSProposalAcceptReject(NUTSProposal):
         smc_state = super().propose(smc_state)
 
         accepted = hmc_accept_reject(
-            self.target.logpdf,
-            smc_state.positions_old,
-            smc_state.positions,
-            smc_state.momenta_old,
-            smc_state.momenta,
-            phi=smc_state.phi,
-            rng=self.rng,
+            smc_state, rng=self.rng,
         )
 
         smc_state.positions = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
