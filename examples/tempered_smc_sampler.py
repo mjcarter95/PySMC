@@ -14,7 +14,7 @@ def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true
     print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.variance_estimate[-1]), np.sqrt(true_variance))}")
     print(f"Recycled mean: {smc_statistics.recycled_mean_estimate[-1]}, MSE: {mse(smc_statistics.recycled_mean_estimate[-1], true_mean)}")
     print(f"Recycled variance: {np.sqrt(smc_statistics.recycled_variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.recycled_variance_estimate[-1]), np.sqrt(true_variance))}")
-    print(f"Phi: {smc_statistics.phi[-1]}")
+    print(f"Phi: {smc_statistics.phi}")
     print("-"*50, end="\n\n")
 
 
@@ -28,28 +28,32 @@ def main():
 
     # Sampler configuration
     tempering_scheme = "adaptive"
-    recycling_scheme = "ess"
+    num_particles = 8
+    num_steps = 15
 
-    # Sample from target distribution using Random Walk MCMC
-    print("Random Walk SMC Sampler")
-    proposal_args = {"cov": 0.01}
-    sampler = TemperedSMCSampler(target=target, proposal="rw", proposal_args=proposal_args, tempering_scheme=tempering_scheme, recycling_scheme=recycling_scheme)
-    sample_and_estimate(target, sampler, 256, 100, true_mean, true_variance)
+    # # Sample from target distribution using Random Walk MCMC
+    # print("Random Walk SMC Sampler")
+    # proposal_args = {"cov": 0.01}
+    # sampler = TemperedSMCSampler(target=target, proposal="rw", proposal_args=proposal_args, tempering_scheme=tempering_scheme, recycling_scheme=recycling_scheme)
+    # sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_variance)
 
-    # Sample from target distribution using Hamiltonian MCMC
-    print("Hamiltonian SMC Sampler")
-    try:
-        proposal_args = {"step_size": 0.005, "num_steps": 3}
-        sampler = TemperedSMCSampler(target=target, proposal="hmc", proposal_args=proposal_args, tempering_scheme=tempering_scheme, recycling_scheme=recycling_scheme)
-        sample_and_estimate(target, sampler, 256, 50, true_mean, true_variance)
-    except:
-        print("HMC failed, this happens for some seeds, need to investigate.")
+    # # Sample from target distribution using Hamiltonian MCMC
+    # print("Hamiltonian SMC Sampler")
+    # try:
+    #     proposal_args = {"step_size": 0.005, "num_steps": 3}
+    #     sampler = TemperedSMCSampler(target=target, proposal="hmc", proposal_args=proposal_args, tempering_scheme=tempering_scheme, recycling_scheme=recycling_scheme)
+    #     sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_variance)
+    # except:
+    #     print("HMC failed, this happens for some seeds, need to investigate.")
 
     # Sample from target distribution using No-U-Turn Sampler
     print("No-U-Turn SMC Sampler")
-    proposal_args = {"step_size": 0.01}
-    sampler = TemperedSMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, tempering_scheme=tempering_scheme, recycling_scheme=recycling_scheme)
-    sample_and_estimate(target, sampler, 256, 20, true_mean, true_variance)
+    for i in range(15):
+        proposal_args = {"step_size": 0.01}
+        seed = int(time())
+        print(f"MC run {i+1}, seed {seed}")
+        sampler = TemperedSMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, tempering_scheme=tempering_scheme, seed=seed)
+        sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_variance)
 
 
 if __name__ == "__main__":
