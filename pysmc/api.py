@@ -302,7 +302,7 @@ class TemperedSMCSampler(BaseAPI):
 
         # Create forward kernel
         proposal_args["rng"] = self.rng
-        forward_kernel = create_proposal(proposal, target, proposal_args)
+        forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
 
         # Create tempering scheme
         tempering_scheme = create_tempering(tempering_scheme)
