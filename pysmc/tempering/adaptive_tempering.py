@@ -25,12 +25,12 @@ class AdaptiveTempering(TemperingBase):
         opt_lambda: value of lambda that maximises the ESS
         """
 
-        x_new, p_logpdf_x_new_phi_old, old_phi = smc_state.positions, smc_state.log_pdfs, smc_state.phi
+        p_logpdf_x_new_phi_old = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
 
         # Precalculate the log prior and likelihood for efficiency
-        log_prior = smc_state.target.logpdf(x_new, phi=0.0)
+        log_prior = smc_state.target.logpdf(smc_state.positions, phi=0.0)
         log_prior = np.where(np.isnan(log_prior), -np.inf, log_prior)
-        log_likelihood = smc_state.target.logpdf(x_new, phi=1.0) - log_prior
+        log_likelihood = smc_state.target.logpdf(smc_state.positions, phi=1.0) - log_prior
 
         def _ess(new_phi):
             # Calculate logw at the new temperature
@@ -52,7 +52,7 @@ class AdaptiveTempering(TemperingBase):
         if _ess(1.0) >= 0:
             _phi = 1.0
         else:
-                _phi = bisect(_ess, old_phi, 1.0)
+            _phi = bisect(_ess, smc_state.phi, 1.0)
 
         smc_state.phi_old = smc_state.phi
         smc_state.phi = _phi
