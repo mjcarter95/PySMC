@@ -91,7 +91,7 @@ class RWProposalAcceptReject(RWProposal):
         smc_state = super().propose(smc_state)
 
         accepted = rw_accept_reject(
-            self.target.logpdf, self.logpdf, smc_state.positions_old, smc_state.positions, phi=smc_state.phi, rng=self.rng
+            self.logpdf, smc_state, rng=self.rng
         )
 
         smc_state.positions = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
