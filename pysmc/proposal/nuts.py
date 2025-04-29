@@ -53,6 +53,9 @@ class NUTSProposal(ProposalBase):
         depths = np.zeros(smc_state.num_particles_local)
         r_prime = np.zeros((smc_state.num_particles_local, self.target.dim))
 
+        # Temporary fix for tempering, update logpdfgrad based on latest temperature
+        smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
+
         for i in range(smc_state.num_particles_local):
             step_size = self.step_size if isinstance(self.step_size, float) else self.step_size[i]
             x_prime[i], r_prime[i], acceptance_rate[i], depths[i] = self.generate_nuts_samples(

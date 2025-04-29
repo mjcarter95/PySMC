@@ -51,9 +51,11 @@ def main():
     for i in range(15):
         proposal_args = {"step_size": 0.01}
         seed = int(time())
+        seed = 150
         print(f"MC run {i+1}, seed {seed}")
         sampler = TemperedSMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, tempering_scheme=tempering_scheme, seed=seed)
         sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_variance)
+        break
 
 
 if __name__ == "__main__":
