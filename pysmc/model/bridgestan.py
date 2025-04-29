@@ -1,5 +1,6 @@
 import os
 import json
+import warnings
 import bridgestan as bs
 import autograd.numpy as np
 
@@ -166,4 +167,7 @@ class StanModel():
         self.last_phi = phi
 
         # Reload model
-        self.stan_model = bs.StanModel.from_stan_file(self.model_path, self.data_path if self.data_path else None)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            # Load the model with the new phi
+            self.stan_model = bs.StanModel.from_stan_file(self.model_path, self.data_path if self.data_path else None)
