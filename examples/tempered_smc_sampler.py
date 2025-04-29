@@ -48,10 +48,9 @@ def main():
 
     # Sample from target distribution using No-U-Turn Sampler
     print("No-U-Turn SMC Sampler")
-    for i in range(15):
+    for i in range(100):
         proposal_args = {"step_size": 0.01}
         seed = int(time())
-        seed = 150
         print(f"MC run {i+1}, seed {seed}")
         sampler = TemperedSMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, tempering_scheme=tempering_scheme, seed=seed)
         sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_variance)
