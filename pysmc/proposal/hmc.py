@@ -33,7 +33,7 @@ class HMCProposal(ProposalBase):
         self.target = target
         self.num_steps = num_steps
         self.momentum_proposal = momentum_proposal
-        self.integrator = LeapfrogIntegrator(target, step_size, num_steps)
+        self.integrator = LeapfrogIntegrator(target, step_size)
         self.rng = rng
 
     def propose(self, smc_state):
