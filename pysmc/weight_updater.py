@@ -6,6 +6,7 @@ from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
+from pysmc.lkernel.gaussian_lkernel_loo import GaussianApproxLOOLKernel
 
 
 class WeightUpdater:
@@ -58,6 +59,8 @@ class WeightUpdater:
         elif isinstance(self.lkernel, ForwardLKernel):
             lkernel_lpdf, proposal_lpdf = self.forward_kernel_update(smc_state)
         elif isinstance(self.lkernel, GaussianApproxLKernel):
+            lkernel_lpdf, proposal_lpdf = self.gaussian_kernel_update(smc_state)
+        elif isinstance(self.lkernel, GaussianApproxLOOLKernel):
             lkernel_lpdf, proposal_lpdf = self.gaussian_kernel_update(smc_state)
 
         new_log_weights = (

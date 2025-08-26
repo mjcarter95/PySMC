@@ -1,18 +1,9 @@
 import autograd.numpy as np
 from scipy.stats import multivariate_normal
-
-try:
-    from mpi4py import MPI
-
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
-
-from pysmc.utils import mpi_weighted_mean_covar
-from pysmc.lkernel.base import LKernelBase
+from pysmc.executor.sequential import SequentialExecutor
 
 
-class GaussianApproxLOOLKernel(LKernelBase):
+class GaussianApproxLOOLKernel:
     """Gaussian L Kernel
 
     The Gaussian approximation of the optimal L-kernel presented
@@ -28,17 +19,14 @@ class GaussianApproxLOOLKernel(LKernelBase):
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, target, N: int, forward_kernel, comm=None):
-        self.target = target
-        self.N = N
-        self.forward_kernel = forward_kernel
-        self.comm = comm
+    def __init__(self, executor=SequentialExecutor()):
+        self.executor = executor
 
-    def calculate_rw(self, x, x_new):
+    def calculate_rw(self, smc_state):
         """
         Description:
             Calculate the Forward Kernel approximation of the optimal L-kernel
-            for a random walk proposal using Leave-one-out scheme.
+            for a random walk proposal using Leave-one-out scheme and welford's method for updating covariance.
 
         Args:
             x: Current particle positions.
@@ -51,86 +39,121 @@ class GaussianApproxLOOLKernel(LKernelBase):
             Vectorize this function.
         """
 
-        lkernel_pdf = np.zeros(x.shape[0])
+        lkernel_pdf = np.zeros(smc_state.num_particles_local)
         # Collect x and x_new together into X
-        X = np.hstack([x, x_new])
-        X_all = self.comm.allgather(X)
-        X_all = np.concatenate(X_all, axis=0)
-        for i in range(x.shape[0]):
+        N = smc_state.positions.shape[0]
+        X = np.hstack([smc_state.positions_old, smc_state.positions])
+        mu_X_N, cov_X_N = self.executor.weighted_mean_covar(X, np.ones(smc_state.num_particles_local) / (smc_state.num_particles-1))
+
+        mu_X_N_times_N = mu_X_N * N
+        cov_X_N_times_Nminus1 = cov_X_N * (N - 1)
+
+        for i in range(smc_state.positions.shape[0]):
             # Directly estimate the mean and covariance matrix of X
             # Calculate local and global mean
-            glo_ind = i + self.comm.rank * x.shape[0]
-            X_all_loo = np.concatenate([X_all[0:glo_ind, :], X_all[glo_ind+1:, :]], axis=0)
-
-            mu_X = np.mean(X_all_loo, axis=0)
-            cov_X = np.cov(np.transpose(X_all_loo))
+            mu_X = (mu_X_N_times_N - X[i]) / (N - 1)
+            residual = X[i] - mu_X_N
+            residual = residual[:, np.newaxis]
+            cov_X = (cov_X_N_times_Nminus1 - N / (N - 1) * (residual @ residual.T)) / (N - 2)
 
             # Find mean of the joint distribution (p(x, x_new))
-            mu_x, mu_xnew = mu_X[0:self.target.dim], mu_X[self.target.dim:2 * self.target.dim]
+            mu_x, mu_xnew = mu_X[0:smc_state.target.dim], mu_X[smc_state.target.dim:2 * smc_state.target.dim]
 
             # Find covariance matrix of joint distribution (p(x, x_new))
             (cov_x_x,
             cov_x_xnew,
             cov_xnew_x,
-            cov_xnew_xnew) = (cov_X[0:self.target.dim, 0:self.target.dim],
-                              cov_X[0:self.target.dim, self.target.dim:2 * self.target.dim],
-                              cov_X[self.target.dim:2 * self.target.dim, 0:self.target.dim],
-                              cov_X[self.target.dim:2 * self.target.dim, self.target.dim:2 * self.target.dim])
+            cov_xnew_xnew) = (cov_X[0:smc_state.target.dim, 0:smc_state.target.dim],
+                              cov_X[0:smc_state.target.dim, smc_state.target.dim:2 * smc_state.target.dim],
+                              cov_X[smc_state.target.dim:2 * smc_state.target.dim, 0:smc_state.target.dim],
+                              cov_X[smc_state.target.dim:2 * smc_state.target.dim, smc_state.target.dim:2 * smc_state.target.dim])
 
             # Mean of approximately optimal L-kernel
-            mu = (mu_x + cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ (x_new[i] - mu_xnew))
+            mu = (mu_x + cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ (smc_state.positions[i] - mu_xnew))
 
             # Variance of approximately optimal L-kernel
             cov = (cov_x_x - cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x)
 
             # Add ridge to avoid singularities
-            cov += np.eye(self.target.dim) * 1e-10
+            cov += np.eye(smc_state.target.dim) * 1e-10
 
             # Log det covariance matrix
-            sign, logdet = np.linalg.slogdet(cov)
-            log_det_cov = sign * logdet
+            # sign, logdet = np.linalg.slogdet(cov)
+            # log_det_cov = sign * logdet
 
             # Inverse covariance matrix
-            inv_cov = np.linalg.inv(cov)
+            # inv_cov = np.linalg.inv(cov)
 
             # Find log pdf
-            lkernel_pdf[i] = (-0.5 * log_det_cov - 0.5 * (x[i] - mu).T @ inv_cov @ (x[i] - mu))
+            # lkernel_pdf[i] = (-0.5 * log_det_cov - 0.5 * (smc_state.positions_old[i] - mu).T @ inv_cov @ (smc_state.positions_old[i] - mu))
+            lkernel_pdf[i] = multivariate_normal.logpdf(smc_state.positions_old[i], mu, cov)
 
         return lkernel_pdf  # type: ignore
 
-    def calculate_hmc(self, v_new, x_new):
-        raise NotImplementedError
-
-    def update_weights(self, logw, x, x_new, v=None, v_new=None, phi_new=None, phi_old=None):
+    def calculate_hmc(self, smc_state):
         """
         Description:
-            Update the particle weights using the Forward Kernel approximation
-            of the optimal L-kernel.
+            Calculate the Forward Kernel approximation of the optimal L-kernel
+            for a random walk proposal using Leave-one-out scheme and welford's method for updating covariance.
 
         Args:
-            logw: Current particle log weights.
             x: Current particle positions.
             x_new: New particle positions.
-            v: Current particle velocities.
-            v_new: New particle velocities.
 
         Returns:
-            logw: Updated particle log weights.
+            log_pdf: The forward kernel approximation of the optimal L-kernel.
+
+        Todo:
+            Vectorize this function.
         """
 
-        # Evaluate the target distribution, l kernel and forward kernel
-        p_logpdf_x = self.target.logpdf(x)
-        p_logpdf_xnew = self.target.logpdf(x_new)
+        lkernel_pdf = np.zeros(smc_state.num_particles_local)
 
-        if v is None and v_new is None:
-            lkernel_logpdf = self.calculate_rw(x, x_new)
-            q_logpdf = self.forward_kernel.logpdf(x, x_new)
-        else:
-            lkernel_logpdf = self.calculate_hmc(v_new, x_new)
-            q_logpdf = self.forward_kernel.logpdf(v)
+        # Collect -v_new and x_new together into X
+        N = smc_state.positions.shape[0]
+        X = np.hstack([-smc_state.momenta, smc_state.positions])
+        mu_X_N, cov_X_N = self.executor.weighted_mean_covar(X, np.ones(smc_state.num_particles_local) / (smc_state.num_particles - 1))
+        mu_X_N_times_N = mu_X_N * N
+        cov_X_N_times_Nminus1 = cov_X_N * (N-1)
 
-        logw_new = (
-            logw + p_logpdf_xnew - p_logpdf_x + lkernel_logpdf - q_logpdf
-        )
+        for i in range(smc_state.num_particles_local):
+            # Directly estimate the mean and covariance matrix of X
+            # Calculate local and global mean
+            mu_X = (mu_X_N_times_N - X[i]) / (N-1)
+            residual = X[i] - mu_X_N
+            residual = residual[:, np.newaxis]
+            cov_X = (cov_X_N_times_Nminus1 - N/(N-1) * (residual @ residual.T)) / (N-2)
 
-        return logw_new
+            # Find mean of the joint distribution (p(-v_new, x_new))
+            mu_negvnew, mu_xnew = mu_X[0:smc_state.target.dim], mu_X[smc_state.target.dim:2 * smc_state.target.dim]
+
+            # Find covariance matrix of joint distribution (p(-v_new, x_new))
+            (cov_negvnew_negv,
+            cov_negvnew_xnew,
+            cov_xnew_negvnew,
+            cov_xnew_xnew) = (cov_X[0:smc_state.target.dim, 0:smc_state.target.dim],
+                            cov_X[0:smc_state.target.dim, smc_state.target.dim:2 * smc_state.target.dim],
+                            cov_X[smc_state.target.dim:2 * smc_state.target.dim, 0:smc_state.target.dim],
+                            cov_X[smc_state.target.dim:2 * smc_state.target.dim, smc_state.target.dim:2 * smc_state.target.dim])
+
+            # Mean of approximately optimal L-kernel
+            mu = (mu_negvnew + cov_negvnew_xnew @ np.linalg.pinv(cov_xnew_xnew) @ (smc_state.positions[i] - mu_xnew))
+
+            # Variance of approximately optimal L-kernel
+            cov = (cov_negvnew_negv - cov_negvnew_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew)
+
+            # Add ridge to avoid singularities
+            cov += np.eye(smc_state.target.dim) * 1e-10
+
+            # Log det covariance matrix
+            # sign, logdet = np.linalg.slogdet(cov)
+            # log_det_cov = sign * logdet
+
+            # Inverse covariance matrix
+            # inv_cov = np.linalg.inv(cov)
+
+            # Find log pdf
+            # lkernel_pdf[i] = (-0.5 * log_det_cov - 0.5 * (-smc_state.momenta[i] - mu).T @ inv_cov @ (-smc_state.momenta[i] - mu))
+            lkernel_pdf[i] = multivariate_normal.logpdf(-smc_state.momenta[i], mu, cov)
+
+        return lkernel_pdf  # type: ignore

@@ -41,7 +41,7 @@ class RWProposal(ProposalBase):
         """
 
         # Propagate the particles
-        x_proposed = self.rvs(smc_state.num_particles, smc_state.positions)
+        x_proposed = self.rvs(smc_state.num_particles_local, smc_state.positions)
 
         # Return updated SMC state
         smc_state.update_samples(x_proposed, np.zeros_like(x_proposed))

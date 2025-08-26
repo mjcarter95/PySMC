@@ -8,7 +8,7 @@ from pysmc.executor.sequential import SequentialExecutor
 from pysmc.initialise import InitialiserBase, UniformInitialiser, GaussianInitialiser, TemperedInitialiser
 from pysmc.smc_sampler import SMCSampler as SMCS, SMCStatistics
 from pysmc.tempered_smc_sampler import TemperedSMCSampler as TemperedSMCS, TemperedSMCStatistics
-from pysmc.lkernel import LKernelBase, ForwardLKernel, GaussianApproxLKernel, AsymptoticLKernel
+from pysmc.lkernel import LKernelBase, ForwardLKernel, GaussianApproxLKernel, GaussianApproxLOOLKernel, AsymptoticLKernel
 from pysmc.proposal import ProposalBase, RWProposal, RWProposalAcceptReject, HMCProposal, HMCProposalAcceptReject, NUTSProposal, NUTSProposalAcceptReject
 from pysmc.recycling import RecyclingBase, NoRecycling, ESSRecycling, CESSRecycling, NCRecycling, BNCRecycling
 from pysmc.tempering import TemperingBase, LinearTempering, AdaptiveTempering
@@ -66,11 +66,13 @@ def create_lkernel(lkernel : str,
                    forward_kernel : ProposalBase, 
                    exector = SequentialExecutor(),
                    ) -> LKernelBase:
-    available_lkernels = ["reverse_proposal", "gaussian_approximation"]
+    available_lkernels = ["reverse_proposal", "gaussian_approximation", "gaussian_approximation_loo"]
     if lkernel == "reverse_proposal":
         return ForwardLKernel(forward_kernel=forward_kernel)
     elif lkernel == "gaussian_approximation":
         return GaussianApproxLKernel(executor=exector)
+    elif lkernel == "gaussian_approximation_loo":
+        return GaussianApproxLOOLKernel(executor=exector)
     else:
         raise ValueError(f"Invalid L-kernel, available L-kernels are: {', '.join(available_lkernels)}.")
 
