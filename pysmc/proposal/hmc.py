@@ -58,15 +58,18 @@ class HMCProposal(ProposalBase):
         return smc_state
 
     def logpdf(self, smc_state):
-        """
-        Description:
-            Calculate the log probability of the forward kernel.
+        """Log density of the forward kernel for the latest move: log N(r0; 0, M).
+
+        The move is deterministic given the starting momentum r0, so its density is that of r0.
+        ``propose`` writes r0 into ``smc_state.momenta`` before calling ``update_samples``, which
+        moves it into ``momenta_old`` and stores the end-of-trajectory momentum r' in
+        ``momenta``. The forward L-kernel evaluates log N(-r'; 0, M) from ``momenta``.
 
         Args:
-            v: Particle velocities.
+            smc_state: State after ``propose``.
 
         Returns:
-            log_prob: Log probability of the forward kernel.
+            Log density of r0 under the momentum distribution, one value per particle.
         """
 
         return self.momentum_proposal.logpdf(smc_state.momenta_old)

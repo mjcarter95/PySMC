@@ -1,4 +1,5 @@
 import autograd.numpy as np
+from scipy.stats import multivariate_normal
 
 from pysmc.proposal.base import ProposalBase
 
@@ -306,21 +307,35 @@ class NUTSProposal(ProposalBase):
         return x, r, grad_x
 
     def logpdf(self, smc_state):
-        """
-        Description:
-            Calculate the log probability of the forward kernel.
+        """Log density of the forward kernel for the latest move: log N(r0; 0, M).
+
+        The move is deterministic given the starting momentum r0, so its density is that of r0.
+        ``propose`` writes r0 into ``smc_state.momenta`` before calling ``update_samples``, which
+        moves it into ``momenta_old`` and stores the end-of-trajectory momentum r' in
+        ``momenta``. The forward L-kernel evaluates log N(-r'; 0, M) from ``momenta``.
 
         Args:
-            v: Particle velocities.
+            smc_state: State after ``propose``.
 
         Returns:
-            log_prob: Log probability of the forward kernel.
+            Log density of r0 under the momentum distribution, one value per particle.
         """
 
         return self.momentum_proposal.logpdf(smc_state.momenta_old)
 
-    def set_inv_metric(self, diag_elements_as_array):
-        self.inv_metric = diag_elements_as_array
+    def set_metric(self, inv_metric):
+        """Set the diagonal inverse metric M^-1 and the matching momentum distribution N(0, M).
+
+        The kinetic energy (1/2) r^T M^-1 r and the momentum distribution must use the same M,
+        so they are always updated together.
+
+        Args:
+            inv_metric: Diagonal of M^-1, one value per dimension.
+        """
+        self.inv_metric = np.asarray(inv_metric)
+        self.momentum_proposal = multivariate_normal(
+            mean=np.zeros(self.target.dim), cov=np.diag(1 / self.inv_metric)
+        )
 
     def set_step_size(self, step_size):
         self.step_size = step_size

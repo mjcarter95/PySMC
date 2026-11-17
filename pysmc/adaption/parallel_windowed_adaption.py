@@ -1,7 +1,6 @@
 import warnings
 
 import autograd.numpy as np
-from scipy.stats import multivariate_normal
 from tqdm import tqdm
 
 from pysmc.executor.sequential import SequentialExecutor
@@ -80,33 +79,20 @@ class StepSizeAdaption:
 
         self.forward_kernel.set_step_size(step_size)
 
-    def Leapfrog(self, x, r, grad_x, step_size):
-        """
-        Description
-        -----------
-        Performs a single Leapfrog step returning the final position, momentum and gradient.
-        """
-        r = np.add(r, (step_size / 2) * grad_x)
-        x = np.add(x, step_size * r)
-        grad_x = self.target.logpdfgrad(x, phi=1.0)
-
-        r = np.add(r, (step_size / 2) * grad_x)
-
-        return x, r, grad_x
-
     def CheckEpsilon(self, x, grad_x, epsilon):
         # samples a new momentum
         r = self.forward_kernel.momentum_proposal.rvs(1, random_state=self.rng)
 
-        # Take a leapfrog step with momentum r
-        # x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(
-        #     x, r, grad_x, 1.0, epsilon, print_text=False
-        # )
-        x_prime, r_prime, _ = self.Leapfrog(x, r, grad_x, epsilon)
+        # Take a leapfrog step with momentum r, using the proposal's metric
+        x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(x, r, grad_x, 1, epsilon)
 
-        # Calculate the (log) Hamiltonians at the end and start of the proposal
-        H0 = self.target.logpdf(x, phi=1.0) - (0.5 * np.dot(r, r))
-        H1 = self.target.logpdf(x_prime, phi=1.0) - (0.5 * np.dot(r_prime, r_prime))
+        # Calculate the (log) Hamiltonians at the end and start of the proposal, with kinetic
+        # energy (1/2) r^T M^-1 r
+        inv_metric = self.forward_kernel.inv_metric
+        H0 = self.target.logpdf(x, phi=1.0) - 0.5 * np.dot(r, np.multiply(inv_metric, r))
+        H1 = self.target.logpdf(x_prime, phi=1.0) - 0.5 * np.dot(
+            r_prime, np.multiply(inv_metric, r_prime)
+        )
 
         # calculate the difference in the Hamiltonian
         delta_H = H1 - H0
@@ -254,13 +240,8 @@ class MassMatrixAdaption:
         )
         var = var[: smc_state.target.dim]
 
-        metric = 1 / var  # set metric to 1/var
-
-        # Set metric parameters where needed, i.e. in forwards proposal and for weight update eq.s
-        self.forward_kernel.set_inv_metric(var)
-        self.forward_kernel.momentum_proposal = multivariate_normal(
-            mean=np.zeros(self.target.dim), cov=np.diag(metric)
-        )
+        # Inverse metric M^-1 = var; set_metric also sets the momentum distribution N(0, M)
+        self.forward_kernel.set_metric(var)
 
 
 class ParallelWindowedAdaption:
