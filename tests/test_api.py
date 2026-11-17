@@ -11,7 +11,7 @@ class StandardNormal(TargetBase):
         self.dim = dim
 
     def logpdf(self, x, phi=1.0):
-        return -0.5 * phi * np.sum(np.atleast_2d(x) ** 2, axis=-1)
+        return -0.5 * phi * np.sum(np.asarray(x) ** 2, axis=-1)
 
     def logpdfgrad(self, x, phi=1.0):
         return -phi * x
@@ -54,3 +54,16 @@ def test_samplers_do_not_share_default_rng():
     a = pysmc.SMCSampler(StandardNormal())
     b = pysmc.SMCSampler(StandardNormal())
     assert a.api.sampler.rng is not b.api.sampler.rng
+
+
+@pytest.mark.parametrize("proposal", ["rw", "hmc", "nuts"])
+@pytest.mark.parametrize("api", [pysmc.MCMCSampler, pysmc.SMCSampler, pysmc.TemperedSMCSampler])
+def test_sampler_runs_with_default_proposal_args(api, proposal):
+    _, stats = api(StandardNormal(), proposal=proposal, seed=0).run(64, 5)
+    assert stats.mean_estimate.shape[-1] == 2
+    assert np.all(np.isfinite(stats.mean_estimate[-1]))
+
+
+def test_adaptive_sampler_runs():
+    _, stats = pysmc.AdaptiveSMCSampler(StandardNormal(), seed=0).run(64, 5)
+    assert np.all(np.isfinite(stats.mean_estimate[-1]))

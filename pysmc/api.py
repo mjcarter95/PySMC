@@ -51,23 +51,29 @@ def set_seed(
     return np.random.default_rng(int(time()) + rank)
 
 
+DEFAULT_PROPOSAL_ARGS: dict[str, dict[str, Any]] = {
+    "rw": {"cov": 1.0},
+    "hmc": {"step_size": 0.5, "num_steps": 5},
+    "nuts": {"step_size": 0.5},
+}
+
+
 def create_proposal(
     proposal: str,
     target: TargetBase,
-    proposal_args: dict[str, Any],
+    proposal_args: dict[str, Any] | None,
     accept_reject: bool = False,
 ) -> ProposalBase:
-    available_proposals = ["rw", "hmc", "nuts"]
+    available_proposals = list(DEFAULT_PROPOSAL_ARGS)
+    if proposal in DEFAULT_PROPOSAL_ARGS:
+        # User-supplied arguments override the defaults for this proposal.
+        proposal_args = {**DEFAULT_PROPOSAL_ARGS[proposal], **(proposal_args or {})}
     if proposal == "rw":
-        if proposal_args is None:
-            proposal_args = {"cov": 1.0}
         if accept_reject:
             return RWProposalAcceptReject(target=target, **proposal_args)
         else:
             return RWProposal(target=target, **proposal_args)
     elif proposal == "hmc":
-        if proposal_args is None:
-            proposal_args = {"step_size": 0.5, "num_steps": 5}
         momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
         if accept_reject:
             return HMCProposalAcceptReject(
@@ -76,8 +82,6 @@ def create_proposal(
         else:
             return HMCProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
     elif proposal == "nuts":
-        if proposal_args is None:
-            proposal_args = {"step_size": 0.5}
         momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
         if accept_reject:
             return NUTSProposalAcceptReject(
