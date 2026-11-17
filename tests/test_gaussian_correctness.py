@@ -1,0 +1,301 @@
+"""End-to-end correctness of complete samplers on a Gaussian posterior.
+
+The target is a 3D Bayesian model with a standard normal prior and a correlated Gaussian
+likelihood, so the posterior mean, covariance and normalising constant (evidence) are known in
+closed form. Tempered samplers use pi_phi(x) ∝ prior(x) * likelihood(x)^phi, matching the
+convention used by the tempering schemes (``logpdf(x, phi=0)`` is the prior).
+
+Each case runs a complete sampler on ``NUM_REPLICATES`` independent seeds. An estimate passes if
+the average over replicates is within ``Z_THRESHOLD`` standard errors of the exact value, where
+the standard error is estimated from the spread across replicates. A power check makes sure each
+case can detect a bias of ``MAX_DETECTABLE_BIAS``, so a noisy estimator cannot pass just because
+its standard error is large.
+
+The normalising constant is checked on the natural scale, because the SMC estimator Z_hat is
+unbiased for Z while log(Z_hat) is not.
+
+Combinations that currently give the wrong answer are marked as strict expected failures; the
+reason states the observed error. Remove the marker when the behaviour is corrected.
+"""
+
+from dataclasses import dataclass
+from functools import cache
+
+import numpy as np
+import pytest
+from scipy.stats import multivariate_normal
+
+from pysmc.initialise.gaussian import GaussianInitialiser
+from pysmc.initialise.tempered import TemperedInitialiser
+from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
+from pysmc.lkernel.forward_lkernel import ForwardLKernel
+from pysmc.proposal.hmc import HMCProposal, HMCProposalAcceptReject
+from pysmc.proposal.nuts import NUTSProposal, NUTSProposalAcceptReject
+from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
+from pysmc.smc_sampler import SMCSampler, SMCStatistics
+from pysmc.tempered_smc_sampler import TemperedSMCSampler, TemperedSMCStatistics
+from pysmc.tempering import LinearTempering
+
+Z_THRESHOLD = 4.0
+MAX_DETECTABLE_BIAS = {"mean": 0.05, "variance": 0.05, "normalising_constant": 0.25}
+BASE_SEED = 20261117
+
+# --- Gaussian model ----------------------------------------------------------------------------
+
+DIM = 3
+PRIOR_COV = np.eye(DIM)
+OBSERVATION = np.array([1.0, -0.5, 0.8])
+LIKELIHOOD_COV = np.array([[0.6, 0.3, 0.0], [0.3, 0.6, 0.2], [0.0, 0.2, 0.6]])
+
+_LIKELIHOOD_PRECISION = np.linalg.inv(LIKELIHOOD_COV)
+POSTERIOR_COV = np.linalg.inv(np.linalg.inv(PRIOR_COV) + _LIKELIHOOD_PRECISION)
+POSTERIOR_MEAN = POSTERIOR_COV @ _LIKELIHOOD_PRECISION @ OBSERVATION
+POSTERIOR_VARIANCE = np.diag(POSTERIOR_COV)
+# Evidence: the observation's marginal density, N(y; 0, prior_cov + likelihood_cov)
+LOG_NORMALISING_CONSTANT = multivariate_normal(np.zeros(DIM), PRIOR_COV + LIKELIHOOD_COV).logpdf(
+    OBSERVATION
+)
+
+
+class GaussianPosterior:
+    """prior(x) = N(x; 0, I), likelihood(x) = N(y; x, LIKELIHOOD_COV), both normalised."""
+
+    dim = DIM
+
+    def __init__(self):
+        self._prior = multivariate_normal(np.zeros(DIM), PRIOR_COV)
+        self._log_likelihood_norm = -0.5 * np.linalg.slogdet(2 * np.pi * LIKELIHOOD_COV)[1]
+
+    def _log_likelihood(self, x):
+        residual = OBSERVATION - x
+        return self._log_likelihood_norm - 0.5 * np.einsum(
+            "...i,ij,...j->...", residual, _LIKELIHOOD_PRECISION, residual
+        )
+
+    def logpdf(self, x, phi=1.0):
+        x = np.asarray(x)
+        return self._prior.logpdf(x) + phi * self._log_likelihood(x)
+
+    def logpdfgrad(self, x, phi=1.0):
+        x = np.asarray(x)
+        return -x + phi * (OBSERVATION - x) @ _LIKELIHOOD_PRECISION
+
+
+def test_model_constants_are_consistent():
+    """Guard the closed-form values used by every other test."""
+    target = GaussianPosterior()
+    x = np.random.default_rng(0).normal(size=(5, DIM))
+    posterior = multivariate_normal(POSTERIOR_MEAN, POSTERIOR_COV)
+    np.testing.assert_allclose(
+        target.logpdf(x) - LOG_NORMALISING_CONSTANT, posterior.logpdf(x), rtol=1e-10
+    )
+    # Tempered density: phi = 0 is the prior, and the gradient matches finite differences.
+    np.testing.assert_allclose(
+        target.logpdf(x, phi=0.0), multivariate_normal(np.zeros(DIM), PRIOR_COV).logpdf(x)
+    )
+    eps = 1e-6
+    numerical = np.array(
+        [
+            (target.logpdf(x + h, phi=0.4) - target.logpdf(x - h, phi=0.4)) / (2 * eps)
+            for h in eps * np.eye(DIM)
+        ]
+    ).T
+    np.testing.assert_allclose(target.logpdfgrad(x, phi=0.4), numerical, atol=1e-5)
+
+
+# --- Sampler construction ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Case:
+    proposal: str  # "rw", "hmc" or "nuts"
+    accept_reject: bool
+    tempered: bool
+    num_particles: int
+    num_iters: int
+    num_replicates: int
+
+    @property
+    def id(self):
+        kind = "tempered" if self.tempered else "fixed"
+        ar = "ar" if self.accept_reject else "no-ar"
+        return f"{kind}-{self.proposal}-{ar}"
+
+
+PROPOSAL_ARGS = {
+    "rw": {"cov": 0.3},
+    "hmc": {"step_size": 0.3, "num_steps": 5},
+    "nuts": {"step_size": 0.5},
+}
+
+
+def make_proposal(case, target, rng):
+    args = {**PROPOSAL_ARGS[case.proposal], "rng": rng}
+    if case.proposal == "rw":
+        cls = RWProposalAcceptReject if case.accept_reject else RWProposal
+        return cls(target, **args)
+    momentum = multivariate_normal(np.zeros(DIM), np.eye(DIM))
+    if case.proposal == "hmc":
+        cls = HMCProposalAcceptReject if case.accept_reject else HMCProposal
+    else:
+        cls = NUTSProposalAcceptReject if case.accept_reject else NUTSProposal
+    return cls(target, momentum, **args)
+
+
+def run_once(case, seed):
+    """Run one complete sampler and return its final (mean, variance, log normalising constant).
+
+    Fixed-target samplers start from importance sampling with the N(0, I) initialiser. Without
+    accept/reject they use the forward-proposal L-kernel; with accept/reject the proposal is a
+    pi-invariant MCMC kernel and they use the asymptotically optimal L-kernel. Tempered samplers
+    use accept/reject proposals with a linear schedule from the prior to the posterior.
+    """
+    rng = np.random.default_rng(seed)
+    target = GaussianPosterior()
+    proposal = make_proposal(case, target, rng)
+    n, k = case.num_particles, case.num_iters
+
+    if case.tempered:
+        sampler = TemperedSMCSampler(target, proposal, tempering=LinearTempering(), rng=rng)
+        state = TemperedInitialiser(target, proposal, rng=rng).init(n, k, sampler)
+        _, stats = sampler.sample(state, TemperedSMCStatistics(n, k, DIM, sampler.executor), k)
+    else:
+        lkernel = AsymptoticLKernel() if case.accept_reject else ForwardLKernel(proposal)
+        sampler = SMCSampler(target, proposal, lkernel, rng=rng)
+        state = GaussianInitialiser(target, proposal, rng=rng).init(n)
+        state.num_iters = k
+        _, stats = sampler.sample(state, SMCStatistics(n, DIM, sampler.executor), k)
+
+    return (
+        np.asarray(stats.mean_estimate[-1], dtype=float),
+        np.asarray(stats.variance_estimate[-1], dtype=float),
+        float(stats.log_normalising_constant[-1]),
+    )
+
+
+@cache
+def run_replicates(case):
+    seeds = np.random.SeedSequence(BASE_SEED).spawn(case.num_replicates)
+    results = [run_once(case, seed) for seed in seeds]
+    means, variances, log_zs = (np.array(r) for r in zip(*results, strict=True))
+    return means, variances, log_zs
+
+
+def assert_unbiased(samples, truth, quantity):
+    """t-test the replicate average against ``truth``, after checking the test has power."""
+    samples = np.atleast_2d(np.asarray(samples, dtype=float).T).T
+    truth = np.atleast_1d(truth)
+    num = samples.shape[0]
+    bias = samples.mean(axis=0) - truth
+    standard_error = samples.std(axis=0, ddof=1) / np.sqrt(num)
+
+    detectable = Z_THRESHOLD * standard_error
+    assert np.all(detectable <= MAX_DETECTABLE_BIAS[quantity]), (
+        f"{quantity}: too noisy to test (smallest detectable bias {detectable.max():.3g} > "
+        f"{MAX_DETECTABLE_BIAS[quantity]}); increase particles or replicates"
+    )
+    # A zero standard error (e.g. a constant estimate) must match the truth exactly.
+    t = np.abs(bias) / np.maximum(standard_error, 1e-12)
+    assert np.all(t <= Z_THRESHOLD), (
+        f"{quantity}: bias {np.array2string(bias, precision=4)} "
+        f"(t = {np.array2string(t, precision=1)}, threshold {Z_THRESHOLD})"
+    )
+
+
+# --- Cases and known failures ------------------------------------------------------------------
+
+FIXED_CASES = [
+    # Weight degeneracy makes single runs noisy and heavy-tailed (per-run SD of the mean ~0.12,
+    # not shrinking with N), so many replicates are needed for power. Runs are cheap.
+    Case("rw", False, False, num_particles=1000, num_iters=20, num_replicates=160),
+    Case("rw", True, False, num_particles=1000, num_iters=20, num_replicates=40),
+    Case("hmc", False, False, num_particles=1000, num_iters=20, num_replicates=40),
+    Case("hmc", True, False, num_particles=1000, num_iters=20, num_replicates=40),
+    Case("nuts", False, False, num_particles=400, num_iters=8, num_replicates=20),
+    Case("nuts", True, False, num_particles=400, num_iters=8, num_replicates=20),
+]
+TEMPERED_CASES = [
+    Case("rw", True, True, num_particles=4000, num_iters=20, num_replicates=40),
+    Case("hmc", True, True, num_particles=4000, num_iters=20, num_replicates=40),
+    Case("nuts", True, True, num_particles=300, num_iters=8, num_replicates=24),
+]
+CASES = FIXED_CASES + TEMPERED_CASES
+
+LOG_Z_NOT_TRACKED = (
+    "The reported log normalising constant is not an estimate of log Z: resampling overwrites "
+    "it with 1.0 and it is not accumulated across iterations (observed ~0 or 1.0 vs "
+    f"{LOG_NORMALISING_CONSTANT:.2f})."
+)
+NUTS_BIASED = (
+    "NUTS underestimates the posterior variance by ~15%, and the bias grows with step size "
+    "(about -0.02 at 0.3, -0.06 at 0.5, -0.09 at 0.7), with or without accept/reject."
+)
+TEMPERED_MOVE_ORDER = (
+    "Tempered sampler: particles are moved before the temperature is updated, accept/reject "
+    "compares pi at phi_k-1 with pi at phi_k-2, and the weights are updated using pre-move "
+    "positions, so the particles do not target pi_phi. Bias persists as N grows."
+)
+
+KNOWN_FAILURES = {
+    ("fixed-rw-no-ar", "variance"): (
+        "Variance underestimated by ~15% (about -0.05) and the bias does not shrink with N "
+        "(N = 500 to 8000). The weights degenerate (final ESS ~7% of N) and the Monte Carlo "
+        "error of the mean does not shrink with N either (per-run SD ~0.12 at N = 1000 and 4000)."
+    ),
+    ("fixed-nuts-no-ar", "variance"): NUTS_BIASED,
+    ("fixed-nuts-ar", "variance"): NUTS_BIASED,
+    ("tempered-rw-ar", "mean"): TEMPERED_MOVE_ORDER,
+    ("tempered-rw-ar", "variance"): TEMPERED_MOVE_ORDER,
+    ("tempered-hmc-ar", "variance"): TEMPERED_MOVE_ORDER,
+    ("tempered-nuts-ar", "variance"): NUTS_BIASED + " " + TEMPERED_MOVE_ORDER,
+    **{(case.id, "normalising_constant"): LOG_Z_NOT_TRACKED for case in CASES},
+}
+
+
+def cases_for(quantity):
+    params = []
+    for case in CASES:
+        reason = KNOWN_FAILURES.get((case.id, quantity))
+        marks = [pytest.mark.xfail(strict=True, reason=reason)] if reason else []
+        params.append(pytest.param(case, id=case.id, marks=marks))
+    return params
+
+
+# --- Tests -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", cases_for("mean"))
+def test_posterior_mean(case):
+    means, _, _ = run_replicates(case)
+    assert_unbiased(means, POSTERIOR_MEAN, "mean")
+
+
+@pytest.mark.parametrize("case", cases_for("variance"))
+def test_posterior_variance(case):
+    _, variances, _ = run_replicates(case)
+    assert_unbiased(variances, POSTERIOR_VARIANCE, "variance")
+
+
+@pytest.mark.parametrize("case", cases_for("normalising_constant"))
+def test_normalising_constant(case):
+    _, _, log_zs = run_replicates(case)
+    # Z_hat / Z should average to 1; compare on the natural scale.
+    ratios = np.exp(log_zs - LOG_NORMALISING_CONSTANT)
+    assert_unbiased(ratios, 1.0, "normalising_constant")
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(Case(p, ar, t, 64, 3, 1), id=Case(p, ar, t, 64, 3, 1).id)
+        for p in ("rw", "hmc", "nuts")
+        for ar, t in ((False, False), (True, False), (True, True))
+    ],
+)
+def test_runs_are_reproducible_and_ignore_global_random_state(case):
+    np.random.seed(1)  # noqa: NPY002 - deliberately set the legacy global state
+    first = run_once(case, seed=123)
+    np.random.seed(2)  # noqa: NPY002 - a sampler using the global state would now differ
+    second = run_once(case, seed=123)
+    for a, b in zip(first, second, strict=True):
+        np.testing.assert_array_equal(a, b)
