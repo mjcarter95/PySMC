@@ -221,11 +221,6 @@ TEMPERED_CASES = [
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
 
-LOG_Z_NOT_TRACKED = (
-    "The reported log normalising constant is not an estimate of log Z: resampling overwrites "
-    "it with 1.0 and it is not accumulated across iterations (observed ~0 or 1.0 vs "
-    f"{LOG_NORMALISING_CONSTANT:.2f})."
-)
 NUTS_BIASED = (
     "NUTS underestimates the posterior variance by ~15%, and the bias grows with step size "
     "(about -0.02 at 0.3, -0.06 at 0.5, -0.09 at 0.7), with or without accept/reject."
@@ -248,7 +243,11 @@ KNOWN_FAILURES = {
     ("tempered-rw-ar", "variance"): TEMPERED_MOVE_ORDER,
     ("tempered-hmc-ar", "variance"): TEMPERED_MOVE_ORDER,
     ("tempered-nuts-ar", "variance"): NUTS_BIASED + " " + TEMPERED_MOVE_ORDER,
-    **{(case.id, "normalising_constant"): LOG_Z_NOT_TRACKED for case in CASES},
+    ("fixed-rw-no-ar", "normalising_constant"): (
+        "Z_hat / Z averages ~0.07: the same weight degeneracy as the variance."
+    ),
+    ("tempered-hmc-ar", "normalising_constant"): TEMPERED_MOVE_ORDER,
+    ("tempered-nuts-ar", "normalising_constant"): TEMPERED_MOVE_ORDER,
 }
 
 

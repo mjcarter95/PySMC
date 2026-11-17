@@ -6,6 +6,7 @@ from tqdm import tqdm
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.recycling import NoRecycling
+from pysmc.resampling.base import reset_weights_after_resampling
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.state import SMCState
 from pysmc.weight_updater import WeightUpdater
@@ -222,11 +223,7 @@ class StepSizeAdaption:
         smc_state.log_pdf_grads = smc_state.target.logpdfgrad(
             smc_state.positions, phi=smc_state.phi
         )
-        smc_state.log_weights = np.full(
-            smc_state.num_particles_local,
-            smc_state.log_normalising_constant - np.log(smc_state.num_particles),
-        )
-        smc_state.normalised_weights = np.exp(smc_state.log_weights)
+        smc_state = reset_weights_after_resampling(smc_state)
 
         return smc_state, Hbar, mu
 
