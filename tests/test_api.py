@@ -67,3 +67,11 @@ def test_sampler_runs_with_default_proposal_args(api, proposal):
 def test_adaptive_sampler_runs():
     _, stats = pysmc.AdaptiveSMCSampler(StandardNormal(), seed=0).run(64, 5)
     assert np.all(np.isfinite(stats.mean_estimate[-1]))
+
+
+@pytest.mark.parametrize("api", [pysmc.MCMCSampler, pysmc.SMCSampler, pysmc.TemperedSMCSampler])
+def test_progress_bar_is_shown_only_when_verbose(api, capsys):
+    api(StandardNormal(), seed=0).run(16, 2, verbose=False)
+    assert "Sampling" not in capsys.readouterr().err
+    api(StandardNormal(), seed=0).run(16, 2, verbose=True)
+    assert "Sampling" in capsys.readouterr().err
