@@ -33,9 +33,10 @@ class ForwardLKernel(LKernelBase):
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
-        raise NotImplementedError(
-            "Random walk proposal not implemented for Forward Kernel L Kernel"
-        )
+        # L(x | x') = q(x | x'). The Gaussian random walk is symmetric, q(x | x') = q(x' | x), so
+        # this equals the forward proposal density and the two cancel in the weight, leaving
+        # pi(x') / pi(x).
+        return self.forward_kernel.logpdf(smc_state)
 
     def calculate_hmc(self, smc_state):
         """
