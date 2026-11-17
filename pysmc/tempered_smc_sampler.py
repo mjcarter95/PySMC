@@ -73,7 +73,11 @@ class TemperedSMCSampler:
             smc_states.append(smc_state.copy())
 
         smc_states, smc_statistics = estimate_moments_tempered(
-            smc_states, smc_statistics, self.recycling_scheme, executor=self.executor
+            smc_states,
+            smc_statistics,
+            self.recycling_scheme,
+            executor=self.executor,
+            resampler=self.resample_method,
         )
 
         smc_statistics.run_time = time() - start_time
