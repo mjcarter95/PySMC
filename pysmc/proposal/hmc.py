@@ -44,10 +44,14 @@ class HMCProposal(ProposalBase):
         if self.target.dim == 1:
             momenta = momenta[:, np.newaxis]
         smc_state.momenta = momenta.copy()
-        grad_x = smc_state.log_pdf_grads.copy()
+        # Every leapfrog step uses the gradient at the current temperature, so the trajectory is
+        # reversible for pi_phi.
+        grad_x = self.target.logpdfgrad(positions, phi=smc_state.phi)
 
         for _ in range(0, self.num_steps):
-            positions, momenta, grad_x = self.integrator.step(positions, momenta, grad_x)
+            positions, momenta, grad_x = self.integrator.step(
+                positions, momenta, grad_x, phi=smc_state.phi
+            )
 
         smc_state.update_samples(positions, momenta)
 

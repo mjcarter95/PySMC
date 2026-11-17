@@ -21,10 +21,12 @@ class WeightUpdater:
             """
             return smc_state
 
+        # Reweight the current particles from pi_{phi_old} to pi_{phi}. This must run before the
+        # particles are moved by a kernel targeting pi_{phi}.
         new_log_weights = (
             smc_state.log_weights
-            + smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi)
-            - smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi_old)
+            + smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
+            - smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi_old)
         )
 
         normalised_weights, log_normalising_constant = normalise_weights(

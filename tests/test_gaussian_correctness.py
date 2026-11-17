@@ -225,11 +225,6 @@ NUTS_BIASED = (
     "NUTS underestimates the posterior variance by ~15%, and the bias grows with step size "
     "(about -0.02 at 0.3, -0.06 at 0.5, -0.09 at 0.7), with or without accept/reject."
 )
-TEMPERED_MOVE_ORDER = (
-    "Tempered sampler: particles are moved before the temperature is updated, accept/reject "
-    "compares pi at phi_k-1 with pi at phi_k-2, and the weights are updated using pre-move "
-    "positions, so the particles do not target pi_phi. Bias persists as N grows."
-)
 
 KNOWN_FAILURES = {
     ("fixed-rw-no-ar", "variance"): (
@@ -239,15 +234,11 @@ KNOWN_FAILURES = {
     ),
     ("fixed-nuts-no-ar", "variance"): NUTS_BIASED,
     ("fixed-nuts-ar", "variance"): NUTS_BIASED,
-    ("tempered-rw-ar", "mean"): TEMPERED_MOVE_ORDER,
-    ("tempered-rw-ar", "variance"): TEMPERED_MOVE_ORDER,
-    ("tempered-hmc-ar", "variance"): TEMPERED_MOVE_ORDER,
-    ("tempered-nuts-ar", "variance"): NUTS_BIASED + " " + TEMPERED_MOVE_ORDER,
+    ("tempered-nuts-ar", "variance"): NUTS_BIASED,
     ("fixed-rw-no-ar", "normalising_constant"): (
         "Z_hat / Z averages ~0.07: the same weight degeneracy as the variance."
     ),
-    ("tempered-hmc-ar", "normalising_constant"): TEMPERED_MOVE_ORDER,
-    ("tempered-nuts-ar", "normalising_constant"): TEMPERED_MOVE_ORDER,
+    ("tempered-nuts-ar", "normalising_constant"): NUTS_BIASED,
 }
 
 
