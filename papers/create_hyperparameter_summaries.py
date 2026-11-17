@@ -97,6 +97,9 @@ def mse_mean_var(x, ground_truth, log_scale=False, return_sd=False):
     mse_mean = np.mean(mse_per_run_iter, axis=0)
     mse_var = np.var(mse_per_run_iter, axis=0)
 
+    if return_sd:
+        return mse_mean, np.sqrt(mse_var)
+
     return mse_mean, mse_var
 
 
