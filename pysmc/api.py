@@ -17,12 +17,12 @@ from pysmc.initialise import (
 from pysmc.lkernel import AsymptoticLKernel, ForwardLKernel, GaussianApproxLKernel, LKernelBase
 from pysmc.proposal import (
     HMCProposal,
-    HMCProposalAcceptReject,
     NUTSProposal,
     NUTSProposalAcceptReject,
     ProposalBase,
     RWProposal,
     RWProposalAcceptReject,
+    UnadjustedHMCProposal,
 )
 from pysmc.recycling import (
     BNCRecycling,
@@ -76,11 +76,11 @@ def create_proposal(
     elif proposal == "hmc":
         momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
         if accept_reject:
-            return HMCProposalAcceptReject(
+            return HMCProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
+        else:
+            return UnadjustedHMCProposal(
                 target=target, momentum_proposal=momentum_proposal, **proposal_args
             )
-        else:
-            return HMCProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
     elif proposal == "nuts":
         momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
         if accept_reject:

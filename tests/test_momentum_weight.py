@@ -14,7 +14,7 @@ from scipy.stats import multivariate_normal
 
 from pysmc.importance_sampling import normalise_weights
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.state import SMCState
 from pysmc.weight_updater import WeightUpdater
@@ -55,7 +55,7 @@ def make_proposal(kind, metric):
     target = Gaussian()
     identity = multivariate_normal(np.zeros(DIM), np.eye(DIM))
     if kind == "hmc":
-        proposal = HMCProposal(target, identity, step_size=0.2, num_steps=5, rng=rng)
+        proposal = UnadjustedHMCProposal(target, identity, step_size=0.2, num_steps=5, rng=rng)
     else:
         proposal = NUTSProposal(target, identity, step_size=0.3, rng=rng)
         if metric == "adapted":

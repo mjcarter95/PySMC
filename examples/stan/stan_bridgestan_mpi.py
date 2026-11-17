@@ -10,7 +10,7 @@ from scipy.stats import multivariate_normal
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.model.bridgestan import StanModel
-from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
@@ -356,7 +356,7 @@ def main(comm, my_rank):
 
         random_num_steps = True
 
-        forward_kernel = HMCProposal(
+        forward_kernel = UnadjustedHMCProposal(
             target=target,
             num_steps=num_steps,
             momentum_proposal=momentum_proposal,
@@ -387,7 +387,7 @@ def main(comm, my_rank):
         if (comm is not None and my_rank == 0) or comm is None:
             print(f"\nFinished sampling in {gauss_hmc_smcs.run_time} seconds")
 
-        forward_kernel = HMCProposal(
+        forward_kernel = UnadjustedHMCProposal(
             target=target,
             num_steps=num_steps,
             momentum_proposal=momentum_proposal,

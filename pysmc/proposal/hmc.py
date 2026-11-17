@@ -5,11 +5,13 @@ from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import hmc_accept_reject
 
 
-class HMCProposal(ProposalBase):
-    """Hamiltonian Monte Carlo Proposal
+class UnadjustedHMCProposal(ProposalBase):
+    """Unadjusted Hamiltonian Monte Carlo proposal
 
-    Propagate samples using a Hamiltonian Monte Carlo (HMC) proposal. HMC propagates
-    samples using an approximate simulation of the Hamiltonian dynamics of a system.
+    Propagate samples by simulating Hamiltonian dynamics with the leapfrog integrator, with no
+    accept/reject step. The move does not leave the target invariant on its own; use it with an
+    L-kernel that corrects through the importance weights (e.g. the forward or Gaussian
+    approximation L-kernel). For the Metropolis-adjusted version, see :class:`HMCProposal`.
 
     [1] https://mc-stan.org/docs/2_19/reference-manual/hamiltonian-monte-carlo.html
 
@@ -75,7 +77,13 @@ class HMCProposal(ProposalBase):
         return self.momentum_proposal.logpdf(smc_state.momenta_old)
 
 
-class HMCProposalAcceptReject(HMCProposal):
+class HMCProposal(UnadjustedHMCProposal):
+    """Hamiltonian Monte Carlo proposal with a Metropolis accept/reject step.
+
+    Runs the unadjusted leapfrog trajectory and then accepts or rejects it, so the move leaves
+    pi_phi invariant. Use it as an MCMC kernel, e.g. with the asymptotic L-kernel.
+    """
+
     def __init__(
         self,
         target,

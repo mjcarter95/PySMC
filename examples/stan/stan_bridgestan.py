@@ -9,7 +9,7 @@ from scipy.stats import multivariate_normal
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.model.bridgestan import StanModel
-from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
@@ -344,7 +344,7 @@ def main():
 
         random_num_steps = True
 
-        forward_kernel = HMCProposal(
+        forward_kernel = UnadjustedHMCProposal(
             target=target,
             num_steps=num_steps,
             momentum_proposal=momentum_proposal,
@@ -371,7 +371,7 @@ def main():
 
         print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
 
-        forward_kernel = HMCProposal(
+        forward_kernel = UnadjustedHMCProposal(
             target=target,
             num_steps=num_steps,
             momentum_proposal=momentum_proposal,

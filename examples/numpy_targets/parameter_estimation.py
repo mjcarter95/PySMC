@@ -4,7 +4,7 @@ from autograd.scipy import stats as AutoStats
 from scipy.stats import multivariate_normal
 
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
@@ -104,7 +104,7 @@ def main():
     print(f"RW Estimated mean: {rw_smcs.recycled_mean_estimate[-1][: target.mid_point]}")
     print(f"RW Estimated Variance: {rw_smcs.recycled_mean_estimate[-1][target.mid_point :]}")
 
-    forward_kernel = HMCProposal(
+    forward_kernel = UnadjustedHMCProposal(
         target=target,
         num_steps=num_steps,
         momentum_proposal=momentum_proposal,

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.utils import hmc_accept_reject, rw_accept_reject
 from pysmc.state import SMCState
 
@@ -77,7 +77,7 @@ def test_hmc_trajectory_is_reversible_below_unit_temperature():
     state.log_pdfs = target.logpdf(x0, phi=state.phi)
     state.log_pdf_grads = target.logpdfgrad(x0, phi=state.phi)
 
-    proposal = HMCProposal(target, FixedMomentum(rng.normal(size=(8, DIM))), 0.2, 10)
+    proposal = UnadjustedHMCProposal(target, FixedMomentum(rng.normal(size=(8, DIM))), 0.2, 10)
     state = proposal.propose(state)
 
     # Flip the final momentum and integrate again: an exact leapfrog trajectory retraces itself.

@@ -30,7 +30,7 @@ from pysmc.initialise.tempered import TemperedInitialiser
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
-from pysmc.proposal.hmc import HMCProposal, HMCProposalAcceptReject
+from pysmc.proposal.hmc import HMCProposal, UnadjustedHMCProposal
 from pysmc.proposal.nuts import NUTSProposal, NUTSProposalAcceptReject
 from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
 from pysmc.smc_sampler import SMCSampler, SMCStatistics
@@ -141,7 +141,7 @@ def make_proposal(case, target, rng):
         return cls(target, **args)
     momentum = multivariate_normal(np.zeros(DIM), np.eye(DIM))
     if case.proposal == "hmc":
-        cls = HMCProposalAcceptReject if case.accept_reject else HMCProposal
+        cls = HMCProposal if case.accept_reject else UnadjustedHMCProposal
     else:
         cls = NUTSProposalAcceptReject if case.accept_reject else NUTSProposal
     return cls(target, momentum, **args)
