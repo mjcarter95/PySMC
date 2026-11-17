@@ -72,6 +72,11 @@ class UnadjustedRWProposal(ProposalBase):
 
         return self._dist.logpdf(smc_state.positions - smc_state.positions_old)
 
+    def reverse_logpdf(self, smc_state):
+        """Log density of the reverse move, log q(x | x'), from ``positions`` back to
+        ``positions_old``."""
+        return self._dist.logpdf(smc_state.positions_old - smc_state.positions)
+
 
 class RWProposal(UnadjustedRWProposal):
     """Gaussian random-walk proposal with a Metropolis accept/reject step.
@@ -100,7 +105,9 @@ class RWProposal(UnadjustedRWProposal):
 
         smc_state = super().propose(smc_state)
 
-        accepted = rw_accept_reject(self.logpdf, smc_state, rng=self.rng)
+        accepted = rw_accept_reject(
+            smc_state, self.logpdf(smc_state), self.reverse_logpdf(smc_state), rng=self.rng
+        )
 
         smc_state.positions = np.where(
             accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old

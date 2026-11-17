@@ -24,6 +24,11 @@ def reset_weights_after_resampling(smc_state) -> SMCState:
 
 class ResamplingBase:
     def __init__(self, resampling_threshold=0.5, executor=None, rng=None):
+        if not 0.0 <= resampling_threshold <= 1.0:
+            raise ValueError(
+                f"resampling_threshold must be in [0, 1], got {resampling_threshold}; it is the "
+                "fraction of the particle count below which the ESS triggers resampling."
+            )
         if executor is None:
             executor = SequentialExecutor()
         if rng is None:
@@ -33,8 +38,8 @@ class ResamplingBase:
         self.rng = rng
 
     def resample_if_required(self, smc_state) -> SMCState:
-        """Resample if the ESS is below a certain threshold."""
-        if smc_state.ess < 0.5 * smc_state.num_particles:
+        """Resample if the ESS is below ``resampling_threshold`` times the number of particles."""
+        if smc_state.ess < self.resampling_threshold * smc_state.num_particles:
             return self._resample(smc_state)
 
         return smc_state

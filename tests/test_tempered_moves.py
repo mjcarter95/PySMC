@@ -48,7 +48,7 @@ def test_accept_reject_uses_the_current_temperature_at_both_ends(accept_reject):
         state.positions_old, phi=phi
     )
     if accept_reject == "rw":
-        accepted = rw_accept_reject(lambda s: 0.0, state, rng=np.random.default_rng(1))
+        accepted = rw_accept_reject(state, 0.0, 0.0, rng=np.random.default_rng(1))
     else:
         log_ratio += kinetic(state.momenta_old) - kinetic(state.momenta)
         accepted = hmc_accept_reject(state, rng=np.random.default_rng(1))
