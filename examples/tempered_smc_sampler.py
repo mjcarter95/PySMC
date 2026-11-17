@@ -6,7 +6,9 @@ from pysmc import StanModel, TemperedSMCSampler, load_stan_ground_truth
 
 
 def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_variance):
-    mse = lambda x, y: np.mean((x - y) ** 2)
+    def mse(x, y):
+        return np.mean((x - y) ** 2)
+
     smc_state, smc_statistics = sampler.run(num_samples, num_steps, verbose=True)
     print(f"Time taken: {smc_statistics.run_time:.5f}s")
     print(
@@ -62,7 +64,7 @@ def main():
             tempering_scheme=tempering_scheme,
         )
         sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_variance)
-    except:
+    except Exception:
         print("HMC failed, this happens for some seeds, need to investigate.")
 
     # Sample from target distribution using No-U-Turn Sampler

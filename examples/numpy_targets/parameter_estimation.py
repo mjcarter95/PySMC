@@ -13,7 +13,7 @@ from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
 
 try:
-    from mpi4py import MPI
+    from mpi4py import MPI  # noqa: F401
 
     mpi4py_installed = True
 except ImportError:
@@ -40,7 +40,7 @@ class Target:
                 lpdf = np.sum(
                     AutoStats.multivariate_normal.logpdf(self.samples, mean=mean, cov=cov)
                 )
-            except:
+            except Exception:
                 lpdf = -np.inf
 
             return lpdf
@@ -54,7 +54,7 @@ class Target:
                     lpdf[i] = np.sum(
                         AutoStats.multivariate_normal.logpdf(self.samples, mean=mean, cov=cov)
                     )
-                except:
+                except Exception:
                     lpdf[i] = -np.inf
                     break
 

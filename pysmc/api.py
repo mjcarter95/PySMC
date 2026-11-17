@@ -129,7 +129,8 @@ def create_recycling(recycling_scheme: str, executor=None) -> RecyclingBase:
         return BNCRecycling(executor=executor)
     else:
         raise ValueError(
-            f"Invalid recycling scheme, available recycling schemes are: {', '.join(available_recycling_schemes)}."
+            "Invalid recycling scheme, available recycling schemes are: "
+            f"{', '.join(available_recycling_schemes)}."
         )
 
 
@@ -141,7 +142,8 @@ def create_tempering(tempering_scheme: str) -> TemperingBase:
         return AdaptiveTempering()
     else:
         raise ValueError(
-            f"Invalid tempering scheme, available tempering schemes are: {', '.join(available_tempering_schemes)}."
+            "Invalid tempering scheme, available tempering schemes are: "
+            f"{', '.join(available_tempering_schemes)}."
         )
 
 

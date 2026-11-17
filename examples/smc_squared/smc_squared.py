@@ -83,7 +83,7 @@ class SMCSquared:
         for i in range(_N):
             try:
                 _log_prob[i] = self.run_pf(x[i])
-            except:
+            except Exception:
                 _log_prob[i] = -np.inf
 
         return _log_prob

@@ -97,11 +97,7 @@ def main(comm, my_rank):
     sample_proposal = multivariate_normal(
         mean=np.ones(target.dim) * 0.0, cov=np.eye(target.dim) * 10.0, seed=rng
     )
-    momentum_proposal = multivariate_normal(
-        mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng
-    )
     fp_lkernel = ForwardLKernel(target=target, momentum_proposal=sample_proposal)
-    gauss_lkernel = GaussianApproxLKernel(target=target, N=N, comm=comm)
     gauss_lkernel_loo = GaussianApproxLKernel(target=target, N=N, comm=comm, mode="LOO")
     recycling = ESSRecycling(K=K, target=target, iteration_selector=select_iteration_ess, comm=comm)
     # recycling = NCRecycling(K=K, target=target, comm=comm)

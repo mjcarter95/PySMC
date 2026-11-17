@@ -40,6 +40,7 @@ class TargetBase:
         Return
         ------
         np.NDArray
-            log probability distribution funciton gradient values for x, has shape (number of samples, target dimension)
+            log probability distribution function gradient values for x, has shape
+            (number of samples, target dimension)
         """
         return

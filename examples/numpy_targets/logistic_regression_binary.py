@@ -123,7 +123,7 @@ def main():
     )
     rw_preds = np.round(1 / (1 + np.exp(-scores)))
     print(
-        "Classification accuracy from SMC-RW: {0}".format(
+        "Classification accuracy from SMC-RW: {}".format(
             (rw_preds == model.data["labels"]).sum().astype(float) / len(rw_preds)
         )
     )
@@ -164,7 +164,7 @@ def main():
     )
     nuts_preds = np.round(1 / (1 + np.exp(-scores)))
     print(
-        "Classification accuracy from SMC-NUTS: {0}".format(
+        "Classification accuracy from SMC-NUTS: {}".format(
             (nuts_preds == model.data["labels"]).sum().astype(float) / len(nuts_preds)
         )
     )
@@ -187,7 +187,7 @@ def main():
     # Predict the labels
     sklearn_preds = clf.predict(model.data["features"])
     print(
-        "Classification accuracy from sk-learn: {0}".format(
+        "Classification accuracy from sk-learn: {}".format(
             clf.score(model.data["features"], model.data["labels"])
         )
     )

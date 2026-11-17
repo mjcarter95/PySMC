@@ -11,11 +11,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  format:
-    name: Ruff format
+  lint:
+    name: Ruff
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/ruff-action@v3
+        with:
+          args: check --output-format github
       - uses: astral-sh/ruff-action@v3
         with:
           args: format --check --diff

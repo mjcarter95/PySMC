@@ -13,7 +13,8 @@ def create_trace_plot(smcs, parameters=None, plot_samples=None, plot_name=None, 
         parameters (list): The parameters to plot. If None, all parameters are plotted.
         plot_samples (list): The samples to plot. If None, all samples are plotted.
         plot_name (str): The name of the plot. If None, the plot is named trace_plot.png.
-        output_dir (pathlib.Path): The output directory to save the plot to. If None, the plot is saved to cwd/plots/traces.
+        output_dir (pathlib.Path): The output directory to save the plot to. If None, the plot is
+            saved to cwd/plots/traces.
     """
 
     if plot_samples is None:
@@ -27,12 +28,14 @@ def create_trace_plot(smcs, parameters=None, plot_samples=None, plot_name=None, 
 
     if not hasattr(smcs, "x_saved"):
         raise AttributeError(
-            "SMC sampler does not contain saved samples. Please set save_samples=True when calling sample."
+            "SMC sampler does not contain saved samples. "
+            "Please set save_samples=True when calling sample."
         )
 
     if not hasattr(smcs, "ancestor_indices"):
         raise AttributeError(
-            "SMC sampler does not contain ancestor indices. Please set trace_ancestors=True when calling sample."
+            "SMC sampler does not contain ancestor indices. "
+            "Please set trace_ancestors=True when calling sample."
         )
 
     # x_saved is a matrix shape [K, N, D], for each N create a plot with D subplots
@@ -74,8 +77,6 @@ def create_trace_plot(smcs, parameters=None, plot_samples=None, plot_name=None, 
 
         fig.suptitle(f"{plot_name} - rw cov: {smcs.forward_kernel.cov}*I - Sample {n}")
         plt.tight_layout()
-        indexed_plot_name = lambda i: (
-            f"trace_plot_{i}.png" if plot_name is None else f"{plot_name}_{i}.png"
-        )
-        plt.savefig(Path(output_dir, indexed_plot_name(n)))
+        file_name = f"trace_plot_{n}.png" if plot_name is None else f"{plot_name}_{n}.png"
+        plt.savefig(Path(output_dir, file_name))
         plt.close()

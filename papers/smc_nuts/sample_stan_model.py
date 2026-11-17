@@ -163,7 +163,7 @@ def main(args, comm, my_rank):
     print(f"Number of combinations: {len(hyperparams)}")
 
     # Test combinations
-    for i, hyperparam in enumerate(hyperparams):
+    for _i, hyperparam in enumerate(hyperparams):
         for mc_run in range(N_MC_RUNS):
             rng = np.random.RandomState(SEED * (mc_run + 1) + (my_rank + 1))
             print(SEED * (mc_run + 1) + (my_rank + 1))

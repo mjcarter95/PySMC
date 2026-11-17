@@ -148,7 +148,8 @@ class ParetoDist:
             in-place (False by default).
 
         return_quadrature : bool, optional
-            If True, quadrature points and weight `ks` and `w` of the marginal posterior distribution of k are also calculated and returned. False by
+            If True, quadrature points and weight `ks` and `w` of the marginal posterior
+            distribution of k are also calculated and returned. False by
             default.
 
         Returns

@@ -118,7 +118,7 @@ def sample(smcs, hyperparam, limit=5):
             rejected_samples=hyperparam[10],
             show_progress=False,
         )
-    except:
+    except Exception:
         print("Error in sampling")
         sample(smcs, limit - 1)
 
@@ -163,7 +163,7 @@ def main(args, comm, my_rank):
     print(f"Number of combinations: {len(hyperparams)}")
 
     # Test combinations
-    for i, hyperparam in enumerate(hyperparams):
+    for _i, hyperparam in enumerate(hyperparams):
         for mc_run in range(N_MC_RUNS):
             rng = np.random.RandomState(SEED * (mc_run + 1) + (my_rank + 1))
 
@@ -333,7 +333,7 @@ def main(args, comm, my_rank):
                 variance_mse.to_csv(
                     Path.joinpath(hyperparam_output, "variance_mse.csv"), index=False, header=False
                 )
-                log_likelihoods = pd.DataFrame(smcs.log_likelihood)
+                log_likelihoods = pd.DataFrame(smcs.log_likelihood)  # noqa: F841
                 ess = pd.DataFrame(smcs.ess)
                 ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
                 acceptance_rates = pd.DataFrame(smcs.acceptance_rate)

@@ -10,7 +10,9 @@ from pysmc.executor.sequential import SequentialExecutor
 def sample_and_estimate(
     target, sampler, num_samples, num_steps, true_mean, true_variance, executor
 ):
-    mse = lambda x, y: np.mean((x - y) ** 2)
+    def mse(x, y):
+        return np.mean((x - y) ** 2)
+
     smc_state, smc_statistics = sampler.run(num_samples, num_steps, verbose=True)
     if executor.rank == 0:
         print(

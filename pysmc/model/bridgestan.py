@@ -58,7 +58,8 @@ class StanModel:
 
 
         Returns:
-            The log density of the target distribution at x (or an array of log densities if x is a 2D array of samples)
+            The log density of the target distribution at x (or an array of log densities if x
+            is a 2D array of samples)
         """
 
         if self.data_path and phi != self.last_phi:
@@ -93,7 +94,8 @@ class StanModel:
             jacobian: Whether to include terms for constrained parameters in the log density
 
         Returns:
-            The gradient of the log density of the target distribution at x (or a 2D array of gradients if x is a 2D array of samples)
+            The gradient of the log density of the target distribution at x (or a 2D array of
+            gradients if x is a 2D array of samples)
         """
 
         if self.data_path and phi != self.last_phi:
@@ -132,7 +134,8 @@ class StanModel:
             include_gqs: Whether to include the generated quantities
 
         Returns:
-            The constrained parameter values (or a 2D array of constrained parameters if x is a 2D array of samples)
+            The constrained parameter values (or a 2D array of constrained parameters if x is a 2D
+            array of samples)
         """
 
         stan_rng = self.stan_model.new_rng(seed=0)

@@ -83,7 +83,7 @@ def main():
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/asymptotic/gaussian/gaussian/nuts/True/True/adaptive/False/False/csv/mean_mse_mean.csv",
         delimiter=",",
     )
-    asymptotic_mean_mse_sd = np.genfromtxt(
+    asymptotic_mean_mse_sd = np.genfromtxt(  # noqa: F841
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/asymptotic/gaussian/gaussian/nuts/True/True/adaptive/False/False/csv/mean_mse_var.csv",
         delimiter=",",
     )
@@ -91,7 +91,7 @@ def main():
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/forward/gaussian/gaussian/nuts/True/False/None/False/False/csv/mean_mse_mean.csv",
         delimiter=",",
     )
-    fp_mean_mse_sd = np.genfromtxt(
+    fp_mean_mse_sd = np.genfromtxt(  # noqa: F841
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/forward/gaussian/gaussian/nuts/True/False/None/False/False/csv/mean_mse_var.csv",
         delimiter=",",
     )
@@ -99,7 +99,7 @@ def main():
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/gauss/gaussian/gaussian/nuts/True/False/None/False/False/csv/mean_mse_mean.csv",
         delimiter=",",
     )
-    gauss_mean_mse_sd = np.genfromtxt(
+    gauss_mean_mse_sd = np.genfromtxt(  # noqa: F841
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/gauss/gaussian/gaussian/nuts/True/False/None/False/False/csv/mean_mse_var.csv",
         delimiter=",",
     )
@@ -183,7 +183,7 @@ def main():
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/asymptotic/gaussian/gaussian/nuts/True/True/adaptive/False/False/csv/recycled_mean_mse_mean.csv",
         delimiter=",",
     )
-    asymptotic_mean_mse_sd = np.genfromtxt(
+    asymptotic_mean_mse_sd = np.genfromtxt(  # noqa: F841
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/asymptotic/gaussian/gaussian/nuts/True/True/adaptive/False/False/csv/recycled_mean_mse_var.csv",
         delimiter=",",
     )
@@ -191,7 +191,7 @@ def main():
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/forward/gaussian/gaussian/nuts/True/False/None/False/False/csv/recycled_mean_mse_mean.csv",
         delimiter=",",
     )
-    fp_mean_mse_sd = np.genfromtxt(
+    fp_mean_mse_sd = np.genfromtxt(  # noqa: F841
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/forward/gaussian/gaussian/nuts/True/False/None/False/False/csv/recycled_mean_mse_var.csv",
         delimiter=",",
     )
@@ -199,7 +199,7 @@ def main():
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/gauss/gaussian/gaussian/nuts/True/False/None/False/False/csv/recycled_mean_mse_mean.csv",
         delimiter=",",
     )
-    gauss_mean_mse_sd = np.genfromtxt(
+    gauss_mean_mse_sd = np.genfromtxt(  # noqa: F841
         "/mnt/43d3396d-0fde-4593-b19b-56bfdcb2a927/University/smcs/pysmc/papers/smc_nuts/output/benchmark-models/arma/256/50/ess/gauss/gaussian/gaussian/nuts/True/False/None/False/False/csv/recycled_mean_mse_var.csv",
         delimiter=",",
     )

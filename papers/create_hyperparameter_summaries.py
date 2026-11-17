@@ -667,7 +667,7 @@ def main(args):
             run_time_plot_path = Path.joinpath(plot_output_dir, "run_time.png")
             plt.savefig(run_time_plot_path)
             plt.close()
-        except:
+        except Exception:
             print(f"Error plotting {model_name}")
             continue
 

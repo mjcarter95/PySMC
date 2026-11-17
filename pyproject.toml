@@ -95,6 +95,9 @@ select = [
 "pysmc/__init__.py" = ["E402"]
 # Tests skip early via pytest.importorskip before importing optional modules.
 "tests/**" = ["E402"]
+# Research scripts: long plot labels, paths and f-strings the formatter cannot wrap.
+"examples/**" = ["E501"]
+"papers/**" = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["pysmc"]

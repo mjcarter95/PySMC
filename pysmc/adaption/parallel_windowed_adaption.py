@@ -98,7 +98,9 @@ class StepSizeAdaption:
         r = self.forward_kernel.momentum_proposal.rvs(1, random_state=self.rng)
 
         # Take a leapfrog step with momentum r
-        # x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(x, r, grad_x, 1.0, epsilon, print_text=False)
+        # x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(
+        #     x, r, grad_x, 1.0, epsilon, print_text=False
+        # )
         x_prime, r_prime, _ = self.Leapfrog(x, r, grad_x, epsilon)
 
         # Calculate the (log) Hamiltonians at the end and start of the proposal

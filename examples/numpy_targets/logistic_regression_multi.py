@@ -54,7 +54,7 @@ class LogisticRegressionModel:
                 left_part = np.trace(X @ W @ y.T)
                 right_part = np.sum(np.log(np.sum(np.exp(Z), axis=1)))
                 return -(1 / len(X)) * (left_part + right_part)
-            except:
+            except Exception:
                 return -np.inf
         else:
             X = self.data["features"]
@@ -68,7 +68,7 @@ class LogisticRegressionModel:
                     left_part = np.trace(X @ W @ y.T)
                     right_part = np.sum(np.log(np.sum(np.exp(Z), axis=1)))
                     p_logpdf_x_new[i] = -(1 / len(X)) * (left_part + right_part)
-                except:
+                except Exception:
                     p_logpdf_x_new[i] = -np.inf
             return np.array(p_logpdf_x_new)
 
@@ -78,14 +78,14 @@ class LogisticRegressionModel:
         if len(x.shape) == 1:
             try:
                 return grad(x)
-            except:
+            except Exception:
                 return np.ones_like(x) * -np.inf
         else:
             grad_x = np.zeros_like(x)
             for i in range(x.shape[0]):
                 try:
                     grad_x[i] = grad(x[i])
-                except:
+                except Exception:
                     grad_x[i] = np.ones_like(x[i]) * -np.inf
             return grad_x
 

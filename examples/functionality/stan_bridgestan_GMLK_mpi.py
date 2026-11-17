@@ -22,7 +22,7 @@ TEST_RW = True
 VERBOSE = False
 
 
-""" 
+"""
 This script only compares Gaussiam mixture l-kernel and Gaussian l-kernel using RW proposal.
 """
 
