@@ -1,17 +1,12 @@
 import autograd.numpy as np
-from mpi4py import MPI
+from filterpy.models import linear_gaussian_ssm as lgssm
+from filterpy.pf.basic import BasicParticleFilter
 from scipy.stats import multivariate_normal
-from autograd import elementwise_grad as egrad
-from autograd.scipy import stats as AutoStats
 
-from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
+from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_rw import RWSMCSampler
-from pysmc.proposal.random_walk import RandomWalkProposal
-
-from filterpy.pf.basic import BasicParticleFilter
-from filterpy.models import linear_gaussian_ssm as lgssm
 
 
 class SMCSquared:
@@ -28,7 +23,9 @@ class SMCSquared:
         self.measurement_model = lgssm.MeasurementModel(H, R)
 
         if initial_state:
-            self.x, self.y = lgssm.simulate_data(T, self.transition_model, self.measurement_model, initial_state)
+            self.x, self.y = lgssm.simulate_data(
+                T, self.transition_model, self.measurement_model, initial_state
+            )
         else:
             self.x, self.y = lgssm.simulate_data(T, self.transition_model, self.measurement_model)
 
@@ -57,7 +54,7 @@ class SMCSquared:
         x_sim = np.zeros((self.T + 1, self.N, 1))
         y_sim = np.zeros((self.T + 1, self.N, 1))
         logw = np.zeros((self.T + 1, self.N))
-        log_likelihood = np.zeros((self.T))
+        log_likelihood = np.zeros(self.T)
 
         # Set the initial state and state covariance
         x_sim[0, :, :] = np.vstack(np.random.normal(0, 1, self.N))
@@ -68,7 +65,9 @@ class SMCSquared:
         # Run the Particle filter
         for t in range(0, self.T):
             x_pred, y_pred = pf.predict(x_sim[t])
-            x_sim[t+1], y_sim[t+1], logw[t+1], log_likelihood[t] = pf.update(x_pred, y_pred, logw[t], self.y[t])
+            x_sim[t + 1], y_sim[t + 1], logw[t + 1], log_likelihood[t] = pf.update(
+                x_pred, y_pred, logw[t], self.y[t]
+            )
 
         # Return average log likelihood
         return np.mean(log_likelihood)

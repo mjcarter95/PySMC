@@ -1,8 +1,8 @@
 import autograd.numpy as np
 
+from pysmc.proposal.base import ProposalBase
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import hmc_accept_reject
-from pysmc.proposal.base import ProposalBase
 
 
 class HMCProposal(ProposalBase):
@@ -28,7 +28,7 @@ class HMCProposal(ProposalBase):
         momentum_proposal,
         step_size: float,
         num_steps: int,
-        rng = np.random.default_rng(),
+        rng=np.random.default_rng(),
     ):
         self.target = target
         self.num_steps = num_steps
@@ -73,7 +73,7 @@ class HMCProposalAcceptReject(HMCProposal):
         momentum_proposal,
         step_size: float,
         num_steps: int,
-        rng = np.random.default_rng(),
+        rng=np.random.default_rng(),
     ):
         super().__init__(target, momentum_proposal, step_size, num_steps, rng)
 
@@ -90,9 +90,15 @@ class HMCProposalAcceptReject(HMCProposal):
             rng=self.rng,
         )
 
-        smc_state.positions = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
-        smc_state.momenta = np.where(accepted[:, np.newaxis], smc_state.momenta, smc_state.momenta_old)
+        smc_state.positions = np.where(
+            accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old
+        )
+        smc_state.momenta = np.where(
+            accepted[:, np.newaxis], smc_state.momenta, smc_state.momenta_old
+        )
         smc_state.log_pdfs = np.where(accepted, smc_state.log_pdfs, smc_state.log_pdfs_old)
-        smc_state.log_pdf_grads = np.where(accepted[:, np.newaxis], smc_state.log_pdf_grads, smc_state.log_pdf_grads_old)
+        smc_state.log_pdf_grads = np.where(
+            accepted[:, np.newaxis], smc_state.log_pdf_grads, smc_state.log_pdf_grads_old
+        )
 
         return smc_state

@@ -1,9 +1,9 @@
 import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
-from pysmc.state import SMCState
-from pysmc.proposal.utils import rw_accept_reject
 from pysmc.proposal.base import ProposalBase
+from pysmc.proposal.utils import rw_accept_reject
+from pysmc.state import SMCState
 
 
 class RWProposal(ProposalBase):
@@ -16,9 +16,7 @@ class RWProposal(ProposalBase):
         target: Target distribution of interest.
     """
 
-    def __init__(
-        self, target, cov: float = 1.0, rng=np.random.default_rng()
-    ):
+    def __init__(self, target, cov: float = 1.0, rng=np.random.default_rng()):
         self.target = target  # Target distribution of interest
         self.cov = cov  # Covariance of the Gaussian noise
         self.rng = rng  # Random number generator
@@ -90,11 +88,11 @@ class RWProposalAcceptReject(RWProposal):
 
         smc_state = super().propose(smc_state)
 
-        accepted = rw_accept_reject(
-            self.logpdf, smc_state, rng=self.rng
-        )
+        accepted = rw_accept_reject(self.logpdf, smc_state, rng=self.rng)
 
-        smc_state.positions = np.where(accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old)
+        smc_state.positions = np.where(
+            accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old
+        )
         smc_state.log_pdfs = np.where(accepted, smc_state.log_pdfs, smc_state.log_pdfs_old)
 
         return smc_state

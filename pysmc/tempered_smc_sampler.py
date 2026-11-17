@@ -1,16 +1,15 @@
-import autograd.numpy as np
-
-from abc import ABC, abstractmethod
-from tqdm import tqdm
 from time import time
 
-from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
-from pysmc.resampling.multinomial import MultinomialResampling
+import autograd.numpy as np
+from tqdm import tqdm
+
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.weight_updater import WeightUpdater
-from pysmc.tempering import LinearTempering
+from pysmc.importance_sampling import estimate_moments_tempered
+from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.recycling import NoRecycling
-from pysmc.importance_sampling import estimate_moments, estimate_moments_tempered
+from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.tempering import LinearTempering
+from pysmc.weight_updater import WeightUpdater
 
 
 class TemperedSMCStatistics:
@@ -40,17 +39,27 @@ class TemperedSMCStatistics:
 
 
 class TemperedSMCSampler:
-    def __init__(self, target, forward_kernel, tempering=LinearTempering(), recycling_scheme=NoRecycling(), executor=SequentialExecutor(), rng=np.random.default_rng()):
+    def __init__(
+        self,
+        target,
+        forward_kernel,
+        tempering=LinearTempering(),
+        recycling_scheme=NoRecycling(),
+        executor=SequentialExecutor(),
+        rng=np.random.default_rng(),
+    ):
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.tempering = tempering  # Tempering scheme
         self.recycling_scheme = recycling_scheme  # Recycling scheme
-        self.executor = executor # Executor (Sequential, MPI)
+        self.executor = executor  # Executor (Sequential, MPI)
         self.rng = rng
 
         self.resample_method = MultinomialResampling(executor=self.executor, rng=self.rng)
         self.lkernel = AsymptoticLKernel()
-        self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
+        self.weight_updater = WeightUpdater(
+            self.target, self.forward_kernel, self.lkernel, self.executor
+        )
 
     def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):
         start_time = time()
@@ -63,7 +72,9 @@ class TemperedSMCSampler:
 
             smc_states.append(smc_state.copy())
 
-        smc_states, smc_statistics = estimate_moments_tempered(smc_states, smc_statistics, self.recycling_scheme, executor=self.executor)
+        smc_states, smc_statistics = estimate_moments_tempered(
+            smc_states, smc_statistics, self.recycling_scheme, executor=self.executor
+        )
 
         smc_statistics.run_time = time() - start_time
 

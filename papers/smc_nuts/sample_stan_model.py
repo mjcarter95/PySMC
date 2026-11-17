@@ -1,33 +1,32 @@
 import argparse
-import autograd.numpy as np
 import itertools
-import pandas as pd
-import seaborn as sns
 from pathlib import Path
 
+import autograd.numpy as np
+import pandas as pd
+import seaborn as sns
 from scipy.stats import multivariate_normal, multivariate_t
-from autograd import elementwise_grad as egrad
-from autograd.scipy import stats as AutoStats
 
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
+from pysmc.model.bridgestan import StanModel
+from pysmc.postprocessing.ess_tempering import estimate_and_recycle
+from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
+from pysmc.proposal.nuts import NUTSProposal
+from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.bnc import BNCRecycling
 from pysmc.recycling.cess import CESSRecycling
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.recycling.nc import NCRecycling
-from pysmc.smc_sampler_rw import RWSMCSampler
-from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.smc_sampler_hmc import HMCSMCSampler
-from pysmc.proposal.hmc import HMCProposal
-from pysmc.proposal.nuts import NUTSProposal
-from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
+from pysmc.smc_sampler_rw import RWSMCSampler
 from pysmc.tempering.adaptive_tempering import AdaptiveTempering
-from pysmc.model.bridgestan import StanModel
-from pysmc.postprocessing.ess_tempering import estimate_and_recycle
 
 sns.set_style("whitegrid")
 
 N_MC_RUNS = 25  # Set the number of Monte Carlo runs to perform
+
 
 ###############################################################################
 ##    MODIFY THE FUNCTION BELOW TO SPECIFY THE SAMPLER CONFIGURATIONS        ##
@@ -43,7 +42,7 @@ def smcs_hyperparams():
     sample_proposal = ["gaussian"]  # 5
     markov_kernel = ["nuts"]  # 6
     resampling = [True]  # 7
-    accept_reject = [True, False]  # 8 
+    accept_reject = [True, False]  # 8
     tempering = [None, "adaptive"]  # 9
     rejected_samples = [False]  # 10
     mh_weights = [False]  # 11
@@ -92,6 +91,7 @@ def smcs_hyperparams():
 
     return filtered_combinations
 
+
 #############################################
 ## DO NOT MODIFY ANYTHING BELOW THIS LINE  ##
 #############################################
@@ -135,7 +135,7 @@ def sample_model(smcs, hyperparam, limit=10):
         if limit == 0:
             print(f"Failed to sample model:\n{e}")
             return
-        sample_model(smcs, hyperparam, limit=limit-1)
+        sample_model(smcs, hyperparam, limit=limit - 1)
 
 
 def main(args, comm, my_rank):
@@ -150,7 +150,9 @@ def main(args, comm, my_rank):
         model_data_path = None
 
     # Load Stan model
-    target = StanModel(model_name=args.model, model_path=str(model_path), data_path=str(model_data_path), comm=comm)
+    target = StanModel(
+        model_name=args.model, model_path=str(model_path), data_path=str(model_data_path), comm=comm
+    )
 
     # Create output directory
     output_dir = Path(args.output_dir)
@@ -180,7 +182,9 @@ def main(args, comm, my_rank):
             N = hyperparam[0]
             K = hyperparam[1]
 
-            print(f"[{mc_run}] Sampling {args.model} ({target.dim} dimensions) with {N} particles for {K} iterations")
+            print(
+                f"[{mc_run}] Sampling {args.model} ({target.dim} dimensions) with {N} particles for {K} iterations"
+            )
 
             # Set recycling scheme
             if hyperparam[2]:
@@ -212,7 +216,9 @@ def main(args, comm, my_rank):
 
             # Set momentum proposal
             if hyperparam[4] == "gaussian":
-                momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+                momentum_proposal = multivariate_normal(
+                    mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng
+                )
             elif hyperparam[4] == "studentt":
                 momentum_proposal = multivariate_t(loc=np.zeros(target.dim), df=4, seed=rng)
             else:
@@ -220,7 +226,9 @@ def main(args, comm, my_rank):
 
             # Set sample proposal
             if hyperparam[5] == "gaussian":
-                sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng)
+                sample_proposal = multivariate_normal(
+                    mean=np.zeros(target.dim), cov=np.eye(target.dim), seed=rng
+                )
             elif hyperparam[5] == "studentt":
                 sample_proposal = multivariate_t(loc=np.zeros(target.dim), df=4, seed=rng)
             else:
@@ -309,29 +317,59 @@ def main(args, comm, my_rank):
             if smcs.run_time is not None:
                 # Save results
                 mean_estimates = pd.DataFrame(smcs.mean_estimate)
-                mean_estimates.to_csv(Path.joinpath(hyperparam_output, "mean_estimates.csv"), index=False, header=False)
+                mean_estimates.to_csv(
+                    Path.joinpath(hyperparam_output, "mean_estimates.csv"),
+                    index=False,
+                    header=False,
+                )
                 variance_estimates = pd.DataFrame(smcs.variance_estimate)
-                variance_estimates.to_csv(Path.joinpath(hyperparam_output, "variance_estimates.csv"), index=False, header=False)
+                variance_estimates.to_csv(
+                    Path.joinpath(hyperparam_output, "variance_estimates.csv"),
+                    index=False,
+                    header=False,
+                )
                 log_likelihoods = pd.DataFrame(smcs.log_likelihood)
-                log_likelihoods.to_csv(Path.joinpath(hyperparam_output, "log_likelihoods.csv"), index=False, header=False)
+                log_likelihoods.to_csv(
+                    Path.joinpath(hyperparam_output, "log_likelihoods.csv"),
+                    index=False,
+                    header=False,
+                )
                 ess = pd.DataFrame(smcs.ess)
                 ess.to_csv(Path.joinpath(hyperparam_output, "ess.csv"), index=False, header=False)
                 acceptance_rates = pd.DataFrame(smcs.acceptance_rate)
-                acceptance_rates.to_csv(Path.joinpath(hyperparam_output, "acceptance_rates.csv"), index=False, header=False)
+                acceptance_rates.to_csv(
+                    Path.joinpath(hyperparam_output, "acceptance_rates.csv"),
+                    index=False,
+                    header=False,
+                )
                 phi = pd.DataFrame(smcs.phi)
                 phi.to_csv(Path.joinpath(hyperparam_output, "phi.csv"), index=False, header=False)
                 resampled = pd.DataFrame(smcs.resampled)
-                resampled.to_csv(Path.joinpath(hyperparam_output, "resampled.csv"), index=False, header=False)
+                resampled.to_csv(
+                    Path.joinpath(hyperparam_output, "resampled.csv"), index=False, header=False
+                )
                 with open(Path.joinpath(hyperparam_output, "runtime.txt"), "w") as f:
                     f.write(str(smcs.run_time))
-                
+
                 if recycling:
                     recycling_constants = pd.DataFrame(smcs.recycling_constant)
-                    recycling_constants.to_csv(Path.joinpath(hyperparam_output, "recycling_constants.csv"), index=False, header=False)
+                    recycling_constants.to_csv(
+                        Path.joinpath(hyperparam_output, "recycling_constants.csv"),
+                        index=False,
+                        header=False,
+                    )
                     recycled_mean_estimates = pd.DataFrame(smcs.recycled_mean_estimate)
-                    recycled_mean_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"), index=False, header=False)
+                    recycled_mean_estimates.to_csv(
+                        Path.joinpath(hyperparam_output, "recycled_mean_estimates.csv"),
+                        index=False,
+                        header=False,
+                    )
                     recycled_variance_estimates = pd.DataFrame(smcs.recycled_variance_estimate)
-                    recycled_variance_estimates.to_csv(Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"), index=False, header=False)
+                    recycled_variance_estimates.to_csv(
+                        Path.joinpath(hyperparam_output, "recycled_variance_estimates.csv"),
+                        index=False,
+                        header=False,
+                    )
 
 
 if __name__ == "__main__":

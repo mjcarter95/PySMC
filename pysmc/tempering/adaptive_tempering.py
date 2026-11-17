@@ -4,6 +4,7 @@ from scipy.special import logsumexp
 
 from pysmc.tempering.base import TemperingBase
 
+
 class AdaptiveTempering(TemperingBase):
     def __init__(self, alpha=0.5):
         self.alpha = alpha  # ESS threshold
@@ -47,7 +48,7 @@ class AdaptiveTempering(TemperingBase):
             # Calculate the ESS
             ESS = 1 / np.sum(np.square(wn))
 
-            return ESS - smc_state.num_particles * self.alpha 
+            return ESS - smc_state.num_particles * self.alpha
 
         if _ess(1.0) >= 0:
             _phi = 1.0

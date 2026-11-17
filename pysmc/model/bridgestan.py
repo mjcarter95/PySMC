@@ -1,8 +1,9 @@
-import os
 import json
+import os
 import warnings
-import bridgestan as bs
+
 import autograd.numpy as np
+import bridgestan as bs
 
 from pysmc.executor.sequential import SequentialExecutor
 
@@ -10,17 +11,17 @@ from pysmc.executor.sequential import SequentialExecutor
 def load_ground_truth(ground_truth_path):
     true_mean = []
     true_var = []
-    with open(ground_truth_path, "r") as f:
+    with open(ground_truth_path) as f:
         for line in f:
             mean = line.split()[1]
             variance = line.split()[2]
             true_mean.append(float(mean))
             true_var.append(float(variance))
-    
+
     return np.array(true_mean), np.array(true_var)
 
 
-class StanModel():
+class StanModel:
     def __init__(self, model_name, model_path, data_path=None, executor=SequentialExecutor()):
         self.model_name = model_name
         self.model_path = model_path
@@ -28,7 +29,9 @@ class StanModel():
         self.executor = executor
 
         if self.executor.rank == 0:
-            self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
+            self.stan_model = bs.StanModel.from_stan_file(
+                model_path, data_path if data_path else None
+            )
 
         self.executor.barrier()
         self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
@@ -51,7 +54,7 @@ class StanModel():
             propto: Whether to drop constant terms from the log density
             jacobian: Whether to include terms for constrained parameters in the log density
 
-        
+
         Returns:
             The log density of the target distribution at x (or an array of log densities if x is a 2D array of samples)
         """
@@ -62,19 +65,21 @@ class StanModel():
         if x.ndim == 1:
             try:
                 return self.stan_model.log_density(x, propto=propto, jacobian=jacobian)
-            except:
+            except Exception:
                 return -np.inf
         else:
             N = x.shape[0]
             p_logpdf_x_new = np.zeros(N)
             for i in range(N):
                 try:
-                    p_logpdf_x_new[i] = self.stan_model.log_density(x[i], propto=propto, jacobian=jacobian)
-                except:
+                    p_logpdf_x_new[i] = self.stan_model.log_density(
+                        x[i], propto=propto, jacobian=jacobian
+                    )
+                except Exception:
                     p_logpdf_x_new[i] = -np.inf
 
             return np.array(p_logpdf_x_new)
-    
+
     def logpdfgrad(self, x, phi=1.0, propto=True, jacobian=True):
         """
         Calculate the gradient of the log density of the target distribution at x
@@ -95,8 +100,10 @@ class StanModel():
         if x.ndim == 1:
             grad_x = np.zeros(self.dim)
             try:
-                self.stan_model.log_density_gradient(x, out=grad_x, propto=propto, jacobian=jacobian)
-            except:
+                self.stan_model.log_density_gradient(
+                    x, out=grad_x, propto=propto, jacobian=jacobian
+                )
+            except Exception:
                 grad_x = np.full(self.dim, -np.inf)
 
             return np.array(grad_x)
@@ -105,8 +112,10 @@ class StanModel():
             p_logpdf_x_new = np.zeros((N, self.dim))
             for i in range(N):
                 try:
-                    self.stan_model.log_density_gradient(x[i], out=p_logpdf_x_new[i], propto=propto, jacobian=jacobian)
-                except:
+                    self.stan_model.log_density_gradient(
+                        x[i], out=p_logpdf_x_new[i], propto=propto, jacobian=jacobian
+                    )
+                except Exception:
                     p_logpdf_x_new[i] = np.full(self.dim, -np.inf)
 
             return np.array(p_logpdf_x_new)
@@ -123,20 +132,24 @@ class StanModel():
         Returns:
             The constrained parameter values (or a 2D array of constrained parameters if x is a 2D array of samples)
         """
-        
+
         stan_rng = self.stan_model.new_rng(seed=0)
         if x.ndim == 1:
             try:
-                constrained_sample = self.stan_model.param_constrain(x, include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
+                constrained_sample = self.stan_model.param_constrain(
+                    x, include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng
+                )
                 return np.array(constrained_sample)
-            except:
+            except Exception:
                 return np.full(self.constrained_dim, 0.0)
         else:
             constrained_samples = np.zeros([x.shape[0], self.constrained_dim])
             for i in range(x.shape[0]):
                 try:
-                    constrained_samples[i] = self.stan_model.param_constrain(x[i], include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng)
-                except:
+                    constrained_samples[i] = self.stan_model.param_constrain(
+                        x[i], include_tp=include_tparams, include_gq=include_gqs, rng=stan_rng
+                    )
+                except Exception:
                     constrained_samples[i] = np.full(self.constrained_dim, 0.0)
             return np.array(constrained_samples)
 
@@ -153,7 +166,7 @@ class StanModel():
 
         if self.executor.rank == 0:
             # Open json file and change phi
-            with open(self.data_path, "r") as f:
+            with open(self.data_path) as f:
                 data = json.load(f)
             if "phi" in data:
                 data["phi"] = phi
@@ -170,4 +183,6 @@ class StanModel():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             # Load the model with the new phi
-            self.stan_model = bs.StanModel.from_stan_file(self.model_path, self.data_path if self.data_path else None)
+            self.stan_model = bs.StanModel.from_stan_file(
+                self.model_path, self.data_path if self.data_path else None
+            )

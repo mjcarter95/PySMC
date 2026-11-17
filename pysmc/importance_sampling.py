@@ -49,8 +49,10 @@ def estimate_moments(smc_state, executor=SequentialExecutor()):
     return mean, var
 
 
-def estimate_moments_tempered(smc_states, smc_statistics, recycling=NoRecycling(), executor=SequentialExecutor()):
-    """ Calculate adjusted weights, form estimates and recycle all past simulated samples.
+def estimate_moments_tempered(
+    smc_states, smc_statistics, recycling=NoRecycling(), executor=SequentialExecutor()
+):
+    r"""Calculate adjusted weights, form estimates and recycle all past simulated samples.
 
     This function calculates the adjusted importance weights `ess_logw` for all samples. The
     weights are defined as \pi(x) / \pi(x, \phi_k) where \pi(x) is the target density and
@@ -69,12 +71,18 @@ def estimate_moments_tempered(smc_states, smc_statistics, recycling=NoRecycling(
         x = smc_state.positions[z_new]
 
         # Calculate importance weights and normalise
-        smc_state.logw = smc_state.target.logpdf(smc_state.positions) - smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
+        smc_state.logw = smc_state.target.logpdf(smc_state.positions) - smc_state.target.logpdf(
+            smc_state.positions, phi=smc_state.phi
+        )
         smc_state.normalised_weights, _ = normalise_weights(smc_state.logw)
 
         # Calculate mean and variance estimates, as well as recycling coefficients
-        smc_statistics.mean_estimate[k], smc_statistics.variance_estimate[k] = estimate_moments(smc_state, executor=executor)
-        smc_statistics.recycling_constants[k] = recycling.calculate_constant(smc_state).recycling_constant
+        smc_statistics.mean_estimate[k], smc_statistics.variance_estimate[k] = estimate_moments(
+            smc_state, executor=executor
+        )
+        smc_statistics.recycling_constants[k] = recycling.calculate_constant(
+            smc_state
+        ).recycling_constant
 
     # Recycle mean and variance estimates using recycling coefficients
     smc_statistics = recycling.recycle_mean(smc_statistics)

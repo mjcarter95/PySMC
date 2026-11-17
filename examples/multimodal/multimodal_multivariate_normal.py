@@ -6,9 +6,9 @@ from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 from scipy.stats import multivariate_normal
 
-from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
@@ -18,7 +18,7 @@ from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 sns.set_style("whitegrid")
 
 
-class Target():
+class Target:
     def __init__(self, dim, q_mean, q_cov, mean1, cov1, alpha, mean2, cov2, beta):
         self.dim = dim  # Dimension of the target
         self.q_mean = q_mean  # Mean of prior distribution
@@ -40,12 +40,15 @@ class Target():
         log_pdf = (
             np.log(self.alpha)
             + AutoStats.multivariate_normal.logpdf(x, mean=self.mean1, cov=self.cov1)
-            + np.log(1 + np.exp(
-                np.log(self.beta)
-                + AutoStats.multivariate_normal.logpdf(x, mean=self.mean2, cov=self.cov2)
-                - np.log(self.alpha)
-                - AutoStats.multivariate_normal.logpdf(x, mean=self.mean1, cov=self.cov1)
-            ))
+            + np.log(
+                1
+                + np.exp(
+                    np.log(self.beta)
+                    + AutoStats.multivariate_normal.logpdf(x, mean=self.mean2, cov=self.cov2)
+                    - np.log(self.alpha)
+                    - AutoStats.multivariate_normal.logpdf(x, mean=self.mean1, cov=self.cov1)
+                )
+            )
         )
 
         return log_pdf
@@ -65,23 +68,27 @@ def plot_samples_gif(dim, samples, filename, target, xlim):
     # Plot KDE for dimension 0 at each iteration
     for i in range(samples.shape[0]):
         # Set up the figure and axis
-        fig, ax = plt.subplots(figsize=(12, 6*dim), nrows=dim)
+        fig, ax = plt.subplots(figsize=(12, 6 * dim), nrows=dim)
 
         for d in range(dim):
             # Create the KDE plot for the current iteration
             ax[d].hist(samples[i, :, d].flatten(), bins=50, density=True, color="green")
             if i == 0:
-                sns.kdeplot(samples[i, :, d], color="blue", linewidth=2, label=f"Initialisation", ax=ax[d])
+                sns.kdeplot(
+                    samples[i, :, d], color="blue", linewidth=2, label="Initialisation", ax=ax[d]
+                )
             else:
-                sns.kdeplot(samples[i, :, d], color="blue", linewidth=2, label=f"Iteration {i}", ax=ax[d])
+                sns.kdeplot(
+                    samples[i, :, d], color="blue", linewidth=2, label=f"Iteration {i}", ax=ax[d]
+                )
 
             # Set plot labels and title
-            ax[d].set_xlabel('Value')
-            ax[d].set_ylabel('Density')
+            ax[d].set_xlabel("Value")
+            ax[d].set_ylabel("Density")
             if i == 0:
-                ax[d].set_title(f'Evolution of Dimension 0 - Initialisation')
+                ax[d].set_title("Evolution of Dimension 0 - Initialisation")
             else:
-                ax[d].set_title(f'Evolution of Dimension 0 - Iteration {i}')
+                ax[d].set_title(f"Evolution of Dimension 0 - Iteration {i}")
 
             # Set y and x axis limits
             ax[d].set_ylim(0, 1.0)
@@ -102,7 +109,7 @@ def plot_samples_gif(dim, samples, filename, target, xlim):
         plt.close()
 
     # Save the frames as a GIF
-    imageio.mimsave(f'{filename}.gif', frames, duration=500)
+    imageio.mimsave(f"{filename}.gif", frames, duration=500)
 
     plt.close()
 
@@ -115,8 +122,8 @@ def main():
     step_size = 0.2
     verbose = False
 
-    q_mean = np.ones(dim)*0
-    q_cov = np.eye(dim)*15
+    q_mean = np.ones(dim) * 0
+    q_cov = np.eye(dim) * 15
     sample_proposal = multivariate_normal(mean=q_mean, cov=q_cov)
 
     target = Target(
@@ -141,11 +148,11 @@ def main():
     for i in range(100):
         for j in range(100):
             Z[i, j] = np.exp(target.logpdf(np.array([X[i, j], Y[i, j]])))
-    ax.contourf(X, Y, Z, 50, cmap='jet')
-    ax.set_xlabel('x')
-    ax.set_ylabel('y')
-    ax.set_title('Target Distribution')
-    plt.savefig(f"multimodal_multivariate_normal.png", dpi=300)
+    ax.contourf(X, Y, Z, 50, cmap="jet")
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+    ax.set_title("Target Distribution")
+    plt.savefig("multimodal_multivariate_normal.png", dpi=300)
     plt.close()
 
     tempering = AdaptiveTempering(N=N, target=target, alpha=0.8)
@@ -155,10 +162,7 @@ def main():
     momentum_proposal = multivariate_normal(mean=np.zeros(dim), cov=np.eye(dim))
     integrator = LeapfrogIntegrator(target=target, step_size=step_size)
 
-    forward_kernel = RandomWalkProposal(
-        target=target,
-        cov=0.5
-    )
+    forward_kernel = RandomWalkProposal(target=target, cov=0.5)
 
     rw_smcs = RWSMCSampler(
         K=K,
@@ -180,7 +184,7 @@ def main():
     # plot rw_smcs.phi as a line plot
     plt.plot(rw_smcs.phi)
     plt.xlabel("Iteration")
-    plt.ylabel("Temperature ($\phi$)")
+    plt.ylabel(r"Temperature ($\phi$)")
     plt.title("Evolution of Temperature")
     plt.savefig("rw_phi.png", dpi=300)
     plt.close()
@@ -215,7 +219,7 @@ def main():
     # plot hmc_smcs.phi as a line plot
     plt.plot(hmc_smcs.phi)
     plt.xlabel("Iteration")
-    plt.ylabel("Temperature ($\phi$)")
+    plt.ylabel(r"Temperature ($\phi$)")
     plt.title("Evolution of Temperature")
     plt.savefig("hmc_phi.png", dpi=300)
     plt.close()

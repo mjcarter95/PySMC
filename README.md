@@ -14,7 +14,7 @@ PySMC allows users to sample from probability distributions of interest using a 
 To install PySMC, follow these steps:
 
 ```
-pip install pip@git+https://github.com/mjcarter95/PySMC.git
+pip install "pysmc @ git+https://github.com/mjcarter95/PySMC.git"
 ```
 
 To install PySMC in development mode, follow these steps:
@@ -25,6 +25,19 @@ git clone https://github.com/mjcarter95/PySMC
 cd PySMC
 
 python3 -m pip install -e .
+```
+
+Optional extras are available for Stan models, MPI, plotting and the example scripts:
+
+```
+pip install "pysmc[stan,mpi,plot] @ git+https://github.com/mjcarter95/PySMC.git"
+```
+
+Code is formatted and linted with [Ruff](https://docs.astral.sh/ruff/):
+
+```
+ruff format .
+ruff check .
 ```
 
 **NOTE**:

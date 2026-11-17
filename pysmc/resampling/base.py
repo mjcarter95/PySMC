@@ -1,11 +1,13 @@
 import autograd.numpy as np
 
-from pysmc.state import SMCState
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.state import SMCState
 
 
 class ResamplingBase:
-    def __init__(self, resampling_threshold=0.5, executor=SequentialExecutor(), rng=np.random.default_rng()):
+    def __init__(
+        self, resampling_threshold=0.5, executor=SequentialExecutor(), rng=np.random.default_rng()
+    ):
         self.resampling_threshold = resampling_threshold
         self.executor = executor
         self.rng = rng

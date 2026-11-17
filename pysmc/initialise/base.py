@@ -1,13 +1,15 @@
-import autograd.numpy as np
-
 from abc import ABC, abstractmethod
 
-from pysmc.state import SMCState
+import autograd.numpy as np
+
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.state import SMCState
 
 
 class InitialiserBase(ABC):
-    def __init__(self, target, proposal, executor=SequentialExecutor(), rng=np.random.default_rng()):
+    def __init__(
+        self, target, proposal, executor=SequentialExecutor(), rng=np.random.default_rng()
+    ):
         self.target = target
         self.proposal = proposal
         self.executor = executor

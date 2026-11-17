@@ -1,7 +1,5 @@
 import json
-import textwrap
 from pathlib import Path
-
 
 # CHANGE THESE PATHS IF NOT AUTOMAGICALLY FOUND
 PYSMC_DIR = Path(__file__).parent.parent.parent
@@ -23,7 +21,9 @@ def main():
     benchmark_models = list(BENCHMARK_MODEL_DIR.glob("**/*.stan"))
     example_models = list(EXAMPLE_MODEL_DIR.glob("**/*.stan"))
     gold_standards = list(GOLD_STANDARD_DIR.glob("**/*.json"))
-    print(f"There are {len(list(benchmark_models))} benchmark models, {len(list(example_models))} example models, and {len(list(gold_standards))} gold standards")
+    print(
+        f"There are {len(list(benchmark_models))} benchmark models, {len(list(example_models))} example models, and {len(list(gold_standards))} gold standards"
+    )
 
     models = benchmark_models + example_models
     filtered_models = []
@@ -38,7 +38,11 @@ def main():
     filter_models = ["arma", "student_t"]
 
     # Filter for models we want to run
-    filtered_models = [model for model in filtered_models if any([filter_model in str(model[0]) for filter_model in filter_models])]
+    filtered_models = [
+        model
+        for model in filtered_models
+        if any([filter_model in str(model[0]) for filter_model in filter_models])
+    ]
 
     # Create a job for each model
     _path = Path.joinpath(EXPERIMENT_OUTPUT_DIR, "experiments.txt")
@@ -50,11 +54,13 @@ def main():
             if model_name not in output_dir:
                 output_dir = Path.joinpath(Path(output_dir), model_name)
             _output_dir = str(RESULT_OUTPUT_DIR) + str(output_dir)
-            with open(gold_standard, "r") as f2:
+            with open(gold_standard) as f2:
                 data = json.load(f2)
                 step_size = data["step_size"]
-            
-            f.write(f"python3 sample_stan_model.py --model {model_name} --model-dir {model_dir} --output-dir {_output_dir} --step-size {step_size}\n")
+
+            f.write(
+                f"python3 sample_stan_model.py --model {model_name} --model-dir {model_dir} --output-dir {_output_dir} --step-size {step_size}\n"
+            )
 
 
 if __name__ == "__main__":

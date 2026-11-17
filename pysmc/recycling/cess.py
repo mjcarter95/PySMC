@@ -9,7 +9,7 @@ class CESSRecycling(RecyclingBase):
     Recycle samples generated at all iterations of the SMC sampler using
     the conditional effective sample size (CESS) recycling scheme. See [1] for details.
 
-    [1] 
+    [1]
     """
 
     def calculate_constant(self, smc_state):
@@ -28,17 +28,16 @@ class CESSRecycling(RecyclingBase):
         index = ~np.isneginf(smc_state.log_weights)
 
         if smc_state.k == 0:
-            smc_state.recycling_constant = (
-                1 / self.executor.reduce(
-                    self.executor.sum(np.square(smc_state.normalised_weights))
-                )
+            smc_state.recycling_constant = 1 / self.executor.reduce(
+                self.executor.sum(np.square(smc_state.normalised_weights))
             )
 
         else:
             numerator = self.executor.reduce(
                 np.square(
                     self.executor.sum(
-                        smc_state.normalised_weights_old[index] * np.exp(smc_state.log_weights[index])
+                        smc_state.normalised_weights_old[index]
+                        * np.exp(smc_state.log_weights[index])
                     )
                 )
             )

@@ -1,5 +1,6 @@
 from pysmc.recycling.base import RecyclingBase
 
+
 class NoRecycling(RecyclingBase):
     def calculate_constant(self, smc_state):
         return smc_state

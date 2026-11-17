@@ -1,11 +1,11 @@
 data {
     int<lower=0> K;
-    real df[K];
-    real mu[K];
+    array[K] real df;
+    array[K] real mu;
     real<lower=0, upper=1> phi;
 }
 parameters {
-    real x[K];
+    array[K] real x;
 }
 model {
     for(k in 1:K) {

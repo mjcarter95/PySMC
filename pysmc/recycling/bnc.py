@@ -1,5 +1,4 @@
 import autograd.numpy as np
-
 from scipy.stats import multivariate_normal
 
 from pysmc.recycling.base import RecyclingBase
@@ -11,7 +10,7 @@ class BNCRecycling(RecyclingBase):
     Recycle samples generated at all iterations of the SMC sampler using
     the bias normalising constant recycling scheme. See [1] for details.
 
-    [1] 
+    [1]
     """
 
     def calculate_constant(self, smc_state):
@@ -32,7 +31,9 @@ class BNCRecycling(RecyclingBase):
         else:
             lpdf = smc_state.target.logpdf(smc_state.positions)
             if not hasattr(self, "dist"):
-                self.dist = multivariate_normal(mean=np.zeros(smc_state.target.dim), cov=np.eye(smc_state.target.dim))
+                self.dist = multivariate_normal(
+                    mean=np.zeros(smc_state.target.dim), cov=np.eye(smc_state.target.dim)
+                )
             qlpdf = self.dist.logpdf(smc_state.positions - smc_state.positions_old)
             adjusted_weights = lpdf - qlpdf + smc_state.normalised_weights_old
             index = ~np.isneginf(adjusted_weights)
