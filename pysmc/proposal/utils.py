@@ -1,16 +1,34 @@
 import autograd.numpy as np
 
 
-def rw_accept_reject(forward_kernel_logpdf, smc_state, rng=None):
+def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None):
+    """Metropolis-Hastings accept/reject for a move x -> x'.
+
+    x is ``positions_old`` and x' is ``positions``.
+
+    The log acceptance ratio is
+
+        log pi_phi(x') - log pi_phi(x) + log q(x | x') - log q(x' | x),
+
+    with both target terms at the current temperature, so the kernel is invariant for pi_phi.
+
+    Args:
+        smc_state: State after the proposal, holding x in ``positions_old`` and x' in
+            ``positions``.
+        log_q_forward: log q(x' | x), the density of the move that was made.
+        log_q_reverse: log q(x | x'), the density of the reverse move.
+        rng: Random number generator.
+
+    Returns:
+        Boolean array, True where the move is accepted.
+    """
     if rng is None:
         rng = np.random.default_rng()
-    # Calculate the acceptance ratio. Both points are evaluated at the current temperature, so
-    # the kernel is invariant for pi_phi.
     log_acceptance_ratio = (
         smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
         - smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi)
-        + forward_kernel_logpdf(smc_state)
-        - forward_kernel_logpdf(smc_state)
+        + log_q_reverse
+        - log_q_forward
     )
 
     # Accept or reject the proposed samples

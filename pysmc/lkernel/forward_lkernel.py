@@ -33,10 +33,9 @@ class ForwardLKernel(LKernelBase):
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
-        # L(x | x') = q(x | x'). The Gaussian random walk is symmetric, q(x | x') = q(x' | x), so
-        # this equals the forward proposal density and the two cancel in the weight, leaving
-        # pi(x') / pi(x).
-        return self.forward_kernel.logpdf(smc_state)
+        # L(x | x') = q(x | x'), the reverse-proposal density. For the symmetric Gaussian random
+        # walk it equals the forward density, so the weight reduces to pi(x') / pi(x).
+        return self.forward_kernel.reverse_logpdf(smc_state)
 
     def calculate_hmc(self, smc_state):
         """
