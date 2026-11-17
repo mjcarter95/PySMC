@@ -1,15 +1,16 @@
 import copy
+
 import autograd.numpy as np
 
-from scipy.special import logsumexp
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.importance_sampling import estimate_moments
 
 
 class SMCState:
     """Class to store the particles and their associated quantities."""
 
-    def __init__(self, target, num_particles, executor=SequentialExecutor()):
+    def __init__(self, target, num_particles, executor=None):
+        if executor is None:
+            executor = SequentialExecutor()
         self.target = target
         self.num_particles = num_particles
         self.num_iters = 0
@@ -17,7 +18,9 @@ class SMCState:
         self.num_particles_local = self.num_particles // self.executor.num_procs
 
         if self.executor.num_procs > 1:
-            assert self.num_particles & (self.num_particles - 1) == 0, "Number of samples must be a power of 2."
+            assert self.num_particles & (self.num_particles - 1) == 0, (
+                "Number of samples must be a power of 2."
+            )
 
         # Current state
         self.k = 0

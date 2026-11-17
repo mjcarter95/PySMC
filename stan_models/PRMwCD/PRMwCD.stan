@@ -3,19 +3,19 @@ data {
   int<lower=1> M; // Dimension of Beta
   real<lower=0> q; // prior on EP q \in (0,2)
   int<lower=1> Clength; // Dimension of Beta
-  int y[N]; // Observations
-  real Xkernel[N*Clength]; // Precalculated Gaussian kernel a 1- vector representing a N*Clength matrix
+  array[N] int y; // Observations
+  array[N*Clength] real Xkernel; // Precalculated Gaussian kernel a 1- vector representing a N*Clength matrix
   real<lower=0, upper=1> phi;	
 }
 
 parameters {
-  real Beta[M];
+  array[M] real Beta;
   real<lower=0> Gamma;
 }
 
 
 model {
-  real mu[N];
+  array[N] real mu;
   real temp;
 
   target += inv_gamma_lpdf(Gamma| 2, 1.3);
@@ -34,7 +34,7 @@ model {
 
 
   for (i in 2:M){
-    target += -log(Gamma) - fabs(Beta[i]/Gamma)^q;
+    target += -log(Gamma) - abs(Beta[i]/Gamma)^q;
   }
 }
 

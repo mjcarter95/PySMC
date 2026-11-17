@@ -31,9 +31,11 @@ def main():
     benchmark_models = list(BENCHMARK_MODEL_DIR.glob("**/*.stan"))
     example_models = list(EXAMPLE_MODEL_DIR.glob("**/*.stan"))
     gold_standards = list(GOLD_STANDARD_DIR.glob("**/*.json"))
-    print(f"There are {len(list(benchmark_models))} benchmark models, {len(list(example_models))} example models, and {len(list(gold_standards))} gold standards")
+    print(
+        f"There are {len(list(benchmark_models))} benchmark models, {len(list(example_models))} example models, and {len(list(gold_standards))} gold standards"
+    )
 
-    models = benchmark_models # + example_models
+    models = benchmark_models  # + example_models
     filtered_models = []
     for model in models:
         for gold_standard in gold_standards:
@@ -54,13 +56,14 @@ def main():
         if model_name not in output_dir:
             output_dir = Path.joinpath(Path(output_dir), model_name)
         _output_dir = str(RESULT_OUTPUT_DIR) + str(output_dir)
-        with open(gold_standard, "r") as f2:
+        with open(gold_standard) as f2:
             data = json.load(f2)
             step_size = data["step_size"]
-    
+
         _path = Path.joinpath(_experiment_dir, f"{model_name}.sh")
         with open(_path, "w") as f:
-            f.write(textwrap.dedent(f"""\
+            f.write(
+                textwrap.dedent(f"""\
                 #!/bin/bash -l
 
                 #SBATCH -D /users/sgmcart3/volatile4/pysmc/papers/{EXPERIMENT_NAME}
@@ -83,7 +86,8 @@ def main():
                 source activate {PYSMC_VENV_DIR}
 
                 mpirun -np {N_PROCS} python3 sample_stan_model.py --model {model_name} --model-dir {model_dir} --output-dir {_output_dir} --step-size {step_size}
-                """))
+                """)
+            )
 
 
 if __name__ == "__main__":

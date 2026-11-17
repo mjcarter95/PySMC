@@ -4,10 +4,11 @@ from pysmc.executor.sequential import SequentialExecutor
 
 
 class RecyclingBase:
-    """ Base class for recycling schemes.
-    """
+    """Base class for recycling schemes."""
 
-    def __init__(self, executor=SequentialExecutor()):
+    def __init__(self, executor=None):
+        if executor is None:
+            executor = SequentialExecutor()
         self.executor = executor
 
     def calculate_constant(self, smc_state):
@@ -72,7 +73,9 @@ class RecyclingBase:
             correction = np.zeros([smc_statistics.K, smc_statistics.dim])
             for i in range(0, k + 1):
                 ld[i] = smc_statistics.recycling_constants[i] / _sum
-                correction[i] = np.square(smc_statistics.recycled_mean_estimate[k] - smc_statistics.mean_estimate[i])
+                correction[i] = np.square(
+                    smc_statistics.recycled_mean_estimate[k] - smc_statistics.mean_estimate[i]
+                )
             recycled_estimates[k] = ld @ (
                 smc_statistics.variance_estimate[: k + 1, :] + correction[: k + 1, :]
             )

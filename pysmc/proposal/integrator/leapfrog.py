@@ -18,7 +18,9 @@ class LeapfrogIntegrator:
     def __init__(self, target, step_size: float, inverse_mass_matrix=None, comm=None):
         self.target = target
         self.step_size = step_size
-        self.inverse_mass_matrix = np.eye(target.dim) if inverse_mass_matrix is None else inverse_mass_matrix
+        self.inverse_mass_matrix = (
+            np.eye(target.dim) if inverse_mass_matrix is None else inverse_mass_matrix
+        )
         self.comm = comm
 
     def step(self, x_cond, v_cond, grad_x, phi: float = 1.0):

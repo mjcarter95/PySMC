@@ -1,5 +1,4 @@
 import numpy as np
-
 from mpi4py import MPI
 from scipy.special import logsumexp
 
@@ -10,8 +9,8 @@ def LSE(xmem, ymem, dt):
     """
     From https://github.com/UoL-SignalProcessingGroup/SMCComponents/blob/main/smccomponents/utils.py
     """
-    x = np.frombuffer(xmem, dtype='d')
-    y = np.frombuffer(ymem, dtype='d')
+    x = np.frombuffer(xmem, dtype="d")
+    y = np.frombuffer(ymem, dtype="d")
     y[:] = logsumexp(np.hstack((x, y)))
 
 
@@ -21,12 +20,12 @@ class MPIExecutor(ExecutorBase):
         self.rank = self.comm.Get_rank()
         self.num_procs = self.comm.Get_size()
 
-
-
         # print(self.rank, self.num_procs)
         # import sys; sys.exit()
 
-        assert self.num_procs & (self.num_procs - 1) == 0, "Number of processors must be a power of 2."
+        assert self.num_procs & (self.num_procs - 1) == 0, (
+            "Number of processors must be a power of 2."
+        )
 
     def max(self, x):
         return self.comm.allreduce(x, op=MPI.MAX)
@@ -55,7 +54,9 @@ class MPIExecutor(ExecutorBase):
         MPI_dtype = MPI._typedict[x.dtype.char]
         leaf_node = np.array([-np.inf]).astype(x.dtype) if len(x) == 0 else logsumexp(x)
 
-        MPI.COMM_WORLD.Allreduce(sendbuf=[leaf_node, MPI_dtype], recvbuf=[log_sum, MPI_dtype], op=op)
+        MPI.COMM_WORLD.Allreduce(
+            sendbuf=[leaf_node, MPI_dtype], recvbuf=[log_sum, MPI_dtype], op=op
+        )
 
         op.Free()
 
@@ -83,6 +84,6 @@ class MPIExecutor(ExecutorBase):
         covar = self.reduce(loc_covar)
 
         return mean, covar
-    
+
     def barrier(self):
         self.comm.Barrier()

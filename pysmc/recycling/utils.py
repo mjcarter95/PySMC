@@ -1,14 +1,15 @@
 import numpy as np
 
 try:
-    from mpi4py import MPI
+    from mpi4py import MPI  # noqa: F401
+
     mpi4py_installed = True
 except ImportError:
     mpi4py_installed = False
 
 
 class ParetoDist:
-    """ code is bsed on: Based on: https://github.com/avehtari/PSIS/blob/master/py/psis.py """
+    """code is bsed on: Based on: https://github.com/avehtari/PSIS/blob/master/py/psis.py"""
 
     def __init__(self, Reff=1.0, comm=None):
         self.Reff = Reff
@@ -33,29 +34,29 @@ class ParetoDist:
         return lw_out_all[0], kss_all[0]
 
     def _pareto_fit(self, log_w, overwrite_lw=False):
-        """            Pareto smoothed importance sampling (PSIS).
+        """Pareto smoothed importance sampling (PSIS).
 
-            Parameters
-            ----------
-            lw : ndarray
-                Array of size n x m containing m sets of n log weights. It is also
-                possible to provide one dimensional array of length n.
+        Parameters
+        ----------
+        lw : ndarray
+            Array of size n x m containing m sets of n log weights. It is also
+            possible to provide one dimensional array of length n.
 
-            Reff : scalar, optional
-                relative MCMC efficiency ``N_eff / N``
+        Reff : scalar, optional
+            relative MCMC efficiency ``N_eff / N``
 
-            overwrite_lw : bool, optional
-                If True, the input array `lw` is smoothed in-place, assuming the array
-                is F-contiguous. By default, a new array is allocated.
+        overwrite_lw : bool, optional
+            If True, the input array `lw` is smoothed in-place, assuming the array
+            is F-contiguous. By default, a new array is allocated.
 
-            Returns
-            -------
-            lw_out : ndarray
-                smoothed log weights
-            kss : ndarray
-                Pareto tail indices
+        Returns
+        -------
+        lw_out : ndarray
+            smoothed log weights
+        kss : ndarray
+            Pareto tail indices
 
-            """
+        """
         if log_w.ndim == 2:
             n, m = log_w.shape
         elif log_w.ndim == 1:
@@ -71,15 +72,14 @@ class ParetoDist:
             lw_out = log_w
         else:
             # allocate new array for output
-            lw_out = np.copy(log_w, order='F')
+            lw_out = np.copy(log_w, order="F")
 
         # allocate output array for kss
         kss = np.empty(m)
 
         # precalculate constants
-        cutoff_ind = - int(np.ceil(min(0.2 * n, 3 * np.sqrt(n / self.Reff)))) - 1
+        cutoff_ind = -int(np.ceil(min(0.2 * n, 3 * np.sqrt(n / self.Reff)))) - 1
         cutoffmin = np.log(np.finfo(float).tiny)
-        logn = np.log(n)
         k_min = 1 / 3
 
         # loop over sets of log weights
@@ -89,12 +89,9 @@ class ParetoDist:
             # sort the array
             x_sort_ind = np.argsort(x)
             # divide log weights into body and right tail
-            xcutoff = max(
-                x[x_sort_ind[cutoff_ind]],
-                cutoffmin
-            )
+            xcutoff = max(x[x_sort_ind[cutoff_ind]], cutoffmin)
             expxcutoff = np.exp(xcutoff)
-            tailinds, = np.where(x > xcutoff)
+            (tailinds,) = np.where(x > xcutoff)
             x2 = x[tailinds]
             n2 = len(x2)
             if n2 <= 4:
@@ -151,7 +148,8 @@ class ParetoDist:
             in-place (False by default).
 
         return_quadrature : bool, optional
-            If True, quadrature points and weight `ks` and `w` of the marginal posterior distribution of k are also calculated and returned. False by
+            If True, quadrature points and weight `ks` and `w` of the marginal posterior
+            distribution of k are also calculated and returned. False by
             default.
 
         Returns

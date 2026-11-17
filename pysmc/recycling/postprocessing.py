@@ -1,9 +1,11 @@
 import numpy as np
 import scipy as sp
+
 from pysmc.recycling.utils import ParetoDist
 
 try:
-    from mpi4py import MPI
+    from mpi4py import MPI  # noqa: F401
+
     mpi4py_installed = True
 except ImportError:
     mpi4py_installed = False

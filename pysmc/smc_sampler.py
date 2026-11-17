@@ -1,17 +1,14 @@
-import autograd.numpy as np
-
-from abc import ABC, abstractmethod
-from tqdm import tqdm
 from time import time
 
+import numpy as np
+from tqdm import tqdm
+
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.importance_sampling import estimate_moments
+from pysmc.recycling.none import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.weight_updater import WeightUpdater
-from pysmc.recycling.none import NoRecycling
-from pysmc.importance_sampling import estimate_moments
 
-
-import numpy as np
 
 class SMCStatistics:
     def __init__(self, N, dim, executor):
@@ -34,32 +31,56 @@ class SMCStatistics:
         mean, variance = estimate_moments(smc_state, self.executor)
 
         self.mean_estimate = np.concatenate([self.mean_estimate, mean[np.newaxis, :]], axis=0)
-        self.variance_estimate = np.concatenate([self.variance_estimate, variance[np.newaxis, :]], axis=0)
+        self.variance_estimate = np.concatenate(
+            [self.variance_estimate, variance[np.newaxis, :]], axis=0
+        )
         self.ess = np.concatenate([self.ess, [smc_state.ess]])
-        self.log_normalising_constant = np.concatenate([self.log_normalising_constant, [smc_state.log_normalising_constant]])
-        self.recycling_constants = np.concatenate([self.recycling_constants, [smc_state.recycling_constant]])
+        self.log_normalising_constant = np.concatenate(
+            [self.log_normalising_constant, [smc_state.log_normalising_constant]]
+        )
+        self.recycling_constants = np.concatenate(
+            [self.recycling_constants, [smc_state.recycling_constant]]
+        )
         self.acceptance_rate = np.concatenate([self.acceptance_rate, [1.0]])
         self.resampled = np.concatenate([self.resampled, [False]])
         self.K += 1
 
 
 class SMCSampler:
-    def __init__(self, target, forward_kernel, lkernel, recycling=NoRecycling(), executor=SequentialExecutor(), rng=np.random.default_rng()):
+    def __init__(
+        self,
+        target,
+        forward_kernel,
+        lkernel,
+        recycling=None,
+        executor=None,
+        rng=None,
+    ):
+        if recycling is None:
+            recycling = NoRecycling()
+        if executor is None:
+            executor = SequentialExecutor()
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.lkernel = lkernel  # L-kernel distribution
         self.recycling = recycling  # Recycling scheme
-        self.executor = executor # Executor (Sequential, MPI)
+        self.executor = executor  # Executor (Sequential, MPI)
         self.rng = rng
 
         self.resample_method = MultinomialResampling(executor=self.executor, rng=self.rng)
-        self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
+        self.weight_updater = WeightUpdater(
+            self.target, self.forward_kernel, self.lkernel, self.executor
+        )
 
     def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):
         start_time = time()
 
         iterator = range(num_iters)
-        iterator = tqdm(iterator, desc="Sampling") if self.executor.rank == 0 and verbose else iterator
+        iterator = (
+            tqdm(iterator, desc="Sampling") if self.executor.rank == 0 and verbose else iterator
+        )
 
         smc_states = []
         for k in iterator:

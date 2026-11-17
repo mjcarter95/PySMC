@@ -1,24 +1,107 @@
 [build-system]
-requires = ["pybind11>=2.8", "poetry-core"]
-build-backend = "poetry.core.masonry.api"
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
 
-[tool.poetry]
+[project]
 name = "pysmc"
-version = "0.1.0"
-description = "An SMC sampler in Python."
-authors = [
-    "Matthew Carter <matthew.carter@liverpool.ac.uk>",
-    "Lee Devlin",
-    "Peter Green",
-    "Simon Maskell",
-]
+version = "2.0.0"
+description = "A modular Sequential Monte Carlo sampler in Python using NumPy and SciPy."
 readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+    { name = "Matthew Carter", email = "matthew.carter@liverpool.ac.uk" },
+    { name = "Lee Devlin" },
+    { name = "Peter Green" },
+    { name = "Simon Maskell" },
+]
+keywords = ["sequential monte carlo", "smc", "mcmc", "bayesian inference", "sampling"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "scikit-learn>=1.3",
+    "autograd>=1.7",
+    "tqdm>=4.65",
+]
 
-[tool.poetry.dependencies]
-python = "^3.9"
-numpy = "^1.26"
-scikit-learn = "^1.4"
-scipy = "^1.12"
-autograd = "^1.6"
-seaborn = "^0.13"
-tqdm = "^4.65"
+[project.optional-dependencies]
+# Stan targets via the BridgeStan Python interface (also needs a BridgeStan/CmdStan install).
+stan = ["bridgestan>=2.4"]
+# Parallel execution with MPI. Distributed resampling additionally uses SMCComponents,
+# which is not on PyPI: pip install git+https://github.com/UoL-SignalProcessingGroup/SMCComponents
+mpi = ["mpi4py>=3.1"]
+# pysmc.postprocessing.diagnostics plotting helpers.
+plot = ["matplotlib>=3.7"]
+# Dependencies of the scripts in examples/ and papers/.
+examples = ["matplotlib>=3.7", "seaborn>=0.13", "pandas>=2.0", "imageio>=2.30", "filterpy>=1.4"]
+
+[project.urls]
+Homepage = "https://github.com/mjcarter95/PySMC"
+Repository = "https://github.com/mjcarter95/PySMC"
+Issues = "https://github.com/mjcarter95/PySMC/issues"
+
+[dependency-groups]
+test = ["pytest>=8"]
+# Keep in sync with the ruff version pinned in .github/workflows/tests.yml
+lint = ["ruff==0.17.5"]
+dev = [{ include-group = "test" }, { include-group = "lint" }]
+
+[tool.hatch.build.targets.wheel]
+packages = ["pysmc"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/pysmc", "/tests", "/README.md", "/LICENSE"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+filterwarnings = [
+    "ignore:BridgeStan is not installed:UserWarning",
+    "ignore:SMCComponents is not installed:UserWarning",
+]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = ["papers/stan_test_suite", "env"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "NPY", # numpy-specific rules
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Optional-dependency imports are guarded by try/except before use.
+"pysmc/__init__.py" = ["E402"]
+# Tests skip early via pytest.importorskip before importing optional modules.
+"tests/**" = ["E402"]
+# Research scripts: long plot labels, paths and f-strings the formatter cannot wrap.
+"examples/**" = ["E501"]
+"papers/**" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pysmc"]
+
+[tool.ruff.format]
+docstring-code-format = true

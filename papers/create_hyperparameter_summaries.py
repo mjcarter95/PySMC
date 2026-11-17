@@ -1,12 +1,11 @@
-import csv
+import argparse
 import json
 import math
-import argparse
+from pathlib import Path
+
+import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
-from pathlib import Path
-import matplotlib.pyplot as plt
-from tqdm import tqdm
 
 sns.set_style("whitegrid")
 
@@ -43,7 +42,9 @@ def monte_carlo_moments_estimators(x, return_sd=True):
         D (x[2]) is the dimensionality of the model.
     """
     if len(x.shape) != 3:
-        raise ValueError("Input must be a 3D tensor of shape (M, K, D) where M is the number of Monte Carlo runs, K is the number of estimates per Monte Carlo run, and D is the dimensionality of the model.")
+        raise ValueError(
+            "Input must be a 3D tensor of shape (M, K, D) where M is the number of Monte Carlo runs, K is the number of estimates per Monte Carlo run, and D is the dimensionality of the model."
+        )
 
     if x.shape[0] > 1:
         # Calculate mean of tensors
@@ -57,7 +58,7 @@ def monte_carlo_moments_estimators(x, return_sd=True):
         variance = np.zeros([x.shape[1], x.shape[2]])
         for m in range(x.shape[0]):
             for k in range(x.shape[1]):
-                variance[k] += (x[m, k, :] - mean[k])**2
+                variance[k] += (x[m, k, :] - mean[k]) ** 2
         variance /= x.shape[0]
 
         if return_sd:
@@ -96,6 +97,9 @@ def mse_mean_var(x, ground_truth, log_scale=False, return_sd=False):
     mse_mean = np.mean(mse_per_run_iter, axis=0)
     mse_var = np.var(mse_per_run_iter, axis=0)
 
+    if return_sd:
+        return mse_mean, np.sqrt(mse_var)
+
     return mse_mean, mse_var
 
 
@@ -118,7 +122,7 @@ def main(args):
         csv_output_dir.mkdir(parents=True, exist_ok=True)
 
         # Exctract model directory and name
-        model_dir = hyperparameter_dir.parents[N_HYPERPARAMS-1]
+        model_dir = hyperparameter_dir.parents[N_HYPERPARAMS - 1]
         model_name = model_dir.name
 
         # Load gold standard
@@ -128,7 +132,7 @@ def main(args):
         if not gold_standard_json.is_file():
             print(f"Gold standard for {model_name} not found")
             continue
-        with open(gold_standard_json, "r") as f:
+        with open(gold_standard_json) as f:
             gold_standard = json.load(f)
 
         # Check if ess plot exists
@@ -153,21 +157,27 @@ def main(args):
                 for mc_run in hyperparameter_dir.glob("*"):
                     # print(mc_run)
                     run_time_file = Path(mc_run, "runtime.txt")
-                    with open(run_time_file, "r") as f:
+                    with open(run_time_file) as f:
                         run_time.append(float(f.read()))
                     mean_estimate_file = Path(mc_run, "mean_estimates.csv")
                     mean_estimates.append(np.loadtxt(mean_estimate_file, delimiter=","))
                     recycled_mean_estimates_file = Path(mc_run, "recycled_mean_estimates.csv")
                     if recycled_mean_estimates_file.is_file():
-                        recycled_mean_estimates.append(np.loadtxt(recycled_mean_estimates_file, delimiter=","))
+                        recycled_mean_estimates.append(
+                            np.loadtxt(recycled_mean_estimates_file, delimiter=",")
+                        )
                     variance_estimate_file = Path(mc_run, "variance_estimates.csv")
                     variance_estimates = np.loadtxt(variance_estimate_file, delimiter=",")
                     variance_estimates[variance_estimates < eps] = eps
                     sd_estimates.append(np.sqrt(variance_estimates))
-                    recycled_variance_estimate_file = Path(mc_run, "recycled_variance_estimates.csv")
+                    recycled_variance_estimate_file = Path(
+                        mc_run, "recycled_variance_estimates.csv"
+                    )
                     if recycled_variance_estimate_file.is_file():
-                        recycled_variance_ests = np.loadtxt(recycled_variance_estimate_file, delimiter=",")
-                        recycled_variance_ests[recycled_variance_ests  < eps] = eps
+                        recycled_variance_ests = np.loadtxt(
+                            recycled_variance_estimate_file, delimiter=","
+                        )
+                        recycled_variance_ests[recycled_variance_ests < eps] = eps
                         recycled_sd_estimates.append(np.sqrt(recycled_variance_ests))
                     ess_file = Path(mc_run, "ess.csv")
                     ess.append(np.loadtxt(ess_file, delimiter=","))
@@ -191,15 +201,25 @@ def main(args):
         run_time = np.array(run_time)
 
         # Calculate mean and variance of mean estimates
-        mean_of_mean, variance_of_mean = monte_carlo_moments_estimators(mean_estimates, return_sd=args.stats_sd)
+        mean_of_mean, variance_of_mean = monte_carlo_moments_estimators(
+            mean_estimates, return_sd=args.stats_sd
+        )
         if recycled_mean_estimates.size > 0:
-            mean_of_recycled_mean, variance_of_recycled_mean = monte_carlo_moments_estimators(recycled_mean_estimates, return_sd=args.stats_sd)
-        mean_of_sd, variance_of_sd = monte_carlo_moments_estimators(sd_estimates, return_sd=args.stats_sd)
+            mean_of_recycled_mean, variance_of_recycled_mean = monte_carlo_moments_estimators(
+                recycled_mean_estimates, return_sd=args.stats_sd
+            )
+        mean_of_sd, variance_of_sd = monte_carlo_moments_estimators(
+            sd_estimates, return_sd=args.stats_sd
+        )
         if recycled_sd_estimates.size > 0:
-            mean_of_recycled_sd, variance_of_recycled_sd = monte_carlo_moments_estimators(recycled_sd_estimates, return_sd=args.stats_sd)
+            mean_of_recycled_sd, variance_of_recycled_sd = monte_carlo_moments_estimators(
+                recycled_sd_estimates, return_sd=args.stats_sd
+            )
         mean_of_ess, variance_of_ess = monte_carlo_moments_statistics(ess, return_sd=args.stats_sd)
         mean_of_phi, variance_of_phi = monte_carlo_moments_statistics(phi, return_sd=args.stats_sd)
-        mean_of_run_time, variance_of_run_time = monte_carlo_moments_statistics(run_time, return_sd=args.stats_sd)
+        mean_of_run_time, variance_of_run_time = monte_carlo_moments_statistics(
+            run_time, return_sd=args.stats_sd
+        )
 
         # Save mean and variance of mean estimates to csv directory
         mean_of_mean_file = Path(csv_output_dir, "mean_of_mean.csv")
@@ -234,12 +254,26 @@ def main(args):
             f.write(f"{variance_of_run_time}\n")
 
         # Calculate mean and variance of mean squared error
-        mean_mse_mean, mean_mse_var = mse_mean_var(mean_estimates, gold_standard["mean"], return_sd=args.mse_sd, log_scale=args.mse_log)
+        mean_mse_mean, mean_mse_var = mse_mean_var(
+            mean_estimates, gold_standard["mean"], return_sd=args.mse_sd, log_scale=args.mse_log
+        )
         if recycled_mean_estimates.size > 0:
-            recycled_mean_mse_mean, recycled_mean_mse_var = mse_mean_var(recycled_mean_estimates, gold_standard["mean"], return_sd=args.mse_sd, log_scale=args.mse_log)
-        sd_mse_mean, sd_mse_var = mse_mean_var(sd_estimates, gold_standard["std"], return_sd=args.mse_sd, log_scale=args.mse_log)
+            recycled_mean_mse_mean, recycled_mean_mse_var = mse_mean_var(
+                recycled_mean_estimates,
+                gold_standard["mean"],
+                return_sd=args.mse_sd,
+                log_scale=args.mse_log,
+            )
+        sd_mse_mean, sd_mse_var = mse_mean_var(
+            sd_estimates, gold_standard["std"], return_sd=args.mse_sd, log_scale=args.mse_log
+        )
         if recycled_mean_estimates.size > 0:
-            recycled_sd_mse_mean, recycled_sd_mse_var = mse_mean_var(recycled_sd_estimates, gold_standard["std"], return_sd=args.mse_sd, log_scale=args.mse_log)
+            recycled_sd_mse_mean, recycled_sd_mse_var = mse_mean_var(
+                recycled_sd_estimates,
+                gold_standard["std"],
+                return_sd=args.mse_sd,
+                log_scale=args.mse_log,
+            )
 
         # Save mean and variance of mean squared error to csv directory
         mean_mse_mean_file = Path(csv_output_dir, "mean_mse_mean.csv")
@@ -269,32 +303,50 @@ def main(args):
 
         try:
             # Plot mean estimates
-            fig, ax = plt.subplots(nrows=num_rows, ncols=num_cols, figsize=(15, 5*num_rows))
-            
+            fig, ax = plt.subplots(nrows=num_rows, ncols=num_cols, figsize=(15, 5 * num_rows))
+
             for i in range(num_subplots):
                 if num_rows == 1:
-                    ax[i].plot(np.repeat(gold_standard["mean"][i], n_iters), 'k', linewidth=2, linestyle='--', alpha=0.8)
-                    ax[i].plot(mean_of_mean[:, i], 'grey', linewidth=1.5)
+                    ax[i].plot(
+                        np.repeat(gold_standard["mean"][i], n_iters),
+                        "k",
+                        linewidth=2,
+                        linestyle="--",
+                        alpha=0.8,
+                    )
+                    ax[i].plot(mean_of_mean[:, i], "grey", linewidth=1.5)
                     ax[i].fill_between(
                         range(n_iters),
-                        mean_of_mean[:, i]-variance_of_mean[:, i],
-                        mean_of_mean[:, i]+variance_of_mean[:, i],
-                        alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                        mean_of_mean[:, i] - variance_of_mean[:, i],
+                        mean_of_mean[:, i] + variance_of_mean[:, i],
+                        alpha=0.3,
+                        edgecolor="#CC4F1B",
+                        facecolor="#FF9848",
+                        linewidth=0.5,
                     )
                     ax[i].set_title(f"Parameter {gold_standard['param_names'][i]}")
                 else:
                     row = i // num_cols
                     col = i % num_cols
-                    ax[row, col].plot(np.repeat(gold_standard["mean"][i], n_iters), 'lime', linewidth=2, linestyle='--', alpha=0.8)
-                    ax[row, col].plot(mean_of_mean[:, i], 'grey', linewidth=1.5)
+                    ax[row, col].plot(
+                        np.repeat(gold_standard["mean"][i], n_iters),
+                        "lime",
+                        linewidth=2,
+                        linestyle="--",
+                        alpha=0.8,
+                    )
+                    ax[row, col].plot(mean_of_mean[:, i], "grey", linewidth=1.5)
                     ax[row, col].fill_between(
                         range(n_iters),
-                        mean_of_mean[:, i]-variance_of_mean[:, i],
-                        mean_of_mean[:, i]+variance_of_mean[:, i],
-                        alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                        mean_of_mean[:, i] - variance_of_mean[:, i],
+                        mean_of_mean[:, i] + variance_of_mean[:, i],
+                        alpha=0.3,
+                        edgecolor="#CC4F1B",
+                        facecolor="#FF9848",
+                        linewidth=0.5,
                     )
                     ax[row, col].set_title(f"Parameter {gold_standard['param_names'][i]}")
-            
+
             plt.tight_layout()
 
             mean_plot_path = Path.joinpath(plot_output_dir, "mean_estimates.png")
@@ -303,99 +355,155 @@ def main(args):
 
             # Plot recycled mean estimates
             if recycled_mean_estimates.size > 0:
-                fig, ax = plt.subplots(nrows=num_rows, ncols=num_cols, figsize=(15, 5*num_rows))
+                fig, ax = plt.subplots(nrows=num_rows, ncols=num_cols, figsize=(15, 5 * num_rows))
 
                 for i in range(num_subplots):
                     if num_rows == 1:
-                        ax[i].plot(np.repeat(gold_standard["mean"][i], n_iters), 'k', linewidth=2, linestyle='--', alpha=0.8)
-                        ax[i].plot(mean_of_recycled_mean[:, i], 'grey', linewidth=1.5)
+                        ax[i].plot(
+                            np.repeat(gold_standard["mean"][i], n_iters),
+                            "k",
+                            linewidth=2,
+                            linestyle="--",
+                            alpha=0.8,
+                        )
+                        ax[i].plot(mean_of_recycled_mean[:, i], "grey", linewidth=1.5)
                         ax[i].fill_between(
                             range(n_iters),
-                            mean_of_recycled_mean[:, i]-variance_of_recycled_mean[:, i],
-                            mean_of_recycled_mean[:, i]+variance_of_recycled_mean[:, i],
-                            alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                            mean_of_recycled_mean[:, i] - variance_of_recycled_mean[:, i],
+                            mean_of_recycled_mean[:, i] + variance_of_recycled_mean[:, i],
+                            alpha=0.3,
+                            edgecolor="#CC4F1B",
+                            facecolor="#FF9848",
+                            linewidth=0.5,
                         )
                         ax[i].set_title(f"Parameter {gold_standard['param_names'][i]}")
                     else:
                         row = i // num_cols
                         col = i % num_cols
-                        ax[row, col].plot(np.repeat(gold_standard["mean"][i], n_iters), 'lime', linewidth=2, linestyle='--', alpha=0.8)
-                        ax[row, col].plot(mean_of_recycled_mean[:, i], 'grey', linewidth=1.5)
+                        ax[row, col].plot(
+                            np.repeat(gold_standard["mean"][i], n_iters),
+                            "lime",
+                            linewidth=2,
+                            linestyle="--",
+                            alpha=0.8,
+                        )
+                        ax[row, col].plot(mean_of_recycled_mean[:, i], "grey", linewidth=1.5)
                         ax[row, col].fill_between(
                             range(n_iters),
-                            mean_of_recycled_mean[:, i]-variance_of_recycled_mean[:, i],
-                            mean_of_recycled_mean[:, i]+variance_of_recycled_mean[:, i],
-                            alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                            mean_of_recycled_mean[:, i] - variance_of_recycled_mean[:, i],
+                            mean_of_recycled_mean[:, i] + variance_of_recycled_mean[:, i],
+                            alpha=0.3,
+                            edgecolor="#CC4F1B",
+                            facecolor="#FF9848",
+                            linewidth=0.5,
                         )
                         ax[row, col].set_title(f"Parameter {gold_standard['param_names'][i]}")
-                
+
                 plt.tight_layout()
 
-                recycled_mean_plot_path = Path.joinpath(plot_output_dir, "recycled_mean_estimates.png")
+                recycled_mean_plot_path = Path.joinpath(
+                    plot_output_dir, "recycled_mean_estimates.png"
+                )
                 plt.savefig(recycled_mean_plot_path)
                 plt.close()
 
             # Plot standard deviation estimates
-            fig, ax = plt.subplots(nrows=num_rows, ncols=num_cols, figsize=(15, 5*num_rows))
+            fig, ax = plt.subplots(nrows=num_rows, ncols=num_cols, figsize=(15, 5 * num_rows))
 
             for i in range(num_subplots):
                 if num_rows == 1:
-                    ax[i].plot(np.repeat(gold_standard["std"][i], n_iters), 'k', linewidth=2, linestyle='--', alpha=0.8)
-                    ax[i].plot(mean_of_sd[:, i], 'grey', linewidth=1.5)
+                    ax[i].plot(
+                        np.repeat(gold_standard["std"][i], n_iters),
+                        "k",
+                        linewidth=2,
+                        linestyle="--",
+                        alpha=0.8,
+                    )
+                    ax[i].plot(mean_of_sd[:, i], "grey", linewidth=1.5)
                     ax[i].fill_between(
                         range(n_iters),
-                        mean_of_sd[:, i]-variance_of_sd[:, i],
-                        mean_of_sd[:, i]+variance_of_sd[:, i],
-                        alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                        mean_of_sd[:, i] - variance_of_sd[:, i],
+                        mean_of_sd[:, i] + variance_of_sd[:, i],
+                        alpha=0.3,
+                        edgecolor="#CC4F1B",
+                        facecolor="#FF9848",
+                        linewidth=0.5,
                     )
                     ax[i].set_title(f"Parameter {gold_standard['param_names'][i]}")
                 else:
                     row = i // num_cols
                     col = i % num_cols
-                    ax[row, col].plot(np.repeat(gold_standard["std"][i], n_iters), 'lime', linewidth=2, linestyle='--', alpha=0.8)
-                    ax[row, col].plot(mean_of_sd[:, i], 'grey', linewidth=1.5)
+                    ax[row, col].plot(
+                        np.repeat(gold_standard["std"][i], n_iters),
+                        "lime",
+                        linewidth=2,
+                        linestyle="--",
+                        alpha=0.8,
+                    )
+                    ax[row, col].plot(mean_of_sd[:, i], "grey", linewidth=1.5)
                     ax[row, col].fill_between(
                         range(n_iters),
-                        mean_of_sd[:, i]-variance_of_sd[:, i],
-                        mean_of_sd[:, i]+variance_of_sd[:, i],
-                        alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                        mean_of_sd[:, i] - variance_of_sd[:, i],
+                        mean_of_sd[:, i] + variance_of_sd[:, i],
+                        alpha=0.3,
+                        edgecolor="#CC4F1B",
+                        facecolor="#FF9848",
+                        linewidth=0.5,
                     )
                     ax[row, col].set_title(f"Parameter {gold_standard['param_names'][i]}")
-            
+
             plt.tight_layout()
-            
+
             sd_plot_path = Path.joinpath(plot_output_dir, "sd_estimates.png")
             plt.savefig(sd_plot_path)
             plt.close()
 
             # Plot recycled sd estimates
             if recycled_sd_estimates.size > 0:
-                fig, ax = plt.subplots(nrows=num_rows, ncols=num_cols, figsize=(15, 5*num_rows))
+                fig, ax = plt.subplots(nrows=num_rows, ncols=num_cols, figsize=(15, 5 * num_rows))
 
                 for i in range(num_subplots):
                     if num_rows == 1:
-                        ax[i].plot(np.repeat(gold_standard["std"][i], n_iters), 'k', linewidth=2, linestyle='--', alpha=0.8)
-                        ax[i].plot(mean_of_recycled_sd[:, i], 'grey', linewidth=1.5)
+                        ax[i].plot(
+                            np.repeat(gold_standard["std"][i], n_iters),
+                            "k",
+                            linewidth=2,
+                            linestyle="--",
+                            alpha=0.8,
+                        )
+                        ax[i].plot(mean_of_recycled_sd[:, i], "grey", linewidth=1.5)
                         ax[i].fill_between(
                             range(n_iters),
-                            mean_of_recycled_sd[:, i]-variance_of_recycled_sd[:, i],
-                            mean_of_recycled_sd[:, i]+variance_of_recycled_sd[:, i],
-                            alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                            mean_of_recycled_sd[:, i] - variance_of_recycled_sd[:, i],
+                            mean_of_recycled_sd[:, i] + variance_of_recycled_sd[:, i],
+                            alpha=0.3,
+                            edgecolor="#CC4F1B",
+                            facecolor="#FF9848",
+                            linewidth=0.5,
                         )
                         ax[i].set_title(f"Parameter {gold_standard['param_names'][i]}")
                     else:
                         row = i // num_cols
                         col = i % num_cols
-                        ax[row, col].plot(np.repeat(gold_standard["std"][i], n_iters), 'lime', linewidth=2, linestyle='--', alpha=0.8)
-                        ax[row, col].plot(mean_of_recycled_sd[:, i], 'grey', linewidth=1.5)
+                        ax[row, col].plot(
+                            np.repeat(gold_standard["std"][i], n_iters),
+                            "lime",
+                            linewidth=2,
+                            linestyle="--",
+                            alpha=0.8,
+                        )
+                        ax[row, col].plot(mean_of_recycled_sd[:, i], "grey", linewidth=1.5)
                         ax[row, col].fill_between(
                             range(n_iters),
-                            mean_of_recycled_sd[:, i]-variance_of_recycled_sd[:, i],
-                            mean_of_recycled_sd[:, i]+variance_of_recycled_sd[:, i],
-                            alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                            mean_of_recycled_sd[:, i] - variance_of_recycled_sd[:, i],
+                            mean_of_recycled_sd[:, i] + variance_of_recycled_sd[:, i],
+                            alpha=0.3,
+                            edgecolor="#CC4F1B",
+                            facecolor="#FF9848",
+                            linewidth=0.5,
                         )
                         ax[row, col].set_title(f"Parameter {gold_standard['param_names'][i]}")
-                
+
                 plt.tight_layout()
 
                 recycled_sd_plot_path = Path.joinpath(plot_output_dir, "recycled_sd_estimates.png")
@@ -405,13 +513,16 @@ def main(args):
             # Plot MSE of mean estimates
             fig, ax = plt.subplots(figsize=(15, 5))
 
-            ax.plot(mean_mse_mean, 'grey', linewidth=1.5)
+            ax.plot(mean_mse_mean, "grey", linewidth=1.5)
             if not args.mse_log:
                 ax.fill_between(
                     range(n_iters),
-                    mean_mse_mean-mean_mse_var,
-                    mean_mse_mean+mean_mse_var,
-                    alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                    mean_mse_mean - mean_mse_var,
+                    mean_mse_mean + mean_mse_var,
+                    alpha=0.3,
+                    edgecolor="#CC4F1B",
+                    facecolor="#FF9848",
+                    linewidth=0.5,
                 )
             ax.set_title("Mean Squared Error of Mean Estimates")
             ax.set_xlabel("Iteration")
@@ -428,13 +539,16 @@ def main(args):
             if recycled_mean_estimates.size > 0:
                 fig, ax = plt.subplots(figsize=(15, 5))
 
-                ax.plot(recycled_mean_mse_mean, 'grey', linewidth=1.5)
+                ax.plot(recycled_mean_mse_mean, "grey", linewidth=1.5)
                 if not args.mse_log:
                     ax.fill_between(
                         range(n_iters),
-                        recycled_mean_mse_mean-recycled_mean_mse_var,
-                        recycled_mean_mse_mean+recycled_mean_mse_var,
-                        alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                        recycled_mean_mse_mean - recycled_mean_mse_var,
+                        recycled_mean_mse_mean + recycled_mean_mse_var,
+                        alpha=0.3,
+                        edgecolor="#CC4F1B",
+                        facecolor="#FF9848",
+                        linewidth=0.5,
                     )
                 ax.set_title("Mean Squared Error of Recycled Mean Estimates")
                 ax.set_xlabel("Iteration")
@@ -443,20 +557,25 @@ def main(args):
                 else:
                     ax.set_ylabel("MSE")
 
-                recycled_mse_plot_path = Path.joinpath(plot_output_dir, "mse_of_recycled_mean_estimates.png")
+                recycled_mse_plot_path = Path.joinpath(
+                    plot_output_dir, "mse_of_recycled_mean_estimates.png"
+                )
                 plt.savefig(recycled_mse_plot_path)
                 plt.close()
 
             # Plot MSE of sd estimates
             fig, ax = plt.subplots(figsize=(15, 5))
 
-            ax.plot(sd_mse_mean, 'grey', linewidth=1.5)
+            ax.plot(sd_mse_mean, "grey", linewidth=1.5)
             if not args.mse_log:
                 ax.fill_between(
                     range(n_iters),
-                    sd_mse_mean-sd_mse_var,
-                    sd_mse_mean+sd_mse_var,
-                    alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                    sd_mse_mean - sd_mse_var,
+                    sd_mse_mean + sd_mse_var,
+                    alpha=0.3,
+                    edgecolor="#CC4F1B",
+                    facecolor="#FF9848",
+                    linewidth=0.5,
                 )
 
             ax.set_title("Mean Squared Error of SD Estimates")
@@ -474,13 +593,16 @@ def main(args):
             if recycled_sd_estimates.size > 0:
                 fig, ax = plt.subplots(figsize=(15, 5))
 
-                ax.plot(recycled_sd_mse_mean, 'grey', linewidth=1.5)
+                ax.plot(recycled_sd_mse_mean, "grey", linewidth=1.5)
                 if not args.mse_log:
                     ax.fill_between(
                         range(n_iters),
-                        recycled_sd_mse_mean-recycled_sd_mse_var,
-                        recycled_sd_mse_mean+recycled_sd_mse_var,
-                        alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                        recycled_sd_mse_mean - recycled_sd_mse_var,
+                        recycled_sd_mse_mean + recycled_sd_mse_var,
+                        alpha=0.3,
+                        edgecolor="#CC4F1B",
+                        facecolor="#FF9848",
+                        linewidth=0.5,
                     )
 
                 ax.set_title("Mean Squared Error of Recycled SD Estimates")
@@ -490,19 +612,24 @@ def main(args):
                 else:
                     ax.set_ylabel("MSE")
 
-                recycled_mse_plot_path = Path.joinpath(plot_output_dir, "mse_of_recycled_sd_estimates.png")
+                recycled_mse_plot_path = Path.joinpath(
+                    plot_output_dir, "mse_of_recycled_sd_estimates.png"
+                )
                 plt.savefig(recycled_mse_plot_path)
                 plt.close()
-            
+
             # Plot ESS
             fig, ax = plt.subplots(figsize=(15, 5))
 
-            ax.plot(mean_of_ess, 'grey', linewidth=1.5)
+            ax.plot(mean_of_ess, "grey", linewidth=1.5)
             ax.fill_between(
                 range(n_iters),
-                mean_of_ess-variance_of_ess,
-                mean_of_ess+variance_of_ess,
-                alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                mean_of_ess - variance_of_ess,
+                mean_of_ess + variance_of_ess,
+                alpha=0.3,
+                edgecolor="#CC4F1B",
+                facecolor="#FF9848",
+                linewidth=0.5,
             )
 
             ax.set_title("Effective Sample Size")
@@ -516,12 +643,15 @@ def main(args):
             # Plot phi
             fig, ax = plt.subplots(figsize=(15, 5))
 
-            ax.plot(mean_of_phi, 'grey', linewidth=1.5)
+            ax.plot(mean_of_phi, "grey", linewidth=1.5)
             ax.fill_between(
                 range(n_iters),
-                mean_of_phi-variance_of_phi,
-                mean_of_phi+variance_of_phi,
-                alpha=0.3, edgecolor='#CC4F1B', facecolor='#FF9848', linewidth=0.5
+                mean_of_phi - variance_of_phi,
+                mean_of_phi + variance_of_phi,
+                alpha=0.3,
+                edgecolor="#CC4F1B",
+                facecolor="#FF9848",
+                linewidth=0.5,
             )
 
             ax.set_title("Phi")
@@ -540,7 +670,7 @@ def main(args):
             run_time_plot_path = Path.joinpath(plot_output_dir, "run_time.png")
             plt.savefig(run_time_plot_path)
             plt.close()
-        except:
+        except Exception:
             print(f"Error plotting {model_name}")
             continue
 

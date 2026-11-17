@@ -1,27 +1,43 @@
-import autograd.numpy as np
-
-from scipy.stats import multivariate_normal
-from tqdm import tqdm
 import warnings
 
+import autograd.numpy as np
+from scipy.stats import multivariate_normal
+from tqdm import tqdm
+
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.weight_updater import WeightUpdater
-from pysmc.resampling.multinomial import MultinomialResampling
-from pysmc.importance_sampling import estimate_moments
 from pysmc.recycling import NoRecycling
+from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.state import SMCState
+from pysmc.weight_updater import WeightUpdater
 
 try:
+    from smccomponents.resample.mpi.ncopies import check_stability, get_ncopies
     from smccomponents.resample.mpi.redistribution import fixed_size_redistribution
-    from smccomponents.resample.mpi.ncopies import get_ncopies, check_stability
+
     smccomponents_available = True
 except ImportError:
-    warnings.warn("SMCComponents is not installed. Resampling will occur centrally when sampling in parallel.\nVisit https://github.com/UoL-SignalProcessingGroup/SMCComponents for installation instructions")
+    warnings.warn(
+        "SMCComponents is not installed. Resampling will occur centrally when sampling in "
+        "parallel.\nVisit https://github.com/UoL-SignalProcessingGroup/SMCComponents for "
+        "installation instructions",
+        stacklevel=2,
+    )
     smccomponents_available = False
 
 
 class StepSizeAdaption:
-    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor(), rng=np.random.default_rng()):
+    def __init__(
+        self,
+        target,
+        forward_kernel,
+        lkernel,
+        executor=None,
+        rng=None,
+    ):
+        if executor is None:
+            executor = SequentialExecutor()
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
@@ -43,11 +59,12 @@ class StepSizeAdaption:
 
             direction = np.where(delta_H > np.log(0.5), 1, -1)
 
-            while(True):
-                
-                delta_H = self.CheckEpsilon(smc_state.positions[i], smc_state.log_pdf_grads[i], epsilon)
-    
-                if(np.isnan(delta_H)):
+            while True:
+                delta_H = self.CheckEpsilon(
+                    smc_state.positions[i], smc_state.log_pdf_grads[i], epsilon
+                )
+
+                if np.isnan(delta_H):
                     direction = -1
                     delta_H = -np.inf
 
@@ -57,58 +74,59 @@ class StepSizeAdaption:
                     break
                 else:
                     epsilon = np.where(direction == 1, 2.0 * epsilon, 0.5 * epsilon)
-                
+
             step_size[i] = epsilon
 
         self.forward_kernel.set_step_size(step_size)
 
     def Leapfrog(self, x, r, grad_x, step_size):
-    
         """
         Description
         -----------
         Performs a single Leapfrog step returning the final position, momentum and gradient.
         """
-        r = np.add(r, (step_size/2)*grad_x)
-        x = np.add(x, step_size*r)
+        r = np.add(r, (step_size / 2) * grad_x)
+        x = np.add(x, step_size * r)
         grad_x = self.target.logpdfgrad(x, phi=1.0)
-  
-        r = np.add(r, (step_size/2)*grad_x)
-        
+
+        r = np.add(r, (step_size / 2) * grad_x)
+
         return x, r, grad_x
 
     def CheckEpsilon(self, x, grad_x, epsilon):
         # samples a new momentum
         r = self.forward_kernel.momentum_proposal.rvs(1, random_state=self.rng)
 
-        #Take a leapfrog step with momentum r
-        # x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(x, r, grad_x, 1.0, epsilon, print_text=False)
+        # Take a leapfrog step with momentum r
+        # x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(
+        #     x, r, grad_x, 1.0, epsilon, print_text=False
+        # )
         x_prime, r_prime, _ = self.Leapfrog(x, r, grad_x, epsilon)
 
         # Calculate the (log) Hamiltonians at the end and start of the proposal
         H0 = self.target.logpdf(x, phi=1.0) - (0.5 * np.dot(r, r))
         H1 = self.target.logpdf(x_prime, phi=1.0) - (0.5 * np.dot(r_prime, r_prime))
 
-        #calculate the difference in the Hamiltonian
+        # calculate the difference in the Hamiltonian
         delta_H = H1 - H0
 
         return delta_H
 
     def adapt(self, acceptance, Hbar, mu, k):
-        eta = 1. / float(k + self.t0)
-        Hbar = (1. - eta) * Hbar + eta * (self.delta - acceptance)
-    
+        eta = 1.0 / float(k + self.t0)
+        Hbar = (1.0 - eta) * Hbar + eta * (self.delta - acceptance)
+
         self.forward_kernel.step_size = np.exp(mu - np.sqrt(k) / self.gamma * Hbar)
 
         return Hbar
 
-    def resample_epsilon(self, smc_state,  Hbar, mu):
-        """ TO DO: Resampling needs to be tidied up. The resampling module should be
-            modified to redistribute several matrices / arrays at once.
+    def resample_epsilon(self, smc_state, Hbar, mu):
+        """TO DO: Resampling needs to be tidied up. The resampling module should be
+        modified to redistribute several matrices / arrays at once.
         """
 
         if self.executor.num_procs == 1:
-            i = np.linspace(0, smc_state.num_particles-1, smc_state.num_particles, dtype=int)
+            i = np.linspace(0, smc_state.num_particles - 1, smc_state.num_particles, dtype=int)
             i_new = self.rng.choice(i, smc_state.num_particles, p=smc_state.normalised_weights)
             self.forward_kernel.step_size = self.forward_kernel.step_size[i_new]
             smc_state.positions = smc_state.positions[i_new]
@@ -118,8 +136,18 @@ class StepSizeAdaption:
         else:
             if smccomponents_available:
                 # Resample all the particles
-                n_copies = get_ncopies(smc_state.normalised_weights, smc_state.num_particles, self.executor.comm, self.rng)
-                n_copies = check_stability(n_copies, smc_state.num_particles, smc_state.num_particles_local, self.executor.comm)
+                n_copies = get_ncopies(
+                    smc_state.normalised_weights,
+                    smc_state.num_particles,
+                    self.executor.comm,
+                    self.rng,
+                )
+                n_copies = check_stability(
+                    n_copies,
+                    smc_state.num_particles,
+                    smc_state.num_particles_local,
+                    self.executor.comm,
+                )
 
                 # Reshape lists
                 _epsilon = self.forward_kernel.step_size.reshape(smc_state.num_particles_local, 1)
@@ -143,14 +171,16 @@ class StepSizeAdaption:
                 all_smc_state = SMCState(
                     target=smc_state.target,
                     num_particles=smc_state.num_particles,
-                    executor=self.executor
+                    executor=self.executor,
                 )
 
                 # Force all_smc_state to have correct shape
                 all_smc_state.positions = np.empty((smc_state.num_particles, smc_state.target.dim))
                 all_smc_state.normalised_weights = np.empty(smc_state.num_particles)
                 all_smc_state.log_pdfs = np.empty(smc_state.num_particles)
-                all_smc_state.log_pdf_grads = np.empty((smc_state.num_particles, smc_state.target.dim))
+                all_smc_state.log_pdf_grads = np.empty(
+                    (smc_state.num_particles, smc_state.target.dim)
+                )
                 all_smc_state.momenta = np.empty((smc_state.num_particles, smc_state.target.dim))
                 all_step_size = np.empty(smc_state.num_particles)
                 all_Hbar = np.empty(smc_state.num_particles)
@@ -158,7 +188,9 @@ class StepSizeAdaption:
 
                 # Gather particles and weights to the root process
                 self.executor.comm.Gather(smc_state.positions, all_smc_state.positions, root=0)
-                self.executor.comm.Gather(smc_state.normalised_weights, all_smc_state.normalised_weights, root=0)
+                self.executor.comm.Gather(
+                    smc_state.normalised_weights, all_smc_state.normalised_weights, root=0
+                )
                 self.executor.comm.Gather(smc_state.momenta, all_smc_state.momenta, root=0)
                 self.executor.comm.Gather(self.forward_kernel.step_size, all_step_size, root=0)
                 self.executor.comm.Gather(Hbar, all_Hbar, root=0)
@@ -166,8 +198,12 @@ class StepSizeAdaption:
 
                 # Resample all the particles in the root process
                 if self.executor.rank == 0:
-                    i = np.linspace(0, smc_state.num_particles-1, smc_state.num_particles, dtype=int)
-                    i_new = self.rng.choice(i, all_smc_state.num_particles, p=all_smc_state.normalised_weights)
+                    i = np.linspace(
+                        0, smc_state.num_particles - 1, smc_state.num_particles, dtype=int
+                    )
+                    i_new = self.rng.choice(
+                        i, all_smc_state.num_particles, p=all_smc_state.normalised_weights
+                    )
                     all_smc_state.positions = all_smc_state.positions[i_new]
                     all_smc_state.momenta = all_smc_state.momenta[i_new]
                     all_smc_state.normalised_weights = all_smc_state.normalised_weights[i_new]
@@ -183,15 +219,31 @@ class StepSizeAdaption:
                 self.executor.comm.Scatter(all_mu, mu)
 
         smc_state.log_pdfs = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
-        smc_state.log_pdf_grads = smc_state.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
-        smc_state.log_weights = np.full(smc_state.num_particles_local, smc_state.log_normalising_constant - np.log(smc_state.num_particles))
+        smc_state.log_pdf_grads = smc_state.target.logpdfgrad(
+            smc_state.positions, phi=smc_state.phi
+        )
+        smc_state.log_weights = np.full(
+            smc_state.num_particles_local,
+            smc_state.log_normalising_constant - np.log(smc_state.num_particles),
+        )
         smc_state.normalised_weights = np.exp(smc_state.log_weights)
 
         return smc_state, Hbar, mu
 
 
 class MassMatrixAdaption:
-    def __init__(self, target, forward_kernel, lkernel, executor=SequentialExecutor(), rng=np.random.default_rng()):
+    def __init__(
+        self,
+        target,
+        forward_kernel,
+        lkernel,
+        executor=None,
+        rng=None,
+    ):
+        if executor is None:
+            executor = SequentialExecutor()
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
@@ -200,18 +252,36 @@ class MassMatrixAdaption:
 
     def adapt(self, smc_state):
         mean = self.executor.weighted_sum(smc_state.positions, smc_state.normalised_weights)
-        var = self.executor.weighted_sum(np.square(smc_state.positions - mean), smc_state.normalised_weights)
-        var = var[:smc_state.target.dim]
+        var = self.executor.weighted_sum(
+            np.square(smc_state.positions - mean), smc_state.normalised_weights
+        )
+        var = var[: smc_state.target.dim]
 
-        metric = 1 / var # set metric to 1/var
-        
+        metric = 1 / var  # set metric to 1/var
+
         # Set metric parameters where needed, i.e. in forwards proposal and for weight update eq.s
         self.forward_kernel.set_inv_metric(var)
-        self.forward_kernel.momentum_proposal = multivariate_normal(mean=np.zeros(self.target.dim), cov=np.diag(metric))
+        self.forward_kernel.momentum_proposal = multivariate_normal(
+            mean=np.zeros(self.target.dim), cov=np.diag(metric)
+        )
 
 
 class ParallelWindowedAdaption:
-    def __init__(self, target, forward_kernel, lkernel, recycling=NoRecycling(), executor=SequentialExecutor(), rng=np.random.default_rng()):
+    def __init__(
+        self,
+        target,
+        forward_kernel,
+        lkernel,
+        recycling=None,
+        executor=None,
+        rng=None,
+    ):
+        if recycling is None:
+            recycling = NoRecycling()
+        if executor is None:
+            executor = SequentialExecutor()
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
@@ -221,11 +291,15 @@ class ParallelWindowedAdaption:
 
         # Initialize the step size adaption and mass matrix adaption objects
         self.step_size_adaption = StepSizeAdaption(target, forward_kernel, lkernel, executor, rng)
-        self.mass_matrix_adaption = MassMatrixAdaption(target, forward_kernel, lkernel, executor, rng)
+        self.mass_matrix_adaption = MassMatrixAdaption(
+            target, forward_kernel, lkernel, executor, rng
+        )
 
         # Sampler components
         self.resample_method = MultinomialResampling(executor=self.executor, rng=self.rng)
-        self.weight_updater = WeightUpdater(self.target, self.forward_kernel, self.lkernel, self.executor)
+        self.weight_updater = WeightUpdater(
+            self.target, self.forward_kernel, self.lkernel, self.executor
+        )
 
     def adapt(self, smc_state, adaption_statistics):
         # Initialize progress bar
@@ -275,7 +349,9 @@ class ParallelWindowedAdaption:
             iterator.update(1)
 
         # Set final step size
-        final_step_size = np.ones(smc_state.num_particles_local) * self.executor.weighted_sum(self.forward_kernel.step_size, smc_state.normalised_weights)
+        final_step_size = np.ones(smc_state.num_particles_local) * self.executor.weighted_sum(
+            self.forward_kernel.step_size, smc_state.normalised_weights
+        )
         self.forward_kernel.set_step_size(final_step_size)
 
         return smc_state, self.forward_kernel, self.lkernel
@@ -285,7 +361,7 @@ class ParallelWindowedAdaption:
         Array_of_steps = []
 
         while_count = 1
-        while(Step_converged == False and while_count < MaxWindowRange):
+        while not Step_converged and while_count < MaxWindowRange:
             # Move samples
             smc_state = self.forward_kernel.propose(smc_state)
 
@@ -304,12 +380,24 @@ class ParallelWindowedAdaption:
             # Resample if needed
             ess = smc_state.ess
             if ess < 0.5 * smc_state.num_particles:
-                smc_state, Hbar, self.mu = self.step_size_adaption.resample_epsilon(smc_state, Hbar, self.mu)
+                smc_state, Hbar, self.mu = self.step_size_adaption.resample_epsilon(
+                    smc_state, Hbar, self.mu
+                )
 
-            Array_of_steps.append(self.executor.weighted_sum(self.forward_kernel.step_size, smc_state.normalised_weights))
+            Array_of_steps.append(
+                self.executor.weighted_sum(
+                    self.forward_kernel.step_size, smc_state.normalised_weights
+                )
+            )
             # print(Array_of_steps)
-            if while_count > WindowSize-1:
-                if(np.abs(np.std(Array_of_steps[-WindowSize:])/np.mean(Array_of_steps[-WindowSize:])) < Tol and ess > smc_state.num_particles / 2):
+            if while_count > WindowSize - 1:
+                if (
+                    np.abs(
+                        np.std(Array_of_steps[-WindowSize:]) / np.mean(Array_of_steps[-WindowSize:])
+                    )
+                    < Tol
+                    and ess > smc_state.num_particles / 2
+                ):
                     Step_converged = True
 
             while_count += 1

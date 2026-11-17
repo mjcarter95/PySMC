@@ -9,7 +9,7 @@ class NCRecycling(RecyclingBase):
     Recycle samples generated at all iterations of the SMC sampler using
     the normalising constant recycling scheme. See [1] for details.
 
-    [1] 
+    [1]
     """
 
     def calculate_constant(self, smc_state):

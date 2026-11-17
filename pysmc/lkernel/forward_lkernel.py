@@ -2,13 +2,14 @@ import autograd.numpy as np
 
 from pysmc.lkernel.base import LKernelBase
 
+
 class ForwardLKernel(LKernelBase):
     """Forward Kernel L Kernel
 
     The forward kernel approximation of the optimal L-kernel is
     presented in [1].
 
-    [1] Devlin, L., Carter, M. Horridge, P., Green, P. and Maskell, S (2024). The 
+    [1] Devlin, L., Carter, M. Horridge, P., Green, P. and Maskell, S (2024). The
     No-U-Turn Sampler as a Proposal Distribution in a Sequential Monte Carlo Sampler
     Without Accept/Reject. IEEE Signal Processing Letters, Vol. 31.
 
@@ -32,7 +33,9 @@ class ForwardLKernel(LKernelBase):
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
-        raise NotImplementedError("Random walk proposal not implemented for Forward Kernel L Kernel")
+        raise NotImplementedError(
+            "Random walk proposal not implemented for Forward Kernel L Kernel"
+        )
 
     def calculate_hmc(self, smc_state):
         """

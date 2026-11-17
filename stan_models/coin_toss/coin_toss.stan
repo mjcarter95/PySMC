@@ -1,6 +1,6 @@
 data {
-	int y1[20];
-	int y2[20];
+	array[20] int y1;
+	array[20] int y2;
 }
  
  parameters {

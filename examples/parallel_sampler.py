@@ -1,13 +1,12 @@
 import autograd.numpy as np
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
-from time import time
 
 from pysmc import MCMCSampler, SMCSampler
 from pysmc.executor.mpi import MPIExecutor
 
 
-class Target():
+class Target:
     def __init__(self, dim, mean, cov):
         self.mean = mean
         self.cov = cov
@@ -22,13 +21,19 @@ class Target():
 
 
 def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_variance):
-    mse = lambda x, y: np.mean((x - y)**2)
+    def mse(x, y):
+        return np.mean((x - y) ** 2)
+
     smc_state, smc_statistics = sampler.run(num_samples, num_steps, verbose=True)
     if smc_state.executor.rank == 0:
         print(f"Time taken: {smc_statistics.run_time:.5f}s")
-        print(f"Mean: {smc_statistics.mean_estimate[-1]}, MSE: {mse(smc_statistics.mean_estimate[-1], true_mean)}")
-        print(f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.variance_estimate[-1]), np.sqrt(true_variance))}")
-        print("-"*50, end="\n\n")
+        print(
+            f"Mean: {smc_statistics.mean_estimate[-1]}, MSE: {mse(smc_statistics.mean_estimate[-1], true_mean)}"
+        )
+        print(
+            f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.variance_estimate[-1]), np.sqrt(true_variance))}"
+        )
+        print("-" * 50, end="\n\n")
 
 
 def main():
@@ -48,14 +53,18 @@ def main():
     if executor.rank == 0:
         print("Parallel MCMC Sampler")
     proposal_args = {"step_size": 0.2}
-    sampler = MCMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=executor)
+    sampler = MCMCSampler(
+        target=target, proposal="nuts", proposal_args=proposal_args, executor=executor
+    )
     sample_and_estimate(target, sampler, num_samples, num_steps, mean, 1.0)
 
     # Sample from target distribution using parallel SMC sampler
     if executor.rank == 0:
         print("Parallel SMC Sampler")
     proposal_args = {"step_size": 0.2}
-    sampler = SMCSampler(target=target, proposal="nuts", proposal_args=proposal_args, executor=executor)
+    sampler = SMCSampler(
+        target=target, proposal="nuts", proposal_args=proposal_args, executor=executor
+    )
     sample_and_estimate(target, sampler, num_samples, num_steps, mean, 1.0)
 
 

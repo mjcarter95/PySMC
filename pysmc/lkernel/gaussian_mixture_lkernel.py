@@ -1,16 +1,15 @@
 import autograd.numpy as np
-from sklearn.mixture import GaussianMixture as GMM_sk
-from scipy.stats import multivariate_normal as Normal_PDF
 from numpy.linalg import pinv
+from scipy.stats import multivariate_normal as Normal_PDF
+from sklearn.mixture import GaussianMixture as GMM_sk
 
 try:
-    from mpi4py import MPI
+    from mpi4py import MPI  # noqa: F401
 
     mpi4py_installed = True
 except ImportError:
     mpi4py_installed = False
 
-from pysmc.utils import log_sum_exp, mpi_weighted_mean_covar
 from pysmc.lkernel.base import LKernelBase
 
 
@@ -30,11 +29,7 @@ class GaussianMixtureApproxLKernel(LKernelBase):
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self,
-                 target,
-                 N: int,
-                 n_components: int = 2,
-                 comm=None):
+    def __init__(self, target, N: int, n_components: int = 2, comm=None):
         self.D = target.dim
         self.N = N
         self.comm = comm
@@ -61,7 +56,9 @@ class GaussianMixtureApproxLKernel(LKernelBase):
         if self.comm.Get_rank() == 0:
             X_all = np.concatenate(X_all, axis=0)
             # Fit Gaussian Mixture Model
-            gmm = GMM_sk(n_components=self.n_components, max_iter=500, tol=1e-4, init_params='k-means++')
+            gmm = GMM_sk(
+                n_components=self.n_components, max_iter=500, tol=1e-4, init_params="k-means++"
+            )
             gmm.fit(X_all)
             means = gmm.means_
             covariances = gmm.covariances_
@@ -93,16 +90,15 @@ class GaussianMixtureApproxLKernel(LKernelBase):
 
         for c in range(self.n_components):
             # Split mean into individual components
-            mu_11, mu_22 = means[c][0:D1], means[c][D1:D1 + D2]
+            mu_11, mu_22 = means[c][0:D1], means[c][D1 : D1 + D2]
 
             # Split covariance matrix into individual components
-            (Sigma_11,
-             Sigma_12,
-             Sigma_21,
-             Sigma_22) = (covariances[c][0:D1, 0:D1],
-                          covariances[c][0:D1, D1:D1 + D2],
-                          covariances[c][D1:D1 + D2, 0:D1],
-                          covariances[c][D1:D1 + D2, D1:D1 + D2])
+            (Sigma_11, Sigma_12, Sigma_21, Sigma_22) = (
+                covariances[c][0:D1, 0:D1],
+                covariances[c][0:D1, D1 : D1 + D2],
+                covariances[c][D1 : D1 + D2, 0:D1],
+                covariances[c][D1 : D1 + D2, D1 : D1 + D2],
+            )
 
             mu_11_list.append(mu_11)
             mu_22_list.append(mu_22)
@@ -131,10 +127,14 @@ class GaussianMixtureApproxLKernel(LKernelBase):
             # - - - - - Find Gaussian components of p(x1 | x2) - - - -
             pdf = 0.0
             for c in range(self.n_components):
-                mu = mu_11_list[c] + Sigma_12_list[c] @ pinv(Sigma_22_list[c]) @ (x2 - mu_22_list[c])
-                Sigma = Sigma_11_list[c] - Sigma_12_list[c] @ pinv(Sigma_22_list[c]) @ Sigma_21_list[c]
+                mu = mu_11_list[c] + Sigma_12_list[c] @ pinv(Sigma_22_list[c]) @ (
+                    x2 - mu_22_list[c]
+                )
+                Sigma = (
+                    Sigma_11_list[c] - Sigma_12_list[c] @ pinv(Sigma_22_list[c]) @ Sigma_21_list[c]
+                )
                 # Calculate pdf, p(x1 | x2)
-                pdf += (weights_1_2[c] * Normal_PDF(mean=mu, cov=Sigma).pdf(x1))
+                pdf += weights_1_2[c] * Normal_PDF(mean=mu, cov=Sigma).pdf(x1)
             lkernel_logpdf[i] = np.log(pdf)
 
         return lkernel_logpdf  # type: ignore

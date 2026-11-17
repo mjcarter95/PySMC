@@ -1,4 +1,4 @@
-import autograd.numpy as np
+import numpy as np
 
 from pysmc.recycling.base import RecyclingBase
 
@@ -6,10 +6,22 @@ from pysmc.recycling.base import RecyclingBase
 class CESSRecycling(RecyclingBase):
     """Conditional Effective Sample Size Recycling
 
-    Recycle samples generated at all iterations of the SMC sampler using
-    the conditional effective sample size (CESS) recycling scheme. See [1] for details.
+    Recycle samples generated at all iterations of the SMC sampler, weighting the estimate from
+    iteration n by the conditional effective sample size (CESS) of its incremental weights [1]:
 
-    [1] 
+        CESS_n = N (sum_i W_{n-1}^i w_n^i)^2 / sum_i W_{n-1}^i (w_n^i)^2,
+
+    where W_{n-1} are the normalised weights after resampling at iteration n-1 and w_n the
+    incremental weights. Since W_n^i ∝ W_{n-1}^i w_n^i, this simplifies to
+
+        CESS_n = N / sum_i (W_n^i)^2 / W_{n-1}^i,
+
+    which only needs the normalised weights and is invariant to the scale of w_n. When the
+    previous weights are uniform (e.g. after resampling) the CESS equals the ESS.
+
+    [1] Zhou, Y., Johansen, A. M. and Aston, J. A. D. (2016). Toward automatic model comparison:
+    an adaptive sequential Monte Carlo approach. Journal of Computational and Graphical
+    Statistics, 25(3), 701-726.
     """
 
     def calculate_constant(self, smc_state):
@@ -18,35 +30,19 @@ class CESSRecycling(RecyclingBase):
             Calculate the CESS recycling constant.
 
         Args:
-            wn: Normalised importance weights.
-            wn_old: Normalised importance weights from the previous iteration.
+            smc_state: SMC state holding the current (`normalised_weights`) and previous
+                (`normalised_weights_old`) normalised importance weights.
 
         Returns:
-            ess_constant: Constant used in the ESS recycling scheme.
+            smc_state: SMC state with `recycling_constant` set to the CESS.
         """
 
-        index = ~np.isneginf(smc_state.log_weights)
+        weights = smc_state.normalised_weights
+        weights_old = smc_state.normalised_weights_old
 
-        if smc_state.k == 0:
-            smc_state.recycling_constant = (
-                1 / self.executor.reduce(
-                    self.executor.sum(np.square(smc_state.normalised_weights))
-                )
-            )
-
-        else:
-            numerator = self.executor.reduce(
-                np.square(
-                    self.executor.sum(
-                        smc_state.normalised_weights_old[index] * np.exp(smc_state.log_weights[index])
-                    )
-                )
-            )
-            denominator = self.executor.reduce(
-                self.executor.sum(
-                    np.square(smc_state.normalised_weights_old[index])
-                    * np.square(np.exp(smc_state.log_weights[index]))
-                )
-            )
+        # Particles with zero previous weight also have zero current weight, so contribute 0.
+        index = weights_old > 0
+        denominator = self.executor.reduce(np.sum(np.square(weights[index]) / weights_old[index]))
+        smc_state.recycling_constant = smc_state.num_particles / denominator
 
         return smc_state

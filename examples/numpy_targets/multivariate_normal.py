@@ -3,18 +3,17 @@ from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 from scipy.stats import multivariate_normal
 
-from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import HMCProposal
+from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.nuts import NUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
 from pysmc.smc_sampler_rw import RWSMCSampler
-from pysmc.tempering.adaptive_tempering import AdaptiveTempering
 
 
-class Target():
+class Target:
     def __init__(self, dim, mean, cov):
         self.mean = mean
         self.cov = cov
@@ -29,7 +28,7 @@ class Target():
 
 
 def main():
-    N = 2 ** 6
+    N = 2**6
     K = 100
     dim = 10
     num_steps = 5
@@ -37,10 +36,9 @@ def main():
 
     target = Target(
         dim=dim,
-        mean=np.ones(dim)*8,
+        mean=np.ones(dim) * 8,
         cov=np.eye(dim),
     )
-
 
     sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
     momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
