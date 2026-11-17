@@ -56,7 +56,8 @@ Issues = "https://github.com/mjcarter95/PySMC/issues"
 
 [dependency-groups]
 test = ["pytest>=8"]
-lint = ["ruff>=0.15"]
+# Keep in sync with the ruff version pinned in .github/workflows/tests.yml
+lint = ["ruff==0.17.5"]
 dev = [{ include-group = "test" }, { include-group = "lint" }]
 
 [tool.hatch.build.targets.wheel]

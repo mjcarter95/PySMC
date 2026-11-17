@@ -18,9 +18,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/ruff-action@v3
         with:
+          version: "0.17.5"
           args: check --output-format github
       - uses: astral-sh/ruff-action@v3
         with:
+          version: "0.17.5"
           args: format --check --diff
 
   test:
