@@ -94,15 +94,15 @@ def create_proposal(
 def create_lkernel(
     lkernel: str,
     forward_kernel: ProposalBase,
-    exector=None,
+    executor=None,
 ) -> LKernelBase:
-    if exector is None:
-        exector = SequentialExecutor()
+    if executor is None:
+        executor = SequentialExecutor()
     available_lkernels = ["reverse_proposal", "gaussian_approximation"]
     if lkernel == "reverse_proposal":
         return ForwardLKernel(forward_kernel=forward_kernel)
     elif lkernel == "gaussian_approximation":
-        return GaussianApproxLKernel(executor=exector)
+        return GaussianApproxLKernel(executor=executor)
     else:
         raise ValueError(
             f"Invalid L-kernel, available L-kernels are: {', '.join(available_lkernels)}."
@@ -114,7 +114,7 @@ def create_recycling(recycling_scheme: str, executor=None) -> RecyclingBase:
         executor = SequentialExecutor()
     available_recycling_schemes = ["none", "ess", "cess", "nc", "bnc"]
     if recycling_scheme == "none":
-        return NoRecycling()
+        return NoRecycling(executor=executor)
     elif recycling_scheme == "ess":
         return ESSRecycling(executor=executor)
     elif recycling_scheme == "cess":
@@ -196,8 +196,7 @@ class MCMCSampler(BaseAPI):
         executor=None,
         seed: int | None = None,
     ) -> None:
-        if proposal_args is None:
-            proposal_args = {}
+        proposal_args = {} if proposal_args is None else dict(proposal_args)
         if executor is None:
             executor = SequentialExecutor()
         self.target = target
@@ -253,8 +252,7 @@ class SMCSampler(BaseAPI):
         executor=None,
         seed: int | None = None,
     ) -> None:
-        if proposal_args is None:
-            proposal_args = {}
+        proposal_args = {} if proposal_args is None else dict(proposal_args)
         if executor is None:
             executor = SequentialExecutor()
         self.target = target
@@ -266,10 +264,10 @@ class SMCSampler(BaseAPI):
         forward_kernel = create_proposal(proposal, target, proposal_args)
 
         # Create L-kernel
-        lkernel = create_lkernel(lkernel, forward_kernel)
+        lkernel = create_lkernel(lkernel, forward_kernel, executor)
 
         # Create recycling scheme
-        recycling = create_recycling(recycling_scheme)
+        recycling = create_recycling(recycling_scheme, executor)
 
         # Create sampler API
         self.api = SamplerAPI(
@@ -323,7 +321,7 @@ class AdaptiveSMCSampler(BaseAPI):
         forward_kernel = create_proposal("nuts", target, proposal_args)
 
         # Create L-kernel
-        lkernel = create_lkernel(lkernel, forward_kernel)
+        lkernel = create_lkernel(lkernel, forward_kernel, executor)
 
         # Create recycling scheme
         self.recycling = create_recycling(recycling_scheme, executor)
@@ -382,8 +380,7 @@ class TemperedSMCSampler(BaseAPI):
         executor=None,
         seed: int | None = None,
     ) -> None:
-        if proposal_args is None:
-            proposal_args = {}
+        proposal_args = {} if proposal_args is None else dict(proposal_args)
         if executor is None:
             executor = SequentialExecutor()
         if not isinstance(executor, SequentialExecutor):
