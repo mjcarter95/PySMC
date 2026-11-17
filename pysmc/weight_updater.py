@@ -3,7 +3,7 @@ from pysmc.importance_sampling import normalise_weights
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
-from pysmc.proposal.rw import RWProposal
+from pysmc.proposal.rw import UnadjustedRWProposal
 
 
 class WeightUpdater:
@@ -38,7 +38,7 @@ class WeightUpdater:
 
     def lkernel_update(self, smc_state):
         """Log densities of the L-kernel and the forward proposal for the latest move."""
-        if isinstance(self.proposal, RWProposal):
+        if isinstance(self.proposal, UnadjustedRWProposal):
             lkernel_lpdf = self.lkernel.calculate_rw(smc_state)
         else:
             lkernel_lpdf = self.lkernel.calculate_hmc(smc_state)

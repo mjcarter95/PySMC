@@ -6,7 +6,7 @@ from sklearn.linear_model import LogisticRegression
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.nuts import NUTSProposal
+from pysmc.proposal.nuts import UnadjustedNUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
@@ -229,7 +229,7 @@ def main():
     # plt.scatter(X_test[:,0], X_test[:,1], c = hmc_preds == np.argmax(y_test, axis=1), alpha = .8, s = 50)
     # plt.savefig("multi_logistic_regression_boundary_hmc.png")
 
-    forward_kernel = NUTSProposal(
+    forward_kernel = UnadjustedNUTSProposal(
         target=model,
         momentum_proposal=momentum_proposal,
         integrator=integrator,

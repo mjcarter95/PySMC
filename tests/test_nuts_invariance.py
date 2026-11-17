@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy.stats import multivariate_normal
 
-from pysmc.proposal.nuts import NUTSProposal, NUTSProposalAcceptReject
+from pysmc.proposal.nuts import NUTSProposal, UnadjustedNUTSProposal
 from pysmc.state import SMCState
 
 MEAN = np.array([0.5, -1.0])
@@ -24,7 +24,7 @@ class Gaussian:
         return -phi * (np.asarray(x) - MEAN) @ PRECISION
 
 
-@pytest.mark.parametrize("cls", [NUTSProposal, NUTSProposalAcceptReject])
+@pytest.mark.parametrize("cls", [UnadjustedNUTSProposal, NUTSProposal])
 def test_one_nuts_move_preserves_exact_draws_from_the_target(cls):
     rng = np.random.default_rng(0)
     target = Gaussian()

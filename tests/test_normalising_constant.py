@@ -9,7 +9,7 @@ from pysmc.adaption.parallel_windowed_adaption import StepSizeAdaption
 from pysmc.importance_sampling import normalise_weights
 from pysmc.initialise.gaussian import GaussianInitialiser
 from pysmc.initialise.tempered import TemperedInitialiser
-from pysmc.proposal.nuts import NUTSProposal
+from pysmc.proposal.nuts import UnadjustedNUTSProposal
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.state import SMCState
 from pysmc.tempered_smc_sampler import TemperedSMCSampler
@@ -68,7 +68,7 @@ def resample_with_multinomial(state):
 
 def resample_with_step_size_adaption(state):
     target = state.target
-    proposal = NUTSProposal(target, multivariate_normal(np.zeros(DIM), np.eye(DIM)), 0.5)
+    proposal = UnadjustedNUTSProposal(target, multivariate_normal(np.zeros(DIM), np.eye(DIM)), 0.5)
     proposal.step_size = np.full(state.num_particles, 0.5)
     adaption = StepSizeAdaption(target, proposal, None, rng=np.random.default_rng(1))
     zeros = np.zeros(state.num_particles)

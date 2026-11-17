@@ -13,7 +13,7 @@ from pysmc.model.bridgestan import StanModel
 from pysmc.postprocessing.ess_tempering import estimate_and_recycle
 from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.nuts import NUTSProposal
+from pysmc.proposal.nuts import UnadjustedNUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.bnc import BNCRecycling
 from pysmc.recycling.cess import CESSRecycling
@@ -281,7 +281,7 @@ def main(args, comm, my_rank):
                 elif hyperparam[6] == "nuts":
                     integrator = LeapfrogIntegrator(target=target, step_size=args.step_size)
 
-                    forward_kernel = NUTSProposal(
+                    forward_kernel = UnadjustedNUTSProposal(
                         target=target,
                         momentum_proposal=momentum_proposal,
                         integrator=integrator,

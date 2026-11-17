@@ -6,7 +6,7 @@ from scipy.stats import multivariate_normal
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.nuts import NUTSProposal
+from pysmc.proposal.nuts import UnadjustedNUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
@@ -94,7 +94,7 @@ def main():
     print("HMC Mean: ", hmc_smcs.recycled_mean_estimate[-1])
     print("HMC SD: ", np.sqrt(hmc_smcs.recycled_variance_estimate[-1]))
 
-    forward_kernel = NUTSProposal(
+    forward_kernel = UnadjustedNUTSProposal(
         target=target,
         momentum_proposal=momentum_proposal,
         integrator=integrator,

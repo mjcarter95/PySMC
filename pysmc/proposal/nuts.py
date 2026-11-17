@@ -15,7 +15,7 @@ CURRENTLY RUNS SEQUENTIALLY AND IS NOT VECTORISED.
 """
 
 
-class NUTSProposal(ProposalBase):
+class UnadjustedNUTSProposal(ProposalBase):
     """Hamiltonian Monte Carlo Proposal
 
     Propagate samples using a Hamiltonian Monte Carlo (HMC) proposal. HMC propagates
@@ -341,7 +341,7 @@ class NUTSProposal(ProposalBase):
         self.step_size = step_size
 
 
-class NUTSProposalAcceptReject(NUTSProposal):
+class NUTSProposal(UnadjustedNUTSProposal):
     """NUTS used as a pi-invariant MCMC kernel.
 
     NUTS already leaves the target invariant: it chooses among the trajectory points by slice

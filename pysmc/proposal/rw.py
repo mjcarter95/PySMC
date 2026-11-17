@@ -6,10 +6,12 @@ from pysmc.proposal.utils import rw_accept_reject
 from pysmc.state import SMCState
 
 
-class RWProposal(ProposalBase):
-    """Random Walk Proposal
+class UnadjustedRWProposal(ProposalBase):
+    """Unadjusted Gaussian random-walk proposal
 
-    Propagate samples using a Gaussian random walk proposal.
+    Propagate samples with a Gaussian random walk and no accept/reject step. The move does not
+    leave the target invariant on its own; use it with an L-kernel that corrects through the
+    importance weights. For the Metropolis-adjusted version, see :class:`RWProposal`.
 
     Attributes:
         D: Dimensionality of the system.
@@ -71,7 +73,13 @@ class RWProposal(ProposalBase):
         return self._dist.logpdf(smc_state.positions - smc_state.positions_old)
 
 
-class RWProposalAcceptReject(RWProposal):
+class RWProposal(UnadjustedRWProposal):
+    """Gaussian random-walk proposal with a Metropolis accept/reject step.
+
+    Accepts or rejects each random-walk move so that it leaves pi_phi invariant. Use it as an
+    MCMC kernel, e.g. with the asymptotic L-kernel.
+    """
+
     def __init__(self, target, cov: float = 1.0, rng=None):
         if rng is None:
             rng = np.random.default_rng()

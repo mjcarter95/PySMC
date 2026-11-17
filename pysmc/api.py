@@ -18,11 +18,11 @@ from pysmc.lkernel import AsymptoticLKernel, ForwardLKernel, GaussianApproxLKern
 from pysmc.proposal import (
     HMCProposal,
     NUTSProposal,
-    NUTSProposalAcceptReject,
     ProposalBase,
     RWProposal,
-    RWProposalAcceptReject,
     UnadjustedHMCProposal,
+    UnadjustedNUTSProposal,
+    UnadjustedRWProposal,
 )
 from pysmc.recycling import (
     BNCRecycling,
@@ -70,9 +70,9 @@ def create_proposal(
         proposal_args = {**DEFAULT_PROPOSAL_ARGS[proposal], **(proposal_args or {})}
     if proposal == "rw":
         if accept_reject:
-            return RWProposalAcceptReject(target=target, **proposal_args)
-        else:
             return RWProposal(target=target, **proposal_args)
+        else:
+            return UnadjustedRWProposal(target=target, **proposal_args)
     elif proposal == "hmc":
         momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
         if accept_reject:
@@ -84,11 +84,11 @@ def create_proposal(
     elif proposal == "nuts":
         momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
         if accept_reject:
-            return NUTSProposalAcceptReject(
+            return NUTSProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
+        else:
+            return UnadjustedNUTSProposal(
                 target=target, momentum_proposal=momentum_proposal, **proposal_args
             )
-        else:
-            return NUTSProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
     else:
         raise ValueError(
             f"Invalid proposal, available proposals are: {', '.join(available_proposals)}."
