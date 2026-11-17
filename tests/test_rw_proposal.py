@@ -1,7 +1,7 @@
 import numpy as np
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
+from pysmc.proposal.rw import RWProposal, UnadjustedRWProposal
 from pysmc.state import SMCState
 
 
@@ -32,6 +32,6 @@ def test_rw_proposes_one_move_per_local_particle():
     state.positions_old = state.positions.copy()
     state.log_pdfs_old = state.log_pdfs.copy()
 
-    for proposal in (RWProposal(target, rng=rng), RWProposalAcceptReject(target, rng=rng)):
+    for proposal in (UnadjustedRWProposal(target, rng=rng), RWProposal(target, rng=rng)):
         proposed = proposal.propose(state)
         assert proposed.positions.shape == (4, 2)

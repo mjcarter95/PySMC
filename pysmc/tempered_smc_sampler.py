@@ -97,17 +97,21 @@ class TemperedSMCSampler:
         return smc_states if record_states else smc_states[-1], smc_statistics
 
     def step(self, k, smc_statistics, smc_state):
+        # Update temperature: phi_old <- phi_{k-1}, phi <- phi_k
+        smc_state = self.tempering.calculate_phi(smc_state)
+
+        # Reweight the current particles from pi_{phi_{k-1}} to pi_{phi_k}
+        smc_state = self.weight_updater.update(smc_state)
+
+        # The move below targets pi_{phi_k}, so evaluate the particles at that temperature
+        smc_state.log_pdfs = self.target.logpdf(smc_state.positions, phi=smc_state.phi)
+        smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
+
         # Resample if needed
         smc_state = self.resample_method.resample_if_required(smc_state)
 
-        # Propose new particles
+        # Move the particles with a pi_{phi_k}-invariant kernel
         smc_state = self.forward_kernel.propose(smc_state)
-
-        # Update temperature
-        smc_state = self.tempering.calculate_phi(smc_state)
-
-        # Update weights
-        smc_state = self.weight_updater.update(smc_state)
 
         # Estimate moments and diagnostics
         smc_statistics.update(k, smc_state)

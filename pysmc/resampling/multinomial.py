@@ -3,7 +3,7 @@ import warnings
 import autograd.numpy as np
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.resampling.base import ResamplingBase
+from pysmc.resampling.base import ResamplingBase, reset_weights_after_resampling
 from pysmc.state import SMCState
 
 try:
@@ -38,13 +38,7 @@ class MultinomialResampling(ResamplingBase):
         smc_state.momenta = smc_state.momenta[resampled_indices]
         smc_state.log_pdfs = smc_state.log_pdfs[resampled_indices]
         smc_state.log_pdf_grads = smc_state.log_pdf_grads[resampled_indices]
-        smc_state.log_weights = np.log(np.ones(smc_state.num_particles_local)) - np.log(
-            smc_state.num_particles
-        )
-        smc_state.log_normalising_constant = 1.0
-        smc_state.normalised_weights = np.full(
-            smc_state.num_particles_local, 1 / smc_state.num_particles
-        )
+        smc_state = reset_weights_after_resampling(smc_state)
 
         return smc_state
 
@@ -104,12 +98,6 @@ class MultinomialResampling(ResamplingBase):
         )
 
         # Set weights
-        smc_state.log_weights = np.log(np.ones(smc_state.num_particles_local)) - np.log(
-            smc_state.num_particles
-        )
-        smc_state.log_normalising_constant = 1.0
-        smc_state.normalised_weights = np.full(
-            smc_state.num_particles_local, 1 / smc_state.num_particles
-        )
+        smc_state = reset_weights_after_resampling(smc_state)
 
         return smc_state

@@ -6,7 +6,7 @@ from sklearn.linear_model import LogisticRegression
 
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.nuts import NUTSProposal
+from pysmc.proposal.nuts import UnadjustedNUTSProposal
 from pysmc.proposal.random_walk import RandomWalkProposal
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.smc_sampler_hmc import HMCSMCSampler
@@ -139,7 +139,7 @@ def main():
     )
     plt.savefig("logistic_regression_boundary_rw.png")
 
-    forward_kernel = NUTSProposal(
+    forward_kernel = UnadjustedNUTSProposal(
         target=model,
         momentum_proposal=momentum_proposal,
         integrator=integrator,

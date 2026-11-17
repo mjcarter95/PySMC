@@ -1,7 +1,7 @@
 import autograd.numpy as np
+from scipy.stats import multivariate_normal
 
 from pysmc.proposal.base import ProposalBase
-from pysmc.proposal.utils import hmc_accept_reject
 
 MAX_TREE_DEPTH = 10
 
@@ -15,7 +15,7 @@ CURRENTLY RUNS SEQUENTIALLY AND IS NOT VECTORISED.
 """
 
 
-class NUTSProposal(ProposalBase):
+class UnadjustedNUTSProposal(ProposalBase):
     """Hamiltonian Monte Carlo Proposal
 
     Propagate samples using a Hamiltonian Monte Carlo (HMC) proposal. HMC propagates
@@ -307,55 +307,46 @@ class NUTSProposal(ProposalBase):
         return x, r, grad_x
 
     def logpdf(self, smc_state):
-        """
-        Description:
-            Calculate the log probability of the forward kernel.
+        """Log density of the forward kernel for the latest move: log N(r0; 0, M).
+
+        The move is deterministic given the starting momentum r0, so its density is that of r0.
+        ``propose`` writes r0 into ``smc_state.momenta`` before calling ``update_samples``, which
+        moves it into ``momenta_old`` and stores the end-of-trajectory momentum r' in
+        ``momenta``. The forward L-kernel evaluates log N(-r'; 0, M) from ``momenta``.
 
         Args:
-            v: Particle velocities.
+            smc_state: State after ``propose``.
 
         Returns:
-            log_prob: Log probability of the forward kernel.
+            Log density of r0 under the momentum distribution, one value per particle.
         """
 
         return self.momentum_proposal.logpdf(smc_state.momenta_old)
 
-    def set_inv_metric(self, diag_elements_as_array):
-        self.inv_metric = diag_elements_as_array
+    def set_metric(self, inv_metric):
+        """Set the diagonal inverse metric M^-1 and the matching momentum distribution N(0, M).
+
+        The kinetic energy (1/2) r^T M^-1 r and the momentum distribution must use the same M,
+        so they are always updated together.
+
+        Args:
+            inv_metric: Diagonal of M^-1, one value per dimension.
+        """
+        self.inv_metric = np.asarray(inv_metric)
+        self.momentum_proposal = multivariate_normal(
+            mean=np.zeros(self.target.dim), cov=np.diag(1 / self.inv_metric)
+        )
 
     def set_step_size(self, step_size):
         self.step_size = step_size
 
 
-class NUTSProposalAcceptReject(NUTSProposal):
-    def __init__(
-        self,
-        target,
-        momentum_proposal,
-        step_size: float,
-        rng=None,
-    ):
-        if rng is None:
-            rng = np.random.default_rng()
-        super().__init__(target, momentum_proposal, step_size, rng)
+class NUTSProposal(UnadjustedNUTSProposal):
+    """NUTS used as a pi-invariant MCMC kernel.
 
-    def propose(self, smc_state):
-        smc_state = super().propose(smc_state)
-
-        accepted = hmc_accept_reject(
-            smc_state,
-            rng=self.rng,
-        )
-
-        smc_state.positions = np.where(
-            accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old
-        )
-        smc_state.momenta = np.where(
-            accepted[:, np.newaxis], smc_state.momenta, smc_state.momenta_old
-        )
-        smc_state.log_pdfs = np.where(accepted, smc_state.log_pdfs, smc_state.log_pdfs_old)
-        smc_state.log_pdf_grads = np.where(
-            accepted[:, np.newaxis], smc_state.log_pdf_grads, smc_state.log_pdf_grads_old
-        )
-
-        return smc_state
+    NUTS already leaves the target invariant: it chooses among the trajectory points by slice
+    sampling (Hoffman & Gelman, Algorithm 3). An extra HMC-style accept/reject step on the
+    returned point is not a valid Metropolis-Hastings correction for NUTS and breaks that
+    invariance, so this class applies the plain NUTS move. It is kept so that samplers can
+    select NUTS as an accept/reject (MCMC) kernel, paired with the asymptotic L-kernel.
+    """

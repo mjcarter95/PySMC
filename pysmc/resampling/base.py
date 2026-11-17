@@ -4,6 +4,24 @@ from pysmc.executor.sequential import SequentialExecutor
 from pysmc.state import SMCState
 
 
+def reset_weights_after_resampling(smc_state) -> SMCState:
+    """Give every particle weight 1/N after resampling, keeping the normalising-constant estimate.
+
+    The stored log weights follow the convention ``logsumexp(log_weights) = log Z_hat``. After
+    resampling each particle carries an equal share of Z_hat, so
+    ``log_weights = log Z_hat - log N``, and later incremental weights keep accumulating the
+    estimate.
+    """
+    smc_state.log_weights = np.full(
+        smc_state.num_particles_local,
+        smc_state.log_normalising_constant - np.log(smc_state.num_particles),
+    )
+    smc_state.normalised_weights = np.full(
+        smc_state.num_particles_local, 1 / smc_state.num_particles
+    )
+    return smc_state
+
+
 class ResamplingBase:
     def __init__(self, resampling_threshold=0.5, executor=None, rng=None):
         if executor is None:

@@ -1,14 +1,14 @@
 from .base import ProposalBase
-from .hmc import HMCProposal, HMCProposalAcceptReject
-from .nuts import NUTSProposal, NUTSProposalAcceptReject
-from .rw import RWProposal, RWProposalAcceptReject
+from .hmc import HMCProposal, UnadjustedHMCProposal
+from .nuts import NUTSProposal, UnadjustedNUTSProposal
+from .rw import RWProposal, UnadjustedRWProposal
 
 __all__ = [
     "ProposalBase",
+    "UnadjustedRWProposal",
     "RWProposal",
-    "RWProposalAcceptReject",
+    "UnadjustedHMCProposal",
     "HMCProposal",
-    "HMCProposalAcceptReject",
+    "UnadjustedNUTSProposal",
     "NUTSProposal",
-    "NUTSProposalAcceptReject",
 ]

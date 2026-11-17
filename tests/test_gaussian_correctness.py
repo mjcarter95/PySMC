@@ -29,9 +29,10 @@ from pysmc.initialise.gaussian import GaussianInitialiser
 from pysmc.initialise.tempered import TemperedInitialiser
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.hmc import HMCProposal, HMCProposalAcceptReject
-from pysmc.proposal.nuts import NUTSProposal, NUTSProposalAcceptReject
-from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
+from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
+from pysmc.proposal.hmc import HMCProposal, UnadjustedHMCProposal
+from pysmc.proposal.nuts import NUTSProposal, UnadjustedNUTSProposal
+from pysmc.proposal.rw import RWProposal, UnadjustedRWProposal
 from pysmc.smc_sampler import SMCSampler, SMCStatistics
 from pysmc.tempered_smc_sampler import TemperedSMCSampler, TemperedSMCStatistics
 from pysmc.tempering import LinearTempering
@@ -114,12 +115,16 @@ class Case:
     num_particles: int
     num_iters: int
     num_replicates: int
+    # L-kernel for fixed-target runs without accept/reject: "forward" (reverse proposal) or
+    # "gaussian" (Gaussian approximation to the optimal L-kernel).
+    lkernel: str = "forward"
 
     @property
     def id(self):
         kind = "tempered" if self.tempered else "fixed"
         ar = "ar" if self.accept_reject else "no-ar"
-        return f"{kind}-{self.proposal}-{ar}"
+        suffix = "" if self.lkernel == "forward" else f"-{self.lkernel}-lkernel"
+        return f"{kind}-{self.proposal}-{ar}{suffix}"
 
 
 PROPOSAL_ARGS = {
@@ -132,13 +137,13 @@ PROPOSAL_ARGS = {
 def make_proposal(case, target, rng):
     args = {**PROPOSAL_ARGS[case.proposal], "rng": rng}
     if case.proposal == "rw":
-        cls = RWProposalAcceptReject if case.accept_reject else RWProposal
+        cls = RWProposal if case.accept_reject else UnadjustedRWProposal
         return cls(target, **args)
     momentum = multivariate_normal(np.zeros(DIM), np.eye(DIM))
     if case.proposal == "hmc":
-        cls = HMCProposalAcceptReject if case.accept_reject else HMCProposal
+        cls = HMCProposal if case.accept_reject else UnadjustedHMCProposal
     else:
-        cls = NUTSProposalAcceptReject if case.accept_reject else NUTSProposal
+        cls = NUTSProposal if case.accept_reject else UnadjustedNUTSProposal
     return cls(target, momentum, **args)
 
 
@@ -146,9 +151,10 @@ def run_once(case, seed):
     """Run one complete sampler and return its final (mean, variance, log normalising constant).
 
     Fixed-target samplers start from importance sampling with the N(0, I) initialiser. Without
-    accept/reject they use the forward-proposal L-kernel; with accept/reject the proposal is a
-    pi-invariant MCMC kernel and they use the asymptotically optimal L-kernel. Tempered samplers
-    use accept/reject proposals with a linear schedule from the prior to the posterior.
+    accept/reject they use the case's L-kernel (the reverse proposal by default); with
+    accept/reject the proposal is a pi-invariant MCMC kernel and they use the asymptotically
+    optimal L-kernel. Tempered samplers use accept/reject proposals with a linear schedule from
+    the prior to the posterior.
     """
     rng = np.random.default_rng(seed)
     target = GaussianPosterior()
@@ -160,7 +166,12 @@ def run_once(case, seed):
         state = TemperedInitialiser(target, proposal, rng=rng).init(n, k, sampler)
         _, stats = sampler.sample(state, TemperedSMCStatistics(n, k, DIM, sampler.executor), k)
     else:
-        lkernel = AsymptoticLKernel() if case.accept_reject else ForwardLKernel(proposal)
+        if case.accept_reject:
+            lkernel = AsymptoticLKernel()
+        elif case.lkernel == "gaussian":
+            lkernel = GaussianApproxLKernel()
+        else:
+            lkernel = ForwardLKernel(proposal)
         sampler = SMCSampler(target, proposal, lkernel, rng=rng)
         state = GaussianInitialiser(target, proposal, rng=rng).init(n)
         state.num_iters = k
@@ -205,9 +216,14 @@ def assert_unbiased(samples, truth, quantity):
 # --- Cases and known failures ------------------------------------------------------------------
 
 FIXED_CASES = [
-    # Weight degeneracy makes single runs noisy and heavy-tailed (per-run SD of the mean ~0.12,
-    # not shrinking with N), so many replicates are needed for power. Runs are cheap.
+    # With the reverse-proposal L-kernel, single RW runs are noisy and heavy-tailed (per-run SD
+    # of the mean ~0.12, not shrinking with N), so many replicates are needed for power.
     Case("rw", False, False, num_particles=1000, num_iters=20, num_replicates=160),
+    # The Gaussian L-kernel is fitted every iteration, so keep this case small; its runs are
+    # low-variance (per-run SD of the mean ~0.03).
+    Case(
+        "rw", False, False, num_particles=500, num_iters=10, num_replicates=20, lkernel="gaussian"
+    ),
     Case("rw", True, False, num_particles=1000, num_iters=20, num_replicates=40),
     Case("hmc", False, False, num_particles=1000, num_iters=20, num_replicates=40),
     Case("hmc", True, False, num_particles=1000, num_iters=20, num_replicates=40),
@@ -221,34 +237,29 @@ TEMPERED_CASES = [
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
 
-LOG_Z_NOT_TRACKED = (
-    "The reported log normalising constant is not an estimate of log Z: resampling overwrites "
-    "it with 1.0 and it is not accumulated across iterations (observed ~0 or 1.0 vs "
-    f"{LOG_NORMALISING_CONSTANT:.2f})."
+NUTS_FORWARD_WEIGHT = (
+    "The forward-kernel weight pi(x') N(-r') / (pi(x0) N(r0)) treats the NUTS move as a "
+    "deterministic volume-preserving map, but slice-sampling NUTS has already corrected for the "
+    "energy change when choosing x', so the weight corrects for it twice. NUTS alone preserves "
+    "exact posterior draws; with this weight the variance shrinks and the mean weight drifts "
+    "from 1 (1.006 at step 0.3, 1.20 at step 0.7)."
 )
-NUTS_BIASED = (
-    "NUTS underestimates the posterior variance by ~15%, and the bias grows with step size "
-    "(about -0.02 at 0.3, -0.06 at 0.5, -0.09 at 0.7), with or without accept/reject."
-)
-TEMPERED_MOVE_ORDER = (
-    "Tempered sampler: particles are moved before the temperature is updated, accept/reject "
-    "compares pi at phi_k-1 with pi at phi_k-2, and the weights are updated using pre-move "
-    "positions, so the particles do not target pi_phi. Bias persists as N grows."
+
+RW_REVERSE_PROPOSAL = (
+    "With the reverse-proposal L-kernel the RW weight pi(x') / pi(x) is unbiased in theory, but "
+    "the estimator converges very slowly: variance ~15% low, per-run SD of the mean ~0.12 at "
+    "N = 1000 and 4000, Z_hat / Z ~0.07, and the error grows with the number of iterations. A "
+    "plain-NumPy reimplementation behaves the same, so this is the method, not the code."
 )
 
 KNOWN_FAILURES = {
-    ("fixed-rw-no-ar", "variance"): (
-        "Variance underestimated by ~15% (about -0.05) and the bias does not shrink with N "
-        "(N = 500 to 8000). The weights degenerate (final ESS ~7% of N) and the Monte Carlo "
-        "error of the mean does not shrink with N either (per-run SD ~0.12 at N = 1000 and 4000)."
+    ("fixed-rw-no-ar", "variance"): RW_REVERSE_PROPOSAL,
+    ("fixed-nuts-no-ar", "variance"): NUTS_FORWARD_WEIGHT,
+    ("fixed-rw-no-ar", "normalising_constant"): RW_REVERSE_PROPOSAL,
+    ("fixed-rw-no-ar-gaussian-lkernel", "normalising_constant"): (
+        "Known O(1/N) bias from fitting the Gaussian L-kernel to the particles it weights: "
+        "Z_hat / Z ~1.40 at N = 1000 and ~1.09 at N = 4000."
     ),
-    ("fixed-nuts-no-ar", "variance"): NUTS_BIASED,
-    ("fixed-nuts-ar", "variance"): NUTS_BIASED,
-    ("tempered-rw-ar", "mean"): TEMPERED_MOVE_ORDER,
-    ("tempered-rw-ar", "variance"): TEMPERED_MOVE_ORDER,
-    ("tempered-hmc-ar", "variance"): TEMPERED_MOVE_ORDER,
-    ("tempered-nuts-ar", "variance"): NUTS_BIASED + " " + TEMPERED_MOVE_ORDER,
-    **{(case.id, "normalising_constant"): LOG_Z_NOT_TRACKED for case in CASES},
 }
 
 
