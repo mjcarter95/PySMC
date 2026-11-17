@@ -73,7 +73,11 @@ class TemperedSMCSampler:
         start_time = time()
 
         smc_states = []
-        for k in tqdm(range(num_iters), "Sampling"):
+        iterator = range(num_iters)
+        iterator = (
+            tqdm(iterator, desc="Sampling") if self.executor.rank == 0 and verbose else iterator
+        )
+        for k in iterator:
             smc_state.k = k + 1
 
             smc_state, smc_statistics = self.step(k, smc_statistics, smc_state)
