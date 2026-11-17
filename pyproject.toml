@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pysmc"
-version = "0.1.0"
+version = "2.0.0"
 description = "A modular Sequential Monte Carlo sampler in Python using NumPy and SciPy."
 readme = "README.md"
 license = "BSD-3-Clause"
