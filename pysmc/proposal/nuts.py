@@ -1,7 +1,6 @@
 import autograd.numpy as np
 
 from pysmc.proposal.base import ProposalBase
-from pysmc.proposal.utils import hmc_accept_reject
 
 MAX_TREE_DEPTH = 10
 
@@ -328,34 +327,11 @@ class NUTSProposal(ProposalBase):
 
 
 class NUTSProposalAcceptReject(NUTSProposal):
-    def __init__(
-        self,
-        target,
-        momentum_proposal,
-        step_size: float,
-        rng=None,
-    ):
-        if rng is None:
-            rng = np.random.default_rng()
-        super().__init__(target, momentum_proposal, step_size, rng)
+    """NUTS used as a pi-invariant MCMC kernel.
 
-    def propose(self, smc_state):
-        smc_state = super().propose(smc_state)
-
-        accepted = hmc_accept_reject(
-            smc_state,
-            rng=self.rng,
-        )
-
-        smc_state.positions = np.where(
-            accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old
-        )
-        smc_state.momenta = np.where(
-            accepted[:, np.newaxis], smc_state.momenta, smc_state.momenta_old
-        )
-        smc_state.log_pdfs = np.where(accepted, smc_state.log_pdfs, smc_state.log_pdfs_old)
-        smc_state.log_pdf_grads = np.where(
-            accepted[:, np.newaxis], smc_state.log_pdf_grads, smc_state.log_pdf_grads_old
-        )
-
-        return smc_state
+    NUTS already leaves the target invariant: it chooses among the trajectory points by slice
+    sampling (Hoffman & Gelman, Algorithm 3). An extra HMC-style accept/reject step on the
+    returned point is not a valid Metropolis-Hastings correction for NUTS and breaks that
+    invariance, so this class applies the plain NUTS move. It is kept so that samplers can
+    select NUTS as an accept/reject (MCMC) kernel, paired with the asymptotic L-kernel.
+    """

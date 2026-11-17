@@ -221,9 +221,12 @@ TEMPERED_CASES = [
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
 
-NUTS_BIASED = (
-    "NUTS underestimates the posterior variance by ~15%, and the bias grows with step size "
-    "(about -0.02 at 0.3, -0.06 at 0.5, -0.09 at 0.7), with or without accept/reject."
+NUTS_FORWARD_WEIGHT = (
+    "The forward-kernel weight pi(x') N(-r') / (pi(x0) N(r0)) treats the NUTS move as a "
+    "deterministic volume-preserving map, but slice-sampling NUTS has already corrected for the "
+    "energy change when choosing x', so the weight corrects for it twice. NUTS alone preserves "
+    "exact posterior draws; with this weight the variance shrinks and the mean weight drifts "
+    "from 1 (1.006 at step 0.3, 1.20 at step 0.7)."
 )
 
 KNOWN_FAILURES = {
@@ -232,13 +235,10 @@ KNOWN_FAILURES = {
         "(N = 500 to 8000). The weights degenerate (final ESS ~7% of N) and the Monte Carlo "
         "error of the mean does not shrink with N either (per-run SD ~0.12 at N = 1000 and 4000)."
     ),
-    ("fixed-nuts-no-ar", "variance"): NUTS_BIASED,
-    ("fixed-nuts-ar", "variance"): NUTS_BIASED,
-    ("tempered-nuts-ar", "variance"): NUTS_BIASED,
+    ("fixed-nuts-no-ar", "variance"): NUTS_FORWARD_WEIGHT,
     ("fixed-rw-no-ar", "normalising_constant"): (
         "Z_hat / Z averages ~0.07: the same weight degeneracy as the variance."
     ),
-    ("tempered-nuts-ar", "normalising_constant"): NUTS_BIASED,
 }
 
 
