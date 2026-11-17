@@ -1,7 +1,9 @@
 import autograd.numpy as np
 
 
-def rw_accept_reject(forward_kernel_logpdf, smc_state, rng=np.random.default_rng()):
+def rw_accept_reject(forward_kernel_logpdf, smc_state, rng=None):
+    if rng is None:
+        rng = np.random.default_rng()
     # Calculate the acceptance ratio
     log_acceptance_ratio = (
         smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
@@ -16,7 +18,9 @@ def rw_accept_reject(forward_kernel_logpdf, smc_state, rng=np.random.default_rng
     return accepted
 
 
-def hmc_accept_reject(smc_state, rng=np.random.default_rng()):
+def hmc_accept_reject(smc_state, rng=None):
+    if rng is None:
+        rng = np.random.default_rng()
     # Calculate the Hamiltonian
     H1 = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi) - (
         0.5 * np.einsum("ij,ij->i", smc_state.momenta, smc_state.momenta)

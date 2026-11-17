@@ -37,8 +37,10 @@ class NUTSProposal(ProposalBase):
         target,
         momentum_proposal,
         step_size: float = 1.0,
-        rng=np.random.default_rng(),
+        rng=None,
     ):
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target
         self.momentum_proposal = momentum_proposal
         self.inv_metric = np.ones(target.dim)
@@ -331,8 +333,10 @@ class NUTSProposalAcceptReject(NUTSProposal):
         target,
         momentum_proposal,
         step_size: float,
-        rng=np.random.default_rng(),
+        rng=None,
     ):
+        if rng is None:
+            rng = np.random.default_rng()
         super().__init__(target, momentum_proposal, step_size, rng)
 
     def propose(self, smc_state):

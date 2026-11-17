@@ -7,7 +7,9 @@ from pysmc.proposal.rw import RWProposal, RWProposalAcceptReject
 
 
 class WeightUpdater:
-    def __init__(self, target, proposal, lkernel, executor=SequentialExecutor()):
+    def __init__(self, target, proposal, lkernel, executor=None):
+        if executor is None:
+            executor = SequentialExecutor()
         self.target = target
         self.proposal = proposal
         self.lkernel = lkernel

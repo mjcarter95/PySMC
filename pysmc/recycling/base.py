@@ -6,7 +6,9 @@ from pysmc.executor.sequential import SequentialExecutor
 class RecyclingBase:
     """Base class for recycling schemes."""
 
-    def __init__(self, executor=SequentialExecutor()):
+    def __init__(self, executor=None):
+        if executor is None:
+            executor = SequentialExecutor()
         self.executor = executor
 
     def calculate_constant(self, smc_state):

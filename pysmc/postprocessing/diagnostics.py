@@ -4,7 +4,7 @@ import autograd.numpy as np
 import matplotlib.pyplot as plt
 
 
-def create_trace_plot(smcs, parameters=None, plot_samples=[], plot_name=None, output_dir=None):
+def create_trace_plot(smcs, parameters=None, plot_samples=None, plot_name=None, output_dir=None):
     """
     Create a trace plot for the parameters of the model.
 
@@ -15,6 +15,9 @@ def create_trace_plot(smcs, parameters=None, plot_samples=[], plot_name=None, ou
         plot_name (str): The name of the plot. If None, the plot is named trace_plot.png.
         output_dir (pathlib.Path): The output directory to save the plot to. If None, the plot is saved to cwd/plots/traces.
     """
+
+    if plot_samples is None:
+        plot_samples = []
 
     if output_dir is None:
         output_dir = Path(Path.cwd(), "plots", "traces")

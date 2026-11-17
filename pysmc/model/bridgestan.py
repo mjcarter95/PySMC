@@ -22,7 +22,9 @@ def load_ground_truth(ground_truth_path):
 
 
 class StanModel:
-    def __init__(self, model_name, model_path, data_path=None, executor=SequentialExecutor()):
+    def __init__(self, model_name, model_path, data_path=None, executor=None):
+        if executor is None:
+            executor = SequentialExecutor()
         self.model_name = model_name
         self.model_path = model_path
         self.data_path = data_path

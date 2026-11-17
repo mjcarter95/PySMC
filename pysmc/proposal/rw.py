@@ -16,7 +16,9 @@ class RWProposal(ProposalBase):
         target: Target distribution of interest.
     """
 
-    def __init__(self, target, cov: float = 1.0, rng=np.random.default_rng()):
+    def __init__(self, target, cov: float = 1.0, rng=None):
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target  # Target distribution of interest
         self.cov = cov  # Covariance of the Gaussian noise
         self.rng = rng  # Random number generator
@@ -70,7 +72,9 @@ class RWProposal(ProposalBase):
 
 
 class RWProposalAcceptReject(RWProposal):
-    def __init__(self, target, cov: float = 1.0, rng=np.random.default_rng()):
+    def __init__(self, target, cov: float = 1.0, rng=None):
+        if rng is None:
+            rng = np.random.default_rng()
         super().__init__(target, cov, rng)
 
     def propose(self, smc_state: SMCState) -> SMCState:

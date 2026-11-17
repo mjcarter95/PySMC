@@ -43,11 +43,19 @@ class TemperedSMCSampler:
         self,
         target,
         forward_kernel,
-        tempering=LinearTempering(),
-        recycling_scheme=NoRecycling(),
-        executor=SequentialExecutor(),
-        rng=np.random.default_rng(),
+        tempering=None,
+        recycling_scheme=None,
+        executor=None,
+        rng=None,
     ):
+        if tempering is None:
+            tempering = LinearTempering()
+        if recycling_scheme is None:
+            recycling_scheme = NoRecycling()
+        if executor is None:
+            executor = SequentialExecutor()
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.tempering = tempering  # Tempering scheme

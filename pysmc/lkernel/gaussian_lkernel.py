@@ -21,7 +21,9 @@ class GaussianApproxLKernel(LKernelBase):
         D: Dimensionality of the target distribution
     """
 
-    def __init__(self, executor=SequentialExecutor()):
+    def __init__(self, executor=None):
+        if executor is None:
+            executor = SequentialExecutor()
         self.executor = executor
 
     def calculate_rw(self, smc_state):

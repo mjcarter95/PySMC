@@ -5,7 +5,7 @@ from pysmc.recycling.none import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
 
 
-def normalise_weights(log_weights, executor=SequentialExecutor()):
+def normalise_weights(log_weights, executor=None):
     """
     Description:
         Normalise the log weights to avoid numerical underflow.
@@ -17,6 +17,9 @@ def normalise_weights(log_weights, executor=SequentialExecutor()):
         normalised_log_weights: Normalised log weights.
     """
 
+    if executor is None:
+        executor = SequentialExecutor()
+
     indices = np.isfinite(log_weights)
     log_normalising_constant = executor.logsumexp(log_weights[indices])
     normalised_weights = np.exp(log_weights - log_normalising_constant)
@@ -24,7 +27,7 @@ def normalise_weights(log_weights, executor=SequentialExecutor()):
     return normalised_weights, log_normalising_constant
 
 
-def estimate_moments(smc_state, executor=SequentialExecutor()):
+def estimate_moments(smc_state, executor=None):
     """
     Description:
         Importance sampling estimate of the mean and variance of the
@@ -38,6 +41,9 @@ def estimate_moments(smc_state, executor=SequentialExecutor()):
         mean_estimate: Estimated mean of the target distribution.
         variance_estimate: Estimated variance of the target distribution.
     """
+
+    if executor is None:
+        executor = SequentialExecutor()
 
     if hasattr(smc_state.target, "constrain"):
         x_constrained = smc_state.target.constrain(smc_state.positions)

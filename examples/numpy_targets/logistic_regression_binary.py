@@ -20,7 +20,9 @@ class LogisticRegressionModel:
     [1] https://beckernick.github.io/logistic-regression-from-scratch/
     """
 
-    def __init__(self, dim, data={}):
+    def __init__(self, dim, data=None):
+        if data is None:
+            data = {}
         self.dim = dim + 1
         self.data = data
 

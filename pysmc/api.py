@@ -94,8 +94,10 @@ def create_proposal(
 def create_lkernel(
     lkernel: str,
     forward_kernel: ProposalBase,
-    exector=SequentialExecutor(),
+    exector=None,
 ) -> LKernelBase:
+    if exector is None:
+        exector = SequentialExecutor()
     available_lkernels = ["reverse_proposal", "gaussian_approximation"]
     if lkernel == "reverse_proposal":
         return ForwardLKernel(forward_kernel=forward_kernel)
@@ -107,7 +109,9 @@ def create_lkernel(
         )
 
 
-def create_recycling(recycling_scheme: str, executor=SequentialExecutor()) -> RecyclingBase:
+def create_recycling(recycling_scheme: str, executor=None) -> RecyclingBase:
+    if executor is None:
+        executor = SequentialExecutor()
     available_recycling_schemes = ["none", "ess", "cess", "nc", "bnc"]
     if recycling_scheme == "none":
         return NoRecycling()
@@ -188,10 +192,14 @@ class MCMCSampler(BaseAPI):
         self,
         target: TargetBase,
         proposal: str = "rw",
-        proposal_args: dict[str, Any] = {},
-        executor=SequentialExecutor(),
+        proposal_args: dict[str, Any] | None = None,
+        executor=None,
         seed: int | None = None,
     ) -> None:
+        if proposal_args is None:
+            proposal_args = {}
+        if executor is None:
+            executor = SequentialExecutor()
         self.target = target
         self.executor = executor
         self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
@@ -239,12 +247,16 @@ class SMCSampler(BaseAPI):
         self,
         target: TargetBase,
         proposal: str = "rw",
-        proposal_args: dict[str, Any] = {},
+        proposal_args: dict[str, Any] | None = None,
         lkernel: str = "reverse_proposal",
         recycling_scheme: str = "none",
-        executor=SequentialExecutor(),
+        executor=None,
         seed: int | None = None,
     ) -> None:
+        if proposal_args is None:
+            proposal_args = {}
+        if executor is None:
+            executor = SequentialExecutor()
         self.target = target
         self.executor = executor
         self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
@@ -297,9 +309,11 @@ class AdaptiveSMCSampler(BaseAPI):
         target: TargetBase,
         lkernel: str = "reverse_proposal",
         recycling_scheme: str = "none",
-        executor=SequentialExecutor(),
+        executor=None,
         seed: int | None = None,
     ) -> None:
+        if executor is None:
+            executor = SequentialExecutor()
         self.target = target
         self.executor = executor
         self.rng = set_seed(seed, rank=0)
@@ -362,12 +376,16 @@ class TemperedSMCSampler(BaseAPI):
         self,
         target: TargetBase,
         proposal: str = "rw",
-        proposal_args: dict[str, Any] = {},
+        proposal_args: dict[str, Any] | None = None,
         tempering_scheme: str = "linear",
         recycling_scheme: str = "none",
-        executor=SequentialExecutor(),
+        executor=None,
         seed: int | None = None,
     ) -> None:
+        if proposal_args is None:
+            proposal_args = {}
+        if executor is None:
+            executor = SequentialExecutor()
         if not isinstance(executor, SequentialExecutor):
             raise ValueError(
                 "Parallel execution is currently not supported for tempered SMC samplers."

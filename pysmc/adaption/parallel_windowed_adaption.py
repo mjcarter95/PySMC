@@ -31,9 +31,13 @@ class StepSizeAdaption:
         target,
         forward_kernel,
         lkernel,
-        executor=SequentialExecutor(),
-        rng=np.random.default_rng(),
+        executor=None,
+        rng=None,
     ):
+        if executor is None:
+            executor = SequentialExecutor()
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
@@ -231,9 +235,13 @@ class MassMatrixAdaption:
         target,
         forward_kernel,
         lkernel,
-        executor=SequentialExecutor(),
-        rng=np.random.default_rng(),
+        executor=None,
+        rng=None,
     ):
+        if executor is None:
+            executor = SequentialExecutor()
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
@@ -262,10 +270,16 @@ class ParallelWindowedAdaption:
         target,
         forward_kernel,
         lkernel,
-        recycling=NoRecycling(),
-        executor=SequentialExecutor(),
-        rng=np.random.default_rng(),
+        recycling=None,
+        executor=None,
+        rng=None,
     ):
+        if recycling is None:
+            recycling = NoRecycling()
+        if executor is None:
+            executor = SequentialExecutor()
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel

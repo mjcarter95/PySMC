@@ -28,8 +28,10 @@ class HMCProposal(ProposalBase):
         momentum_proposal,
         step_size: float,
         num_steps: int,
-        rng=np.random.default_rng(),
+        rng=None,
     ):
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target
         self.num_steps = num_steps
         self.momentum_proposal = momentum_proposal
@@ -73,8 +75,10 @@ class HMCProposalAcceptReject(HMCProposal):
         momentum_proposal,
         step_size: float,
         num_steps: int,
-        rng=np.random.default_rng(),
+        rng=None,
     ):
+        if rng is None:
+            rng = np.random.default_rng()
         super().__init__(target, momentum_proposal, step_size, num_steps, rng)
 
     def propose(self, smc_state):

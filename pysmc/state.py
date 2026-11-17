@@ -8,7 +8,9 @@ from pysmc.executor.sequential import SequentialExecutor
 class SMCState:
     """Class to store the particles and their associated quantities."""
 
-    def __init__(self, target, num_particles, executor=SequentialExecutor()):
+    def __init__(self, target, num_particles, executor=None):
+        if executor is None:
+            executor = SequentialExecutor()
         self.target = target
         self.num_particles = num_particles
         self.num_iters = 0

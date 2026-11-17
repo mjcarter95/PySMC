@@ -20,7 +20,9 @@ class LogisticRegressionModel:
     [1]
     """
 
-    def __init__(self, n_features, n_classes, data={}):
+    def __init__(self, n_features, n_classes, data=None):
+        if data is None:
+            data = {}
         self.n_features = n_features
         self.n_classes = n_classes
         self.dim = n_features * n_classes

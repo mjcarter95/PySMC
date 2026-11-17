@@ -52,10 +52,16 @@ class SMCSampler:
         target,
         forward_kernel,
         lkernel,
-        recycling=NoRecycling(),
-        executor=SequentialExecutor(),
-        rng=np.random.default_rng(),
+        recycling=None,
+        executor=None,
+        rng=None,
     ):
+        if recycling is None:
+            recycling = NoRecycling()
+        if executor is None:
+            executor = SequentialExecutor()
+        if rng is None:
+            rng = np.random.default_rng()
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.lkernel = lkernel  # L-kernel distribution
