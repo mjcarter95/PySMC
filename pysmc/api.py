@@ -41,14 +41,32 @@ from pysmc.tempered_smc_sampler import TemperedSMCStatistics
 from pysmc.tempering import AdaptiveTempering, LinearTempering, TemperingBase
 
 
-def set_seed(
-    seed: None | int,
-    rank: int = 0,
-) -> Generator:
-    if seed:
+def set_seed(seed: int | None, executor=None) -> Generator:
+    """Create the random number generator for a sampler on this process.
+
+    With no seed, the generator draws fresh entropy from the OS, so every process and every run
+    gets an independent stream.
+
+    With a seed, a single process gets ``default_rng(seed)``. Under MPI, each rank gets the child
+    stream ``SeedSequence(seed, spawn_key=(rank,))``. The run is then reproducible, but no two
+    ranks draw the same numbers, so their particles are independent rather than duplicates.
+
+    Args:
+        seed: Seed for the run, or None for an unseeded run. Any non-negative integer is a
+            valid seed, including 0.
+        executor: Executor the sampler runs on. It gives the rank and number of processes.
+            Defaults to a single process.
+
+    Returns:
+        Random number generator for this process.
+    """
+    if seed is None:
+        return np.random.default_rng()
+
+    if executor is None or executor.num_procs == 1:
         return np.random.default_rng(seed)
 
-    return np.random.default_rng(int(time()) + rank)
+    return np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(executor.rank,)))
 
 
 DEFAULT_PROPOSAL_ARGS: dict[str, dict[str, Any]] = {
@@ -207,7 +225,7 @@ class MCMCSampler(BaseAPI):
             executor = SequentialExecutor()
         self.target = target
         self.executor = executor
-        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
+        self.rng = set_seed(seed, executor)
 
         # Create forward kernel
         proposal_args["rng"] = self.rng
@@ -263,7 +281,7 @@ class SMCSampler(BaseAPI):
             executor = SequentialExecutor()
         self.target = target
         self.executor = executor
-        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
+        self.rng = set_seed(seed, executor)
 
         # Create forward kernel
         proposal_args["rng"] = self.rng
@@ -320,7 +338,7 @@ class AdaptiveSMCSampler(BaseAPI):
             executor = SequentialExecutor()
         self.target = target
         self.executor = executor
-        self.rng = set_seed(seed, rank=0)
+        self.rng = set_seed(seed, executor)
 
         # Create forward kernel
         proposal_args = {"step_size": 0.5, "rng": self.rng}
@@ -396,7 +414,7 @@ class TemperedSMCSampler(BaseAPI):
 
         self.target = target
         self.executor = executor
-        self.rng = np.random.default_rng(seed) if seed is not None else np.random.default_rng()
+        self.rng = set_seed(seed, executor)
 
         # Create forward kernel
         proposal_args["rng"] = self.rng
