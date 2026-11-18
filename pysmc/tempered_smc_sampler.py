@@ -8,11 +8,18 @@ from pysmc.importance_sampling import estimate_moments_tempered
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.recycling import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.smc_sampler import mean_acceptance
 from pysmc.tempering import LinearTempering
 from pysmc.weight_updater import WeightUpdater
 
 
 class TemperedSMCStatistics:
+    """Per-iteration estimates and diagnostics of a tempered SMC run.
+
+    ``acceptance_rate`` and ``resampled`` follow the same conventions as in
+    :class:`pysmc.smc_sampler.SMCStatistics`.
+    """
+
     def __init__(self, N, K, dim, executor):
         self.N = N
         self.K = K
@@ -23,7 +30,7 @@ class TemperedSMCStatistics:
         self.variance_estimate = np.zeros([K, dim])
         self.recycled_variance_estimate = np.zeros([K, dim])
         self.log_normalising_constant = np.zeros(K)
-        self.resampled = [False] * (K)
+        self.resampled = np.zeros(K, dtype=bool)
         self.ess = np.zeros(K)
         self.phi = np.zeros(K)
         self.recycling_constants = np.zeros(K)
@@ -34,8 +41,8 @@ class TemperedSMCStatistics:
         self.ess[k] = smc_state.ess
         self.phi[k] = smc_state.phi
         self.log_normalising_constant[k] = smc_state.log_normalising_constant
-        self.acceptance_rate[k] = 1.0
-        self.resampled[k] = False
+        self.acceptance_rate[k] = mean_acceptance(smc_state, self.executor)
+        self.resampled[k] = smc_state.resampled
 
 
 class TemperedSMCSampler:

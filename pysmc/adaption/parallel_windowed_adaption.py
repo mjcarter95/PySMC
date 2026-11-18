@@ -357,10 +357,12 @@ class ParallelWindowedAdaption:
 
             # Resample if needed
             ess = smc_state.ess
-            if ess < 0.5 * smc_state.num_particles:
+            resample = ess < 0.5 * smc_state.num_particles
+            if resample:
                 smc_state, Hbar, self.mu = self.step_size_adaption.resample_epsilon(
                     smc_state, Hbar, self.mu
                 )
+            smc_state.resampled = bool(resample)
 
             Array_of_steps.append(
                 self.executor.weighted_sum(

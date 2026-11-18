@@ -42,8 +42,11 @@ class SMCState:
         self.log_pdf_grads_old = np.empty((self.num_particles_local, target.dim))
         self.normalised_weights_old = np.empty(self.num_particles_local)
 
-        # Adaption information
-        self.acceptance_rate = np.zeros(num_particles)
+        # Diagnostics of the latest iteration. The proposal sets ``acceptance_rate``, the
+        # probability that each particle's move was taken (1 for proposals with no accept/reject
+        # step). Whatever resamples the particles sets ``resampled`` at every iteration.
+        self.acceptance_rate = np.ones(self.num_particles_local)
+        self.resampled = False
 
     @property
     def ess(self):

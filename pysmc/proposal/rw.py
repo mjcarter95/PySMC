@@ -45,8 +45,9 @@ class UnadjustedRWProposal(ProposalBase):
         # Propagate the particles
         x_proposed = self.rvs(smc_state.num_particles_local, smc_state.positions)
 
-        # Return updated SMC state
+        # Return updated SMC state. With no accept/reject step, every move is taken.
         smc_state.update_samples(x_proposed, np.zeros_like(x_proposed))
+        smc_state.acceptance_rate = np.ones(smc_state.num_particles_local)
 
         return smc_state
 
@@ -113,5 +114,6 @@ class RWProposal(UnadjustedRWProposal):
             accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old
         )
         smc_state.log_pdfs = np.where(accepted, smc_state.log_pdfs, smc_state.log_pdfs_old)
+        smc_state.acceptance_rate = accepted.astype(float)
 
         return smc_state
