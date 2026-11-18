@@ -67,4 +67,14 @@ class SMCState:
         self.normalised_weights = normalised_weights
 
     def copy(self):
-        return copy.copy(self)
+        """Return a snapshot of the state that does not share any arrays with it.
+
+        Every NumPy array attribute is copied, so changing this state in place afterwards
+        leaves the snapshot unchanged. ``target`` and ``executor`` are kept shared rather than
+        deep-copied: the target may wrap a compiled model and the executor an MPI communicator.
+        """
+        new = copy.copy(self)
+        for name, value in vars(self).items():
+            if isinstance(value, np.ndarray):
+                setattr(new, name, value.copy())
+        return new
