@@ -10,7 +10,21 @@ from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.weight_updater import WeightUpdater
 
 
+def mean_acceptance(smc_state, executor):
+    """Mean of the per-particle acceptance over all particles on all processes."""
+    return executor.sum(np.sum(smc_state.acceptance_rate)) / smc_state.num_particles
+
+
 class SMCStatistics:
+    """Per-iteration estimates and diagnostics of an SMC run.
+
+    ``acceptance_rate[k]`` is the mean, over all particles, of the probability that a particle's
+    move at iteration k was taken: the accept/reject outcome for RW and HMC with accept/reject,
+    NUTS's own acceptance statistic, and 1 for the unadjusted RW and HMC proposals, whose moves
+    are always taken. ``resampled[k]`` is whether the particles were resampled since the
+    previous iteration's estimates.
+    """
+
     def __init__(self, N, dim, executor):
         self.N = N
         self.K = 0
@@ -41,8 +55,10 @@ class SMCStatistics:
         self.recycling_constants = np.concatenate(
             [self.recycling_constants, [smc_state.recycling_constant]]
         )
-        self.acceptance_rate = np.concatenate([self.acceptance_rate, [1.0]])
-        self.resampled = np.concatenate([self.resampled, [False]])
+        self.acceptance_rate = np.concatenate(
+            [self.acceptance_rate, [mean_acceptance(smc_state, self.executor)]]
+        )
+        self.resampled = np.concatenate([self.resampled, [smc_state.resampled]])
         self.K += 1
 
 

@@ -78,6 +78,8 @@ class UnadjustedHMCProposal(ProposalBase):
             )
 
         smc_state.update_samples(positions, momenta)
+        # With no accept/reject step, every move is taken.
+        smc_state.acceptance_rate = np.ones(smc_state.num_particles_local)
 
         return smc_state
 
@@ -121,5 +123,6 @@ class HMCProposal(UnadjustedHMCProposal):
         smc_state.log_pdf_grads = np.where(
             accepted[:, np.newaxis], smc_state.log_pdf_grads, smc_state.log_pdf_grads_old
         )
+        smc_state.acceptance_rate = accepted.astype(float)
 
         return smc_state

@@ -38,9 +38,14 @@ class ResamplingBase:
         self.rng = rng
 
     def resample_if_required(self, smc_state) -> SMCState:
-        """Resample if the ESS is below ``resampling_threshold`` times the number of particles."""
-        if smc_state.ess < self.resampling_threshold * smc_state.num_particles:
-            return self._resample(smc_state)
+        """Resample if the ESS is below ``resampling_threshold`` times the number of particles.
+
+        Sets ``smc_state.resampled`` to whether it resampled.
+        """
+        resample = smc_state.ess < self.resampling_threshold * smc_state.num_particles
+        if resample:
+            smc_state = self._resample(smc_state)
+        smc_state.resampled = bool(resample)
 
         return smc_state
 
