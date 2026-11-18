@@ -1,16 +1,14 @@
+"""Sample a 10-dimensional Gaussian with RW, HMC and NUTS SMC samplers.
+
+The target N(8, I) is far from the N(0, I) the sampler is initialised from, so the samplers
+have to move the particles a long way before their estimates settle.
+"""
+
 import autograd.numpy as np
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
-from scipy.stats import multivariate_normal
 
-from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.hmc import UnadjustedHMCProposal
-from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.nuts import UnadjustedNUTSProposal
-from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.recycling.ess import ESSRecycling
-from pysmc.smc_sampler_hmc import HMCSMCSampler
-from pysmc.smc_sampler_rw import RWSMCSampler
+from pysmc import SMCSampler
 
 
 class Target:
@@ -23,101 +21,34 @@ class Target:
         return AutoStats.multivariate_normal.logpdf(x, mean=self.mean, cov=self.cov)
 
     def logpdfgrad(self, x, phi=1.0):
-        grad = egrad(self.logpdf)
-        return grad(x)
+        return egrad(self.logpdf)(x)
 
 
 def main():
-    N = 2**6
-    K = 100
+    num_samples = 2**8
+    num_iters = 50
     dim = 10
-    num_steps = 5
-    step_size = 0.1
+    target = Target(dim=dim, mean=np.full(dim, 8.0), cov=np.eye(dim))
 
-    target = Target(
-        dim=dim,
-        mean=np.ones(dim) * 8,
-        cov=np.eye(dim),
-    )
+    proposals = {
+        "RW": ("rw", {"cov": 0.5}),
+        "HMC": ("hmc", {"step_size": 0.3, "num_steps": 5}),
+        "NUTS": ("nuts", {"step_size": 0.3}),
+    }
+    for name, (proposal, proposal_args) in proposals.items():
+        sampler = SMCSampler(
+            target,
+            proposal=proposal,
+            proposal_args=proposal_args,
+            lkernel="gaussian_approximation",
+            recycling_scheme="ess",
+            seed=0,
+        )
+        _, stats = sampler.run(num_samples, num_iters)
 
-    sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    recycling = ESSRecycling(K=K, target=target)
-    integrator = LeapfrogIntegrator(target=target, step_size=step_size)
-
-    forward_kernel = RandomWalkProposal(
-        target=target,
-    )
-
-    lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
-
-    rw_smcs = RWSMCSampler(
-        K=K,
-        N=N,
-        target=target,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        lkernel=lkernel,
-        recycling=recycling,
-        verbose=False,
-    )
-
-    rw_smcs.sample()
-
-    print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
-    print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
-    print("RW SD: ", np.sqrt(rw_smcs.recycled_variance_estimate[-1]))
-
-    forward_kernel = UnadjustedHMCProposal(
-        target=target,
-        num_steps=num_steps,
-        momentum_proposal=momentum_proposal,
-        integrator=integrator,
-    )
-
-    lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
-
-    hmc_smcs = HMCSMCSampler(
-        K=K,
-        N=N,
-        target=target,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        lkernel=lkernel,
-        recycling=recycling,
-        verbose=False,
-    )
-
-    hmc_smcs.sample()
-
-    print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
-    print("HMC Mean: ", hmc_smcs.recycled_mean_estimate[-1])
-    print("HMC SD: ", np.sqrt(hmc_smcs.recycled_variance_estimate[-1]))
-
-    forward_kernel = UnadjustedNUTSProposal(
-        target=target,
-        momentum_proposal=momentum_proposal,
-        integrator=integrator,
-    )
-
-    lkernel = ForwardLKernel(target=target, forward_kernel=forward_kernel)
-
-    nuts_smcs = HMCSMCSampler(
-        K=K,
-        N=N,
-        target=target,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        lkernel=lkernel,
-        recycling=recycling,
-        verbose=False,
-    )
-
-    nuts_smcs.sample()
-
-    print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
-    print("NUTS Mean: ", nuts_smcs.recycled_mean_estimate[-1])
-    print("NUTS SD: ", np.sqrt(nuts_smcs.recycled_variance_estimate[-1]))
+        print(f"{name}: finished sampling in {stats.run_time:.2f} seconds")
+        print(f"{name} mean: {stats.recycled_mean_estimate[-1]}")
+        print(f"{name} SD:   {np.sqrt(stats.recycled_variance_estimate[-1])}\n")
 
 
 if __name__ == "__main__":
