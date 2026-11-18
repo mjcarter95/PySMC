@@ -34,8 +34,7 @@ def test_one_nuts_move_preserves_exact_draws_from_the_target(cls):
     state.log_pdf_grads = target.logpdfgrad(state.positions)
     state.momenta = np.zeros_like(state.positions)
 
-    momentum = multivariate_normal(np.zeros(2), np.eye(2))
-    moved = cls(target, momentum, step_size=0.7, rng=rng).propose(state).positions
+    moved = cls(target, step_size=0.7, rng=rng).propose(state).positions
 
     variance = np.diag(COV)
     mean_z = (moved.mean(axis=0) - MEAN) / np.sqrt(variance / NUM_PARTICLES)

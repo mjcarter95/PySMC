@@ -118,14 +118,21 @@ class Case:
     # L-kernel for fixed-target runs without accept/reject: "forward" (reverse proposal) or
     # "gaussian" (Gaussian approximation to the optimal L-kernel).
     lkernel: str = "forward"
+    # HMC/NUTS metric: "identity", or "diagonal" for inv_metric=INV_METRIC.
+    metric: str = "identity"
 
     @property
     def id(self):
         kind = "tempered" if self.tempered else "fixed"
         ar = "ar" if self.accept_reject else "no-ar"
         suffix = "" if self.lkernel == "forward" else f"-{self.lkernel}-lkernel"
+        if self.metric != "identity":
+            suffix += f"-{self.metric}-metric"
         return f"{kind}-{self.proposal}-{ar}{suffix}"
 
+
+# A deliberately anisotropic diagonal inverse metric, far from the identity in both directions.
+INV_METRIC = np.array([0.1, 1.0, 3.0])
 
 PROPOSAL_ARGS = {
     "rw": {"cov": 0.3},
@@ -139,12 +146,13 @@ def make_proposal(case, target, rng):
     if case.proposal == "rw":
         cls = RWProposal if case.accept_reject else UnadjustedRWProposal
         return cls(target, **args)
-    momentum = multivariate_normal(np.zeros(DIM), np.eye(DIM))
+    if case.metric == "diagonal":
+        args["inv_metric"] = INV_METRIC
     if case.proposal == "hmc":
         cls = HMCProposal if case.accept_reject else UnadjustedHMCProposal
     else:
         cls = NUTSProposal if case.accept_reject else UnadjustedNUTSProposal
-    return cls(target, momentum, **args)
+    return cls(target, **args)
 
 
 def run_once(case, seed):
@@ -227,6 +235,8 @@ FIXED_CASES = [
     Case("rw", True, False, num_particles=1000, num_iters=20, num_replicates=40),
     Case("hmc", False, False, num_particles=1000, num_iters=20, num_replicates=40),
     Case("hmc", True, False, num_particles=1000, num_iters=20, num_replicates=40),
+    Case("hmc", False, False, 1000, 20, 40, metric="diagonal"),
+    Case("hmc", True, False, 1000, 20, 40, metric="diagonal"),
     Case("nuts", False, False, num_particles=400, num_iters=8, num_replicates=20),
     Case("nuts", True, False, num_particles=400, num_iters=8, num_replicates=20),
 ]

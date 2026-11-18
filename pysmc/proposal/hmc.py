@@ -2,7 +2,7 @@ import autograd.numpy as np
 
 from pysmc.proposal.base import ProposalBase
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.utils import hmc_accept_reject
+from pysmc.proposal.utils import check_inv_metric, gaussian_momentum, hmc_accept_reject
 
 
 class UnadjustedHMCProposal(ProposalBase):
@@ -15,30 +15,52 @@ class UnadjustedHMCProposal(ProposalBase):
 
     [1] https://mc-stan.org/docs/2_19/reference-manual/hamiltonian-monte-carlo.html
 
-    Attributes:
-        dim: Dimensionality of the system.
+    The metric M is diagonal. The leapfrog dynamics, the momentum distribution N(0, M) and, in
+    :class:`HMCProposal`, the accept/reject kinetic energy (1/2) r^T M^-1 r all use it.
+
+    Args:
         target: Target distribution of interest.
         step_size: Step size for the leapfrog integrator.
         num_steps: Number of leapfrog steps to take.
-        momentum_proposal: Momentum proposal distribution.
-        random_num_steps: Whether or not to use a random number of leapfrog steps.
+        inv_metric: Diagonal of the inverse metric M^-1, one value per dimension. Defaults to
+            the identity.
+        rng: Random number generator.
+
+    Attributes:
+        inv_metric: Diagonal of M^-1. Change it with :meth:`set_metric`.
+        momentum_proposal: Momentum distribution N(0, M), set from ``inv_metric``.
+        integrator: Leapfrog integrator using M^-1.
     """
 
     def __init__(
         self,
         target,
-        momentum_proposal,
         step_size: float,
         num_steps: int,
+        *,
+        inv_metric=None,
         rng=None,
     ):
         if rng is None:
             rng = np.random.default_rng()
         self.target = target
         self.num_steps = num_steps
-        self.momentum_proposal = momentum_proposal
         self.integrator = LeapfrogIntegrator(target, step_size)
         self.rng = rng
+        self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
+
+    def set_metric(self, inv_metric):
+        """Set the diagonal inverse metric M^-1 and the matching momentum distribution N(0, M).
+
+        The integrator, the accept/reject kinetic energy (1/2) r^T M^-1 r and the momentum
+        distribution must use the same M, so they are always updated together.
+
+        Args:
+            inv_metric: Diagonal of M^-1, one value per dimension.
+        """
+        self.inv_metric = check_inv_metric(inv_metric, self.target.dim)
+        self.integrator.inverse_mass_matrix = np.diag(self.inv_metric)
+        self.momentum_proposal = gaussian_momentum(self.inv_metric)
 
     def propose(self, smc_state):
         positions = smc_state.positions.copy()
@@ -84,22 +106,10 @@ class HMCProposal(UnadjustedHMCProposal):
     pi_phi invariant. Use it as an MCMC kernel, e.g. with the asymptotic L-kernel.
     """
 
-    def __init__(
-        self,
-        target,
-        momentum_proposal,
-        step_size: float,
-        num_steps: int,
-        rng=None,
-    ):
-        if rng is None:
-            rng = np.random.default_rng()
-        super().__init__(target, momentum_proposal, step_size, num_steps, rng)
-
     def propose(self, smc_state):
         smc_state = super().propose(smc_state)
 
-        accepted = hmc_accept_reject(smc_state, rng=self.rng)
+        accepted = hmc_accept_reject(smc_state, inv_metric=self.inv_metric, rng=self.rng)
 
         smc_state.positions = np.where(
             accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old

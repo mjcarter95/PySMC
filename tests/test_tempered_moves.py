@@ -77,7 +77,8 @@ def test_hmc_trajectory_is_reversible_below_unit_temperature():
     state.log_pdfs = target.logpdf(x0, phi=state.phi)
     state.log_pdf_grads = target.logpdfgrad(x0, phi=state.phi)
 
-    proposal = UnadjustedHMCProposal(target, FixedMomentum(rng.normal(size=(8, DIM))), 0.2, 10)
+    proposal = UnadjustedHMCProposal(target, 0.2, 10)
+    proposal.momentum_proposal = FixedMomentum(rng.normal(size=(8, DIM)))
     state = proposal.propose(state)
 
     # Flip the final momentum and integrate again: an exact leapfrog trajectory retraces itself.
