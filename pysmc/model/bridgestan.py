@@ -9,16 +9,25 @@ from pysmc.executor.sequential import SequentialExecutor
 
 
 def load_ground_truth(ground_truth_path):
+    """Load reference posterior values from a ``.params`` file.
+
+    Each line holds a parameter name, its posterior mean and its posterior standard deviation.
+
+    Args:
+        ground_truth_path: Path to the ``.params`` file.
+
+    Returns:
+        Tuple of arrays (mean, standard deviation), one value per parameter.
+    """
     true_mean = []
-    true_var = []
+    true_sd = []
     with open(ground_truth_path) as f:
         for line in f:
-            mean = line.split()[1]
-            variance = line.split()[2]
+            _, mean, sd = line.split()[:3]
             true_mean.append(float(mean))
-            true_var.append(float(variance))
+            true_sd.append(float(sd))
 
-    return np.array(true_mean), np.array(true_var)
+    return np.array(true_mean), np.array(true_sd)
 
 
 class StanModel:

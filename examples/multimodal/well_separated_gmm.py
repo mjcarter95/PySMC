@@ -1,342 +1,168 @@
+"""Sample a well-separated five-mode Gaussian mixture with tempered RW and HMC SMC samplers.
+
+The target has a wide N(0, 100 I) prior and five equally weighted unit-variance modes, at the
+origin and at (+-8, +-8). Tempering raises each mode's density to the power phi, so at small phi
+the modes are wide and overlap, and the particles can spread between them before they separate.
+Adaptive tempering raises phi from 0 to 1. The script prints each sampler's estimate of each
+mode's posterior share next to the exact share (the prior favours the centre mode a little), and
+saves a GIF of the particles over the target at each iteration, plus the ESS and the
+temperature schedule. Once the modes separate, no particle can cross between them, so the
+estimated shares vary from run to run.
+"""
+
 import autograd.numpy as np
 import imageio
 import matplotlib.pyplot as plt
-import seaborn as sns
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
+from autograd.scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
-from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.hmc import UnadjustedHMCProposal
-from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.recycling.ess import ESSRecycling
-from pysmc.smc_sampler_hmc import HMCSMCSampler
-from pysmc.smc_sampler_rw import RWSMCSampler
-from pysmc.tempering.adaptive_tempering import AdaptiveTempering
-
-sns.set_style("whitegrid")
+from pysmc import TemperedSMCSampler
+from pysmc.importance_sampling import normalise_weights
+from pysmc.initialise.base import InitialiserBase
+from pysmc.state import SMCState
 
 
 class Target:
-    def __init__(self, dim, q_mean, q_cov):
-        self.dim = dim  # Dimension of the target
-        self.q_mean = q_mean  # Mean of the proposal distribution
-        self.q_cov = q_cov  # Covariance of the proposal distribution
-
-        # Define the parameters of the GMM
-        self.num_modes = 5
-        self.means = np.array([[0, 0], [8, 8], [-8, 8], [8, -8], [-8, -8]])
-        self.covs = np.array([[[1, 0], [0, 1]]] * self.num_modes)
-        self.weights = np.array([0.2, 0.2, 0.2, 0.2, 0.2])
-        # self.weights = np.array([0.4, 0.1, 0.1, 0.2, 0.2])
+    def __init__(self, prior_cov):
+        self.dim = 2
+        self.prior_cov = prior_cov
+        self.means = np.array([[0, 0], [8, 8], [-8, 8], [8, -8], [-8, -8]], dtype=float)
+        self.covs = np.array([np.eye(2)] * len(self.means))
+        self.log_weights = np.log(np.full(len(self.means), 1 / len(self.means)))
 
     def logprior(self, x):
-        # num_modes = 3
-        # means = np.array([[0,0], [5,5], [-3,-3]])
-        # covs = np.array([[[1, 0], [0, 1]]] * self.num_modes)
-        # weights = np.array([0.3, 0.4, 0.3])  # Weighting for each mode
-
-        # prior = np.sum(
-        #     [weights[i] * AutoStats.multivariate_normal.pdf(x, mean=means[i], cov=covs[i]) for i in range(num_modes)]
-        # )
-
-        # return np.log(prior)
-        # return np.log(AutoStats.multivariate_normal.pdf(x, mean=self.q_mean, cov=self.q_cov)
-        return 0
-
-    def loglikelihood(self, x, phi=1.0):
-        log_prob = np.array(
-            [
-                np.log(self.weights[j])
-                + phi
-                * AutoStats.multivariate_normal.logpdf(x, mean=self.means[j], cov=self.covs[j])
-                for j in range(len(self.weights))
-            ]
-        )
-        logpdf = np.log(
-            np.sum(np.exp(log_prob), axis=0)
-        )  # Log-sum-exp trick for numerical stability
-        return logpdf
+        return AutoStats.multivariate_normal.logpdf(x, mean=np.zeros(self.dim), cov=self.prior_cov)
 
     def logpdf(self, x, phi=1.0):
-        # Compute the logarithm of the target density
-        return self.logprior(x) + self.loglikelihood(x, phi=phi)
+        components = [
+            log_w + phi * AutoStats.multivariate_normal.logpdf(x, mean=mean, cov=cov)
+            for log_w, mean, cov in zip(self.log_weights, self.means, self.covs, strict=True)
+        ]
+        return self.logprior(x) + logsumexp(np.array(components), axis=0)
 
     def logpdfgrad(self, x, phi=1.0):
-        grad = egrad(self.logpdf)
-        return phi * grad(x)
+        return egrad(self.logpdf)(x, phi)
+
+
+class PriorInitialiser(InitialiserBase):
+    """Draw the initial particles from the target's prior, the tempering path's starting point.
+
+    The default tempered initialiser draws from N(0, I) and reweights to the prior. When the
+    prior is much wider than N(0, I), as here, those weights degenerate and the particles start
+    bunched near the origin, so the outer modes are under-represented. Drawing from the prior
+    itself avoids that. The weights then correct from the prior to the first temperature.
+    """
+
+    def init(self, num_particles, num_iters, sampler):
+        target = self.target
+        prior = multivariate_normal(np.zeros(target.dim), target.prior_cov)
+        state = SMCState(target, num_particles, self.executor)
+        state.num_iters = num_iters
+        state.phi_old, state.phi = 0.0, 0.0
+        state.positions = prior.rvs(size=state.num_particles_local, random_state=self.rng)
+        state.log_pdfs = target.logpdf(state.positions, phi=0.0)
+        state = sampler.tempering.calculate_phi(state)
+        state.momenta = np.zeros_like(state.positions)
+        state.log_pdfs = target.logpdf(state.positions, phi=state.phi)
+        state.log_pdf_grads = target.logpdfgrad(state.positions, phi=state.phi)
+        state.log_weights = state.log_pdfs - prior.logpdf(state.positions) - np.log(num_particles)
+        state.normalised_weights, state.log_normalising_constant = normalise_weights(
+            state.log_weights, self.executor
+        )
+        return state
+
+
+def make_sampler(target, proposal, proposal_args):
+    """Tempered SMC sampler with adaptive tempering that starts from the prior."""
+    sampler = TemperedSMCSampler(
+        target,
+        proposal=proposal,
+        proposal_args=proposal_args,
+        tempering_scheme="adaptive",
+        seed=0,
+    )
+    sampler.api.initialiser = PriorInitialiser(
+        target, sampler.api.sampler.forward_kernel, rng=sampler.rng
+    )
+    return sampler
+
+
+def mode_shares(target, state):
+    """Estimated posterior share of each mode: the total weight of the particles nearest to it."""
+    distances = np.linalg.norm(state.positions[:, None, :] - target.means[None], axis=2)
+    nearest = np.argmin(distances, axis=1)
+    return np.bincount(nearest, weights=state.normalised_weights, minlength=len(target.means))
+
+
+def exact_mode_shares(target):
+    """Posterior probability of each mode: w_j N(mu_j; 0, prior_cov + cov_j), normalised."""
+    log_shares = np.array(
+        [
+            log_w
+            + AutoStats.multivariate_normal.logpdf(
+                mean, mean=np.zeros(2), cov=target.prior_cov + cov
+            )
+            for log_w, mean, cov in zip(target.log_weights, target.means, target.covs, strict=True)
+        ]
+    )
+    return np.exp(log_shares - logsumexp(log_shares))
+
+
+def plot_particles_gif(target, states, stats, filename, xlim=15):
+    """Save a GIF with one frame per iteration: particles over the tempered target density."""
+    grid = np.linspace(-xlim, xlim, 100)
+    X, Y = np.meshgrid(grid, grid)
+    XY = np.column_stack([X.ravel(), Y.ravel()])
+
+    frames = []
+    for i, state in enumerate(states):
+        density = np.exp(target.logpdf(XY, phi=state.phi)).reshape(X.shape)
+        fig, ax = plt.subplots()
+        contour = ax.contourf(X, Y, density, levels=20, cmap="jet")
+        fig.colorbar(contour, label="Density")
+        ax.scatter(state.positions[:, 0], state.positions[:, 1], color="k", alpha=0.75, s=2)
+        ess = 100 * stats.ess[i] / state.num_particles
+        ax.set_title(f"Iteration {i}, phi = {state.phi:.3f}, ESS: {ess:.1f}%", fontsize=10)
+        ax.set_xlabel("x")
+        ax.set_ylabel("y")
+        fig.canvas.draw()
+        frames.append(np.array(fig.canvas.buffer_rgba()))
+        plt.close(fig)
+    imageio.mimsave(filename, frames, duration=500)
 
 
 def main():
-    N = 2000
-    K = 25
-    dim = 2
-    num_steps = 5
-    step_size = 0.2
-    verbose = False
+    num_samples = 2000
+    num_iters = 25
+    target = Target(prior_cov=100 * np.eye(2))
+    np.set_printoptions(precision=3, suppress=True)
+    print(f"Exact posterior share of each mode: {exact_mode_shares(target)}\n")
 
-    q_mean = np.ones(dim) * 0
-    q_cov = np.eye(dim) * 10
-    sample_proposal = multivariate_normal(mean=q_mean, cov=q_cov)
+    proposals = {
+        "rw": {"cov": 1.0},
+        "hmc": {"step_size": 0.2, "num_steps": 5},
+    }
+    for proposal, proposal_args in proposals.items():
+        sampler = make_sampler(target, proposal, proposal_args)
+        states, stats = sampler.run(num_samples, num_iters, record_states=True)
 
-    target = Target(
-        dim=dim,
-        q_mean=q_mean,
-        q_cov=q_cov,
-    )
+        shares = mode_shares(target, states[-1])
+        print(f"{proposal.upper()} estimated share of each mode: {shares}")
+        print(f"{proposal.upper()} mean: {stats.mean_estimate[-1]}")
+        print(f"{proposal.upper()} SD:   {np.sqrt(stats.variance_estimate[-1])}\n")
 
-    tempering = AdaptiveTempering(N=N, target=target, alpha=0.8)
-    # tempering = None
-    lkernel = ForwardLKernel(target=target)
-    recycling = ESSRecycling(K=K, target=target)
-    momentum_proposal = multivariate_normal(mean=np.zeros(dim), cov=np.eye(dim))
-    integrator = LeapfrogIntegrator(target=target, step_size=step_size)
-
-    forward_kernel = RandomWalkProposal(
-        target=target,
-        cov=1.0,
-    )
-
-    rw_smcs = RWSMCSampler(
-        K=K,
-        N=N,
-        target=target,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        tempering=tempering,
-        lkernel=None,
-        recycling=recycling,
-        verbose=verbose,
-        seed=0,
-    )
-
-    np.random.seed(0)
-
-    rw_smcs.sample(save_samples=True)
-
-    # Count the number of samples that lie within each mode using the mean
-    counts = np.zeros(target.num_modes)
-    for i in range(target.num_modes):
-        counts[i] = np.sum(
-            np.all(
-                np.abs(rw_smcs.x_saved[-1, :, :] - target.means[i, :])
-                < 2 * np.sqrt(np.diag(target.covs[i, :])),
-                axis=1,
-            )
-        )
-    print(counts)
-
-    # Plot the target distribution
-    xlim = 15
-
-    # Set the range of x and y coordinates
-    x_range = np.linspace(-xlim, xlim, 100)
-    y_range = np.linspace(-xlim, xlim, 100)
-
-    # Create a grid of x and y values
-    X, Y = np.meshgrid(x_range, y_range)
-    XY = np.column_stack([X.flatten(), Y.flatten()])
-
-    # Plot contour map of the target distribution for each iteration in rw_smcs.x_saved
-    # save to plots directory then create a gif using imageio
-    for i in range(rw_smcs.x_saved.shape[0]):
-        # Compute the log-likelihood values for each (x, y) pair
-        if i == 0:
-            log_likelihoods = target.logpdf(XY, phi=0.0).reshape(X.shape)
-        else:
-            log_likelihoods = target.logpdf(XY, phi=rw_smcs.phi[i - 1]).reshape(X.shape)
-
-        fig, ax = plt.subplots()
-        contour = ax.contourf(X, Y, np.exp(log_likelihoods), levels=20, cmap="jet")
-        cbar = plt.colorbar(contour)
-        cbar.set_label("Likelihood")
-
-        if i > 0 and rw_smcs.resampled[i - 1]:
-            ax.scatter(
-                rw_smcs.x_saved[i, :, 0], rw_smcs.x_saved[i, :, 1], color="r", alpha=0.75, s=2
-            )
-        else:
-            ax.scatter(
-                rw_smcs.x_saved[i, :, 0], rw_smcs.x_saved[i, :, 1], color="k", alpha=0.75, s=2
-            )
-
-        if i == 0:
-            ax.set_title("Initialisation")
-        else:
-            ess = (rw_smcs.ess / rw_smcs.N) * 100
-            ax.set_title(
-                f"Iteration {i - 1}, acceptance rate: {rw_smcs.acceptance_rate[i - 1] * 100:.2f}%, ESS: {ess[i - 1]:.2f}%"
-            )
-
-        ax.title.set_fontsize(10)
-
-        if tempering:
-            subtitle = f"Target Distribution with Adaptive Tempering with alpha={tempering.alpha}"
-        else:
-            subtitle = "Target Distribution"
-
-        ax.text(
-            0.5, 1.08, subtitle, horizontalalignment="center", fontsize=10, transform=ax.transAxes
-        )
-
-        # Set axis labels
-        ax.set_xlabel("x")
-        ax.set_ylabel("y")
-
-        if tempering:
-            plt.savefig(f"plots/tempered/tempered_rw_well_separated_gmm_{i}.png", dpi=300)
-        else:
-            plt.savefig(f"plots/untempered/rw_well_separated_gmm_{i}.png", dpi=300)
-        plt.close()
-
-    # create gif
-    if tempering:
-        images = []
-        for i in range(rw_smcs.x_saved.shape[0]):
-            images.append(imageio.imread(f"plots/tempered/tempered_rw_well_separated_gmm_{i}.png"))
-        imageio.mimsave("tempered_rw_well_separated_gmm.gif", images, duration=2000)
-    else:
-        images = []
-        for i in range(rw_smcs.x_saved.shape[0]):
-            images.append(imageio.imread(f"plots/untempered/rw_well_separated_gmm_{i}.png"))
-        imageio.mimsave("rw_well_separated_gmm.gif", images, duration=2000)
-
-    # plot rw_smcs.ess as a line plot
-    plt.plot(rw_smcs.ess / rw_smcs.N)
-    plt.xlabel("Iteration")
-    plt.ylabel("ESS")
-    plt.title("Evolution of ESS")
-    if tempering:
-        plt.savefig("tempered_rw_ess.png", dpi=300)
-    else:
-        plt.savefig("rw_ess.png", dpi=300)
-    plt.close()
-
-    # plot rw_smcs.phi as a line plot
-    plt.plot(rw_smcs.phi)
-    plt.xlabel("Iteration")
-    plt.ylabel(r"Temperature ($\phi$)")
-    plt.title("Evolution of Temperature")
-    if tempering:
-        plt.savefig("tempered_rw_phi.png", dpi=300)
-    else:
-        plt.savefig("rw_phi.png", dpi=300)
-    plt.close()
-
-    print("RW Mean: ", rw_smcs.recycled_mean_estimate[-1])
-    print("RW SD: ", rw_smcs.recycled_variance_estimate[-1])
-
-    forward_kernel = UnadjustedHMCProposal(
-        target=target,
-        num_steps=num_steps,
-        momentum_proposal=momentum_proposal,
-        integrator=integrator,
-    )
-
-    hmc_smcs = HMCSMCSampler(
-        K=K,
-        N=N,
-        target=target,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        tempering=tempering,
-        lkernel=lkernel,
-        recycling=recycling,
-        verbose=verbose,
-        seed=0,
-    )
-
-    np.random.seed(0)
-
-    hmc_smcs.sample(save_samples=True)
-
-    # Count the number of samples that lie within each mode using the mean
-    counts = np.zeros(target.num_modes)
-    for i in range(target.num_modes):
-        counts[i] = np.sum(
-            np.all(
-                np.abs(hmc_smcs.x_saved[-1, :, :] - target.means[i, :])
-                < 2 * np.sqrt(np.diag(target.covs[i, :])),
-                axis=1,
-            )
-        )
-    print(counts)
-
-    # Plot the target distribution
-    xlim = 15
-
-    # Set the range of x and y coordinates
-    x_range = np.linspace(-xlim, xlim, 100)
-    y_range = np.linspace(-xlim, xlim, 100)
-
-    # Create a grid of x and y values
-    X, Y = np.meshgrid(x_range, y_range)
-    XY = np.column_stack([X.flatten(), Y.flatten()])
-
-    # Plot contour map of the target distribution for each iteration in rw_smcs.x_saved
-    # save to plots directory then create a gif using imageio
-    for i in range(hmc_smcs.x_saved.shape[0]):
-        # Compute the log-likelihood values for each (x, y) pair
-        if i == 0:
-            log_likelihoods = target.logpdf(XY, phi=0.0).reshape(X.shape)
-        else:
-            log_likelihoods = target.logpdf(XY, phi=hmc_smcs.phi[i - 1]).reshape(X.shape)
-
-        fig, ax = plt.subplots()
-        contour = ax.contourf(X, Y, np.exp(log_likelihoods), levels=20, cmap="jet")
-        cbar = plt.colorbar(contour)
-        cbar.set_label("Likelihood")
-
-        if i > 0 and hmc_smcs.resampled[i - 1]:
-            ax.scatter(
-                hmc_smcs.x_saved[i, :, 0], hmc_smcs.x_saved[i, :, 1], color="r", alpha=0.75, s=2
-            )
-        else:
-            ax.scatter(
-                hmc_smcs.x_saved[i, :, 0], hmc_smcs.x_saved[i, :, 1], color="k", alpha=0.75, s=2
-            )
-
-        if i == 0:
-            ax.set_title("Initialisation")
-        else:
-            ess = (hmc_smcs.ess / hmc_smcs.N) * 100
-            ax.set_title(
-                f"Iteration {i - 1}, acceptance rate: {hmc_smcs.acceptance_rate[i - 1] * 100:.2f}%, ESS: {ess[i - 1]:.2f}%"
-            )
-
-        ax.title.set_fontsize(10)
-
-        if tempering:
-            subtitle = f"Target Distribution with Adaptive Tempering with alpha={tempering.alpha}"
-        else:
-            subtitle = "Target Distribution"
-
-        ax.text(
-            0.5, 1.08, subtitle, horizontalalignment="center", fontsize=10, transform=ax.transAxes
-        )
-
-        # Set axis labels
-        ax.set_xlabel("x")
-        ax.set_ylabel("y")
-
-        if tempering:
-            plt.savefig(f"plots/tempered/tempered_hmc_well_separated_gmm_{i}.png", dpi=300)
-        else:
-            plt.savefig(f"plots/untempered/hmc_well_separated_gmm_{i}.png", dpi=300)
-        plt.close()
-
-    # create gif
-    if tempering:
-        images = []
-        for i in range(hmc_smcs.x_saved.shape[0]):
-            images.append(imageio.imread(f"plots/tempered/tempered_hmc_well_separated_gmm_{i}.png"))
-        imageio.mimsave("tempered_hmc_well_separated_gmm.gif", images, duration=2000)
-    else:
-        images = []
-        for i in range(hmc_smcs.x_saved.shape[0]):
-            images.append(imageio.imread(f"plots/untempered/hmc_well_separated_gmm_{i}.png"))
-        imageio.mimsave("hmc_well_separated_gmm.gif", images, duration=2000)
+        plot_particles_gif(target, states, stats, f"{proposal}_well_separated_gmm.gif")
+        for values, label, name in (
+            (stats.ess / num_samples, "ESS / N", "ess"),
+            (stats.phi, r"Temperature ($\phi$)", "phi"),
+        ):
+            plt.plot(values)
+            plt.xlabel("Iteration")
+            plt.ylabel(label)
+            plt.savefig(f"{proposal}_{name}.png", dpi=150)
+            plt.close()
 
 
 if __name__ == "__main__":

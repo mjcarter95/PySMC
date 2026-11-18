@@ -7,9 +7,7 @@ from pysmc import AdaptiveSMCSampler, StanModel, load_stan_ground_truth
 from pysmc.executor.sequential import SequentialExecutor
 
 
-def sample_and_estimate(
-    target, sampler, num_samples, num_steps, true_mean, true_variance, executor
-):
+def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_sd, executor):
     def mse(x, y):
         return np.mean((x - y) ** 2)
 
@@ -22,7 +20,7 @@ def sample_and_estimate(
             f"Mean: {smc_statistics.mean_estimate[-1]}, MSE: {mse(smc_statistics.mean_estimate[-1], true_mean)}"
         )
         print(
-            f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.variance_estimate[-1]), np.sqrt(true_variance))}"
+            f"SD: {np.sqrt(smc_statistics.variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.variance_estimate[-1]), true_sd)}"
         )
         print(f"Effective Sample Size: {smc_statistics.ess}")
         print("-" * 50, end="\n\n")
@@ -32,7 +30,7 @@ def sample_and_estimate(
         axs = axs.flatten()
         for i in range(target.dim):
             axs[i].plot(smc_statistics.mean_estimate[:, i], label="Mean estimate")
-            axs[i].axhline(true_mean[i], color="green", linestyle="--", label="True mean")
+            axs[i].axhline(true_mean[i], color="green", linestyle="--", label="Reference mean")
             axs[i].axvline(
                 smc_statistics.adaption_K,
                 color="grey",
@@ -50,10 +48,8 @@ def sample_and_estimate(
         fig, axs = plt.subplots(num_rows, 3, figsize=(15, 5 * num_rows))
         axs = axs.flatten()
         for i in range(target.dim):
-            axs[i].plot(np.sqrt(smc_statistics.variance_estimate[:, i]), label="Variance estimate")
-            axs[i].axhline(
-                np.sqrt(true_variance[i]), color="green", linestyle="--", label="True variance"
-            )
+            axs[i].plot(np.sqrt(smc_statistics.variance_estimate[:, i]), label="SD estimate")
+            axs[i].axhline(true_sd[i], color="green", linestyle="--", label="Reference SD")
             axs[i].axvline(
                 smc_statistics.adaption_K,
                 color="grey",
@@ -83,9 +79,7 @@ def main():
         data_path=str(model_data_path),
         executor=executor,
     )
-    true_mean, true_variance = load_stan_ground_truth(
-        Path.joinpath(model_dir, f"{model_name}.params")
-    )
+    true_mean, true_sd = load_stan_ground_truth(Path.joinpath(model_dir, f"{model_name}.params"))
 
     # Sampler configuration
     num_samples = 512  # Number of samples
@@ -98,7 +92,7 @@ def main():
     sampler = AdaptiveSMCSampler(
         target=target, recycling_scheme=recycling_scheme, executor=executor
     )
-    sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_variance, executor)
+    sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_sd, executor)
 
 
 if __name__ == "__main__":

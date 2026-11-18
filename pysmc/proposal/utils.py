@@ -1,4 +1,34 @@
 import autograd.numpy as np
+from scipy.stats import multivariate_normal
+
+
+def check_inv_metric(inv_metric, dim):
+    """Validate a diagonal inverse metric M^-1 and return it as a float array.
+
+    Args:
+        inv_metric: Diagonal of M^-1, one value per dimension.
+        dim: Dimension of the target.
+
+    Returns:
+        The inverse metric as a float array of shape ``(dim,)``.
+
+    Raises:
+        ValueError: If it has the wrong shape or a non-positive or non-finite entry.
+    """
+    inv_metric = np.asarray(inv_metric, dtype=float)
+    if inv_metric.shape != (dim,):
+        raise ValueError(
+            f"inv_metric must be the diagonal of M^-1 with shape ({dim},), got {inv_metric.shape}."
+        )
+    if not np.all(np.isfinite(inv_metric) & (inv_metric > 0)):
+        raise ValueError("inv_metric entries must be positive and finite.")
+    return inv_metric
+
+
+def gaussian_momentum(inv_metric):
+    """Momentum distribution N(0, M) for the diagonal inverse metric M^-1 = ``inv_metric``."""
+    inv_metric = np.asarray(inv_metric, dtype=float)
+    return multivariate_normal(mean=np.zeros(inv_metric.size), cov=np.diag(1 / inv_metric))
 
 
 def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None):
@@ -37,15 +67,35 @@ def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None):
     return accepted
 
 
-def hmc_accept_reject(smc_state, rng=None):
+def hmc_accept_reject(smc_state, inv_metric=None, rng=None):
+    """Metropolis accept/reject for an HMC trajectory (x, r) -> (x', r').
+
+    x and r are ``positions_old`` and ``momenta_old``; x' and r' are ``positions`` and
+    ``momenta``. The log acceptance ratio is the change in log pi_phi(x) - (1/2) r^T M^-1 r, with
+    the same M^-1 as the dynamics and the momentum distribution N(0, M).
+
+    Args:
+        smc_state: State after the trajectory.
+        inv_metric: Diagonal of M^-1, one value per dimension. Defaults to the identity.
+        rng: Random number generator.
+
+    Returns:
+        Boolean array, True where the move is accepted.
+    """
     if rng is None:
         rng = np.random.default_rng()
+    if inv_metric is None:
+        inv_metric = np.ones(smc_state.target.dim)
+
+    def kinetic_energy(r):
+        return 0.5 * np.einsum("ij,j,ij->i", r, inv_metric, r)
+
     # Calculate the Hamiltonian at both ends, at the current temperature
-    H1 = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi) - (
-        0.5 * np.einsum("ij,ij->i", smc_state.momenta, smc_state.momenta)
+    H1 = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi) - kinetic_energy(
+        smc_state.momenta
     )
-    H0 = smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi) - (
-        0.5 * np.einsum("ij,ij->i", smc_state.momenta_old, smc_state.momenta_old)
+    H0 = smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi) - kinetic_energy(
+        smc_state.momenta_old
     )
 
     # Calculate the acceptanace rate and probability

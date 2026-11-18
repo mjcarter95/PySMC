@@ -1,7 +1,7 @@
 import autograd.numpy as np
-from scipy.stats import multivariate_normal
 
 from pysmc.proposal.base import ProposalBase
+from pysmc.proposal.utils import check_inv_metric, gaussian_momentum
 
 MAX_TREE_DEPTH = 10
 
@@ -16,36 +16,42 @@ CURRENTLY RUNS SEQUENTIALLY AND IS NOT VECTORISED.
 
 
 class UnadjustedNUTSProposal(ProposalBase):
-    """Hamiltonian Monte Carlo Proposal
+    """No-U-Turn Sampler (NUTS) proposal
 
-    Propagate samples using a Hamiltonian Monte Carlo (HMC) proposal. HMC propagates
-    samples using an approximate simulation of the Hamiltonian dynamics of a system.
+    Propagate samples with NUTS (Hoffman & Gelman, Algorithm 3), which builds a leapfrog
+    trajectory until it makes a U-turn and selects a point from it by slice sampling.
+
+    The metric M is diagonal. The leapfrog dynamics, the kinetic energy (1/2) r^T M^-1 r and the
+    momentum distribution N(0, M) all use it.
 
     [1] https://mc-stan.org/docs/2_19/reference-manual/hamiltonian-monte-carlo.html
 
-    Attributes:
-        dim: Dimensionality of the system.
+    Args:
         target: Target distribution of interest.
         step_size: Step size for the leapfrog integrator.
-        num_steps: Number of leapfrog steps to take.
-        momentum_proposal: Momentum proposal distribution.
-        random_num_steps: Whether or not to use a random number of leapfrog steps.
+        inv_metric: Diagonal of the inverse metric M^-1, one value per dimension. Defaults to
+            the identity.
+        rng: Random number generator.
+
+    Attributes:
+        inv_metric: Diagonal of M^-1. Change it with :meth:`set_metric`.
+        momentum_proposal: Momentum distribution N(0, M), set from ``inv_metric``.
     """
 
     def __init__(
         self,
         target,
-        momentum_proposal,
         step_size: float = 1.0,
+        *,
+        inv_metric=None,
         rng=None,
     ):
         if rng is None:
             rng = np.random.default_rng()
         self.target = target
-        self.momentum_proposal = momentum_proposal
-        self.inv_metric = np.ones(target.dim)
         self.step_size = step_size
         self.rng = rng
+        self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
 
     def propose(self, smc_state):
         x_prime = np.zeros((smc_state.num_particles_local, self.target.dim))
@@ -332,10 +338,8 @@ class UnadjustedNUTSProposal(ProposalBase):
         Args:
             inv_metric: Diagonal of M^-1, one value per dimension.
         """
-        self.inv_metric = np.asarray(inv_metric)
-        self.momentum_proposal = multivariate_normal(
-            mean=np.zeros(self.target.dim), cov=np.diag(1 / self.inv_metric)
-        )
+        self.inv_metric = check_inv_metric(inv_metric, self.target.dim)
+        self.momentum_proposal = gaussian_momentum(self.inv_metric)
 
     def set_step_size(self, step_size):
         self.step_size = step_size

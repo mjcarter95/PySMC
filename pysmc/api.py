@@ -4,7 +4,6 @@ from typing import Any
 
 import autograd.numpy as np
 from numpy.random import Generator
-from scipy.stats import multivariate_normal
 
 from pysmc.adaption import ParallelWindowedAdaption
 from pysmc.executor.sequential import SequentialExecutor
@@ -92,21 +91,11 @@ def create_proposal(
         else:
             return UnadjustedRWProposal(target=target, **proposal_args)
     elif proposal == "hmc":
-        momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
-        if accept_reject:
-            return HMCProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
-        else:
-            return UnadjustedHMCProposal(
-                target=target, momentum_proposal=momentum_proposal, **proposal_args
-            )
+        cls = HMCProposal if accept_reject else UnadjustedHMCProposal
+        return cls(target=target, **proposal_args)
     elif proposal == "nuts":
-        momentum_proposal = multivariate_normal(np.zeros(target.dim), np.eye(target.dim))
-        if accept_reject:
-            return NUTSProposal(target=target, momentum_proposal=momentum_proposal, **proposal_args)
-        else:
-            return UnadjustedNUTSProposal(
-                target=target, momentum_proposal=momentum_proposal, **proposal_args
-            )
+        cls = NUTSProposal if accept_reject else UnadjustedNUTSProposal
+        return cls(target=target, **proposal_args)
     else:
         raise ValueError(
             f"Invalid proposal, available proposals are: {', '.join(available_proposals)}."

@@ -1,155 +1,75 @@
+"""Estimate the mean and variance of a Gaussian from data with RW, HMC and NUTS SMC samplers.
+
+The data are 4096 draws from N(mu, diag(sigma^2)) with mu = (-4, -2, 0, 2, 4) and sigma = 1.
+The parameter vector x = (mu, v) holds the 5 means followed by the 5 variances, with v = |x|
+so that every x gives a valid variance. With a flat prior, the posterior concentrates on the
+sample mean and sample variance of the data.
+"""
+
 import autograd.numpy as np
 from autograd import elementwise_grad as egrad
-from autograd.scipy import stats as AutoStats
-from scipy.stats import multivariate_normal
 
-from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.hmc import UnadjustedHMCProposal
-from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.nuts import UnadjustedNUTSProposal
-from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.recycling.ess import ESSRecycling
-from pysmc.smc_sampler_hmc import HMCSMCSampler
-from pysmc.smc_sampler_rw import RWSMCSampler
-
-try:
-    from mpi4py import MPI  # noqa: F401
-
-    mpi4py_installed = True
-except ImportError:
-    mpi4py_installed = False
-    comm = None
+from pysmc import SMCSampler
 
 
 class Target:
-    def __init__(self, dim, mean, cov):
-        self.mean = mean
-        self.cov = cov
-        self.dim = dim
-        self.mid_point = dim // 2
-        print(f"Mid point is {self.mid_point}")
+    def __init__(self, mean, variance, num_data=2**12, rng=None):
+        if rng is None:
+            rng = np.random.default_rng()
+        self.num_params = len(mean)
+        self.dim = 2 * self.num_params
+        data = rng.normal(mean, np.sqrt(variance), size=(num_data, self.num_params))
+        print(f"Generated {num_data} samples from the data distribution")
 
-        self.samples = multivariate_normal(mean=self.mean, cov=self.cov).rvs(2**12)
-        print(f"Generated {len(self.samples)} samples from target distribution")
+        # Sufficient statistics: the log-likelihood depends on the data only through these.
+        self.num_data = num_data
+        self.data_mean = data.mean(axis=0)
+        self.data_second_moment = (data**2).mean(axis=0)
 
     def logpdf(self, x, phi=1.0):
-        if len(x.shape) == 1:
-            mean = x[: self.mid_point]
-            cov = np.diag(np.abs(x[self.mid_point :]))
-            try:
-                lpdf = np.sum(
-                    AutoStats.multivariate_normal.logpdf(self.samples, mean=mean, cov=cov)
-                )
-            except Exception:
-                lpdf = -np.inf
-
-            return lpdf
-        else:
-            lpdf = np.zeros(x.shape[0])
-            for i in range(x.shape[0]):
-                mean = x[i, : self.mid_point]
-                cov = np.diag(np.abs(x[i, self.mid_point :]))
-
-                try:
-                    lpdf[i] = np.sum(
-                        AutoStats.multivariate_normal.logpdf(self.samples, mean=mean, cov=cov)
-                    )
-                except Exception:
-                    lpdf[i] = -np.inf
-                    break
-
-            return lpdf
+        mean = x[..., : self.num_params]
+        variance = np.abs(x[..., self.num_params :])
+        # sum_j (y_j - mean)^2 = n * (E[y^2] - 2 * mean * E[y] + mean^2), per dimension
+        squared_error = self.num_data * (
+            self.data_second_moment - 2 * mean * self.data_mean + mean**2
+        )
+        loglik = -0.5 * (squared_error / variance + self.num_data * np.log(2 * np.pi * variance))
+        return phi * np.sum(loglik, axis=-1)
 
     def logpdfgrad(self, x, phi=1.0):
-        grad = egrad(self.logpdf)
-        return grad(x)
+        return egrad(self.logpdf)(x, phi)
 
 
 def main():
-    N = 2**10
-    K = 50
-    dim = 5
-    num_steps = 5
-    step_size = 0.2
+    num_samples = 2**9
+    num_iters = 50
+    rng = np.random.default_rng(0)
+    target = Target(mean=np.array([-4.0, -2.0, 0.0, 2.0, 4.0]), variance=np.ones(5), rng=rng)
+    split = target.num_params
 
-    target = Target(
-        dim=dim * 2,
-        mean=np.array([-4, -2, 0, 2, 4]),
-        cov=np.eye(dim),
-    )
+    proposals = {
+        "RW": ("rw", {"cov": 0.05}),
+        "HMC": ("hmc", {"step_size": 0.01, "num_steps": 5}),
+        "NUTS": ("nuts", {"step_size": 0.01}),
+    }
+    for name, (proposal, proposal_args) in proposals.items():
+        sampler = SMCSampler(
+            target,
+            proposal=proposal,
+            proposal_args=proposal_args,
+            lkernel="gaussian_approximation",
+            recycling_scheme="ess",
+            seed=0,
+        )
+        _, stats = sampler.run(num_samples, num_iters)
+        estimate = stats.recycled_mean_estimate[-1]
 
-    sample_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    lkernel = ForwardLKernel(target=target)
-    recycling = ESSRecycling(K=K, target=target)
-    momentum_proposal = multivariate_normal(mean=np.zeros(target.dim), cov=np.eye(target.dim))
-    integrator = LeapfrogIntegrator(target=target, step_size=step_size)
+        print(f"{name}: finished sampling in {stats.run_time:.2f} seconds")
+        print(f"{name} estimated mean:     {estimate[:split]}")
+        print(f"{name} estimated variance: {np.abs(estimate[split:])}\n")
 
-    forward_kernel = RandomWalkProposal(target=target, accept_reject=True, cov=0.5)
-
-    rw_smcs = RWSMCSampler(
-        K=K,
-        N=N,
-        target=target,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        # lkernel="asymptotic",
-        lkernel=lkernel if not isinstance(lkernel, ForwardLKernel) else None,
-        recycling=recycling,
-        verbose=False,
-    )
-
-    rw_smcs.sample()
-
-    print(f"\nFinished sampling in {rw_smcs.run_time} seconds")
-    print(f"RW Estimated mean: {rw_smcs.recycled_mean_estimate[-1][: target.mid_point]}")
-    print(f"RW Estimated Variance: {rw_smcs.recycled_mean_estimate[-1][target.mid_point :]}")
-
-    forward_kernel = UnadjustedHMCProposal(
-        target=target,
-        num_steps=num_steps,
-        momentum_proposal=momentum_proposal,
-        integrator=integrator,
-    )
-
-    hmc_smcs = HMCSMCSampler(
-        K=K,
-        N=N,
-        target=target,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        lkernel=lkernel,
-        recycling=recycling,
-        verbose=False,
-    )
-
-    hmc_smcs.sample()
-
-    print(f"\nFinished sampling in {hmc_smcs.run_time} seconds")
-    print(f"HMC Estimated mean: {hmc_smcs.recycled_mean_estimate[-1][: target.mid_point]}")
-    print(f"HMC Estimated Variance: {hmc_smcs.recycled_mean_estimate[-1][target.mid_point :]}")
-
-    forward_kernel = UnadjustedNUTSProposal(
-        target=target,
-        momentum_proposal=momentum_proposal,
-        integrator=integrator,
-    )
-
-    nuts_smcs = HMCSMCSampler(
-        K=K,
-        N=N,
-        target=target,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        lkernel=lkernel,
-        recycling=recycling,
-        verbose=False,
-    )
-
-    nuts_smcs.sample()
-
-    print(f"\nFinished sampling in {nuts_smcs.run_time} seconds")
-    print(f"NUTS Estimated mean: {nuts_smcs.recycled_mean_estimate[-1][: target.mid_point]}")
-    print(f"NUTS Estimated Variance: {nuts_smcs.recycled_mean_estimate[-1][target.mid_point :]}")
+    print(f"Sample mean of the data:     {target.data_mean}")
+    print(f"Sample variance of the data: {target.data_second_moment - target.data_mean**2}")
 
 
 if __name__ == "__main__":

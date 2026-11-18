@@ -1,267 +1,85 @@
+"""Bayesian multinomial logistic regression on the iris data, compared with scikit-learn.
+
+The model has a weight matrix W (features x classes) and class probabilities softmax(x W), with
+a N(0, 5^2 I) prior on W. The RW and HMC SMC samplers each estimate the posterior mean of W, and
+the script prints the test-set accuracy of each, and of scikit-learn's fit.
+
+NUTS is left out: on this posterior it needs a small step size, and the current NUTS proposal
+moves one particle at a time, so it takes several minutes. See logistic_regression_binary.py
+for NUTS on a logistic regression.
+"""
+
 import autograd.numpy as np
 from autograd import elementwise_grad as egrad
-from scipy.stats import multivariate_normal
+from autograd.scipy.special import logsumexp
+from sklearn.datasets import load_iris
 from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
 
-from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.hmc import UnadjustedHMCProposal
-from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.nuts import UnadjustedNUTSProposal
-from pysmc.proposal.random_walk import RandomWalkProposal
-from pysmc.recycling.ess import ESSRecycling
-from pysmc.smc_sampler_hmc import HMCSMCSampler
-from pysmc.smc_sampler_rw import RWSMCSampler
+from pysmc import SMCSampler
+
+PRIOR_SD = 5.0
 
 
 class LogisticRegressionModel:
-    """
-    Built on work by Andrew Millard and [1].
+    def __init__(self, features, labels, num_classes):
+        self.features = features
+        self.one_hot = np.eye(num_classes)[labels]
+        self.num_features = features.shape[1]
+        self.num_classes = num_classes
+        self.dim = self.num_features * self.num_classes
 
-    [1]
-    """
-
-    def __init__(self, n_features, n_classes, data=None):
-        if data is None:
-            data = {}
-        self.n_features = n_features
-        self.n_classes = n_classes
-        self.dim = n_features * n_classes
-        self.data = data
-
-    def simulate_data(self, N=2000):
-        x1 = np.random.multivariate_normal([0, 0], [[1, 0.75], [0.75, 1]], N)
-        x2 = np.random.multivariate_normal([2, 6], [[1, 0.75], [0.75, 1]], N)
-        x3 = np.random.multivariate_normal([-2, 8], [[1, 0.75], [0.75, 1]], N)
-
-        simulated_separableish_features = np.vstack((x1, x2, x3)).astype(np.float32)
-        simulated_labels = np.hstack((np.zeros(N), np.ones(N), np.ones(N) * 2))
-
-        simulated_labels = np.eye(3)[simulated_labels.astype(int)]
-
-        self.data = {"features": simulated_separableish_features, "labels": simulated_labels}
+    def logits(self, x, features):
+        """Logits for each parameter vector (rows of x) and each row of ``features``."""
+        W = np.reshape(np.atleast_2d(x), (-1, self.num_features, self.num_classes))
+        return np.einsum("df,nfc->ndc", features, W)
 
     def logpdf(self, x, phi=1.0):
-        """
-        x: array of shape (N, dim)
-        """
-        if len(x.shape) == 1:
-            X = self.data["features"]
-            y = self.data["labels"]
-
-            try:
-                W = np.reshape(x, (self.n_features, self.n_classes))
-                Z = -(X @ W)
-                left_part = np.trace(X @ W @ y.T)
-                right_part = np.sum(np.log(np.sum(np.exp(Z), axis=1)))
-                return -(1 / len(X)) * (left_part + right_part)
-            except Exception:
-                return -np.inf
-        else:
-            X = self.data["features"]
-            y = self.data["labels"]
-            N = x.shape[0]
-            p_logpdf_x_new = np.zeros(N)
-            for i in range(N):
-                try:
-                    W = np.reshape(x[i], (self.n_features, self.n_classes))
-                    Z = -(X @ W)
-                    left_part = np.trace(X @ W @ y.T)
-                    right_part = np.sum(np.log(np.sum(np.exp(Z), axis=1)))
-                    p_logpdf_x_new[i] = -(1 / len(X)) * (left_part + right_part)
-                except Exception:
-                    p_logpdf_x_new[i] = -np.inf
-            return np.array(p_logpdf_x_new)
+        logits = self.logits(x, self.features)
+        loglik = np.sum(self.one_hot * logits, axis=(1, 2)) - np.sum(
+            logsumexp(logits, axis=2), axis=1
+        )
+        logprior = -0.5 * np.sum(np.atleast_2d(x) ** 2, axis=-1) / PRIOR_SD**2
+        logpdf = logprior + phi * loglik
+        return logpdf if np.ndim(x) > 1 else logpdf[0]
 
     def logpdfgrad(self, x, phi=1.0):
-        grad = egrad(self.logpdf)
+        return egrad(self.logpdf)(x, phi)
 
-        if len(x.shape) == 1:
-            try:
-                return grad(x)
-            except Exception:
-                return np.ones_like(x) * -np.inf
-        else:
-            grad_x = np.zeros_like(x)
-            for i in range(x.shape[0]):
-                try:
-                    grad_x[i] = grad(x[i])
-                except Exception:
-                    grad_x[i] = np.ones_like(x[i]) * -np.inf
-            return grad_x
+    def predict(self, x, features):
+        return np.argmax(self.logits(x, features)[0], axis=1)
 
 
 def main():
-    model = LogisticRegressionModel(n_features=4, n_classes=3)
-    # model.simulate_data()
-
-    #  Load iris dataset
-    from sklearn.datasets import load_iris
-
     data = load_iris()
-
-    # One hot encode the target values
-    from sklearn.preprocessing import OneHotEncoder
-
-    enc = OneHotEncoder()
-    enc.fit(data.target.reshape(-1, 1))
-    data.target = enc.transform(data.target.reshape(-1, 1)).toarray()
-
-    # # Scale the data
-    # from sklearn.preprocessing import StandardScaler
-    # scaler = StandardScaler()
-    # scaler.fit(data.data)
-    # data.data = scaler.transform(data.data)
-
-    # Split the data into training and test sets
-    from sklearn.model_selection import train_test_split
-
     X_train, X_test, y_train, y_test = train_test_split(
         data.data, data.target, test_size=0.33, random_state=42
     )
-    # X_train, X_test, y_train, y_test = train_test_split(model.data["features"], model.data["labels"], test_size=0.33)
+    print(f"Training set: {X_train.shape}, test set: {X_test.shape}")
+    model = LogisticRegressionModel(X_train, y_train, num_classes=3)
 
-    print(f"X_train shape: {X_train.shape}")
-    print(f"y_train shape: {y_train.shape}")
-    print(f"X_test shape: {X_test.shape}")
-    print(f"y_test shape: {y_test.shape}")
+    num_samples = 128
+    num_iters = 25
+    proposals = {
+        "RW": ("rw", {"cov": 0.05}),
+        "HMC": ("hmc", {"step_size": 0.05, "num_steps": 5}),
+    }
+    for name, (proposal, proposal_args) in proposals.items():
+        sampler = SMCSampler(
+            model,
+            proposal=proposal,
+            proposal_args=proposal_args,
+            lkernel="gaussian_approximation",
+            recycling_scheme="ess",
+            seed=0,
+        )
+        _, stats = sampler.run(num_samples, num_iters)
+        preds = model.predict(stats.recycled_mean_estimate[-1], X_test)
+        print(f"Classification accuracy from SMC-{name}: {np.mean(preds == y_test):.4f}")
 
-    data = {"features": X_train, "labels": y_train}
-
-    model.data = data
-
-    # plt.figure(figsize=(12,8))
-    # plt.scatter(model.data["features"][:, 0], model.data["features"][:, 1], c = model.data["labels"], alpha = .4)
-    # plt.savefig("multi_logistic_regression_data.png")
-
-    # Fit with SKLearn
-    clf = LogisticRegression(
-        multi_class="multinomial", solver="lbfgs", fit_intercept=True, C=1e15, max_iter=1000
-    )
-    clf.fit(model.data["features"], np.argmax(model.data["labels"], axis=1))
-
-    # Predict the labels
-    sklearn_preds = clf.predict(X_test)
-    print(
-        f"Classification accuracy from sklearn: {(sklearn_preds == np.argmax(y_test, axis=1)).sum().astype(float) / len(sklearn_preds)}"
-    )
-
-    # # Plot the decision boundary
-    # plt.figure(figsize=(12,8))
-    # plt.scatter(X_test[:,0], X_test[:,1], c = clf.predict(X_test) == np.argmax(y_test, axis=1), alpha = .8, s = 50)
-    # plt.savefig("multi_logistic_regression_boundary_sklearn.png")
-
-    K = 25
-    N = 50
-    step_size = 1
-
-    sample_proposal = multivariate_normal(mean=np.zeros(model.dim), cov=np.eye(model.dim))
-    lkernel = ForwardLKernel(target=model)
-    recycling = ESSRecycling(K=K, target=model)
-    momentum_proposal = multivariate_normal(mean=np.zeros(model.dim), cov=np.eye(model.dim))
-    integrator = LeapfrogIntegrator(target=model, step_size=step_size)
-    # integrator.step_size = guess_initial_step_size(model, integrator, step_size=step_size, threshold=0.95, n_leapfrog_steps=5)
-
-    forward_kernel = RandomWalkProposal(
-        target=model,
-        cov=0.1,
-    )
-
-    rw_smcs = RWSMCSampler(
-        K=K,
-        N=N,
-        target=model,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        lkernel=None,
-        recycling=recycling,
-        verbose=False,
-    )
-
-    rw_smcs.sample()
-
-    # Predict the labels
-    W = np.reshape(rw_smcs.mean_estimate[-1], (model.n_features, model.n_classes))
-    Z = -(X_test @ W)
-    exp_Z = np.exp(Z)
-    softmax_Z = exp_Z / np.sum(exp_Z, axis=1, keepdims=True)
-    rw_preds = np.argmax(softmax_Z, axis=1)
-    print(
-        f"Classification accuracy from SMC-RW: {(rw_preds == np.argmax(y_test, axis=1)).sum().astype(float) / len(rw_preds)}"
-    )
-
-    # # Plot the decision boundary
-    # plt.figure(figsize=(12,8))
-    # plt.scatter(X_test[:,0], X_test[:,1], c = rw_preds == np.argmax(y_test, axis=1), alpha = .8, s = 50)
-    # plt.savefig("multi_logistic_regression_boundary_rw.png")
-
-    forward_kernel = UnadjustedHMCProposal(
-        target=model,
-        num_steps=5,
-        momentum_proposal=momentum_proposal,
-        integrator=integrator,
-    )
-
-    hmc_smcs = HMCSMCSampler(
-        K=K,
-        N=N,
-        target=model,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        lkernel=lkernel,
-        recycling=recycling,
-        verbose=False,
-    )
-
-    hmc_smcs.sample()
-
-    # Predict the labels
-    W = np.reshape(hmc_smcs.mean_estimate[-1], (model.n_features, model.n_classes))
-    Z = -(X_test @ W)
-    exp_Z = np.exp(Z)
-    softmax_Z = exp_Z / np.sum(exp_Z, axis=1, keepdims=True)
-    hmc_preds = np.argmax(softmax_Z, axis=1)
-    print(
-        f"Classification accuracy from SMC-HMC: {(hmc_preds == np.argmax(y_test, axis=1)).sum().astype(float) / len(hmc_preds)}"
-    )
-
-    # # Plot the decision boundary
-    # plt.figure(figsize=(12,8))
-    # plt.scatter(X_test[:,0], X_test[:,1], c = hmc_preds == np.argmax(y_test, axis=1), alpha = .8, s = 50)
-    # plt.savefig("multi_logistic_regression_boundary_hmc.png")
-
-    forward_kernel = UnadjustedNUTSProposal(
-        target=model,
-        momentum_proposal=momentum_proposal,
-        integrator=integrator,
-    )
-
-    nuts_smcs = HMCSMCSampler(
-        K=K,
-        N=N,
-        target=model,
-        forward_kernel=forward_kernel,
-        sample_proposal=sample_proposal,
-        lkernel=lkernel,
-        recycling=recycling,
-        verbose=False,
-    )
-
-    nuts_smcs.sample()
-
-    # Predict the labels
-    W = np.reshape(nuts_smcs.mean_estimate[-1], (model.n_features, model.n_classes))
-    Z = -(X_test @ W)
-    exp_Z = np.exp(Z)
-    softmax_Z = exp_Z / np.sum(exp_Z, axis=1, keepdims=True)
-    nuts_preds = np.argmax(softmax_Z, axis=1)
-    print(
-        f"Classification accuracy from SMC-NUTS: {(nuts_preds == np.argmax(y_test, axis=1)).sum().astype(float) / len(nuts_preds)}"
-    )
-
-    # # Plot the decision boundary
-    # plt.figure(figsize=(12,8))
-    # plt.scatter(X_test[:,0], X_test[:,1], c = nuts_preds == np.argmax(y_test, axis=1), alpha = .8, s = 50)
-    # plt.savefig("multi_logistic_regression_boundary_nuts.png")
+    clf = LogisticRegression(fit_intercept=True, C=1e15, max_iter=1000)
+    clf.fit(X_train, y_train)
+    print(f"Classification accuracy from scikit-learn: {clf.score(X_test, y_test):.4f}")
 
 
 if __name__ == "__main__":

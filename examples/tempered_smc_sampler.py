@@ -5,7 +5,7 @@ import autograd.numpy as np
 from pysmc import StanModel, TemperedSMCSampler, load_stan_ground_truth
 
 
-def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_variance):
+def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_sd):
     def mse(x, y):
         return np.mean((x - y) ** 2)
 
@@ -15,13 +15,13 @@ def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true
         f"Mean: {smc_statistics.mean_estimate[-1]}, MSE: {mse(smc_statistics.mean_estimate[-1], true_mean)}"
     )
     print(
-        f"Variance: {np.sqrt(smc_statistics.variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.variance_estimate[-1]), np.sqrt(true_variance))}"
+        f"SD: {np.sqrt(smc_statistics.variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.variance_estimate[-1]), true_sd)}"
     )
     print(
         f"Recycled mean: {smc_statistics.recycled_mean_estimate[-1]}, MSE: {mse(smc_statistics.recycled_mean_estimate[-1], true_mean)}"
     )
     print(
-        f"Recycled variance: {np.sqrt(smc_statistics.recycled_variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.recycled_variance_estimate[-1]), np.sqrt(true_variance))}"
+        f"Recycled SD: {np.sqrt(smc_statistics.recycled_variance_estimate[-1])}, MSE: {mse(np.sqrt(smc_statistics.recycled_variance_estimate[-1]), true_sd)}"
     )
     print(f"Phi: {smc_statistics.phi}")
     print("-" * 50, end="\n\n")
@@ -36,12 +36,11 @@ def main():
     target = StanModel(
         model_name=model_name, model_path=str(model_path), data_path=str(model_data_path)
     )
-    true_mean, true_variance = load_stan_ground_truth(
-        Path.joinpath(model_dir, f"{model_name}.params")
-    )
+    true_mean, true_sd = load_stan_ground_truth(Path.joinpath(model_dir, f"{model_name}.params"))
 
     # Sampler configuration
     tempering_scheme = "adaptive"
+    recycling_scheme = "ess"
     num_particles = 256
     num_steps = 15
 
@@ -49,23 +48,25 @@ def main():
     print("Random Walk SMC Sampler")
     proposal_args = {"cov": 0.01}
     sampler = TemperedSMCSampler(
-        target=target, proposal="rw", proposal_args=proposal_args, tempering_scheme=tempering_scheme
+        target=target,
+        proposal="rw",
+        proposal_args=proposal_args,
+        tempering_scheme=tempering_scheme,
+        recycling_scheme=recycling_scheme,
     )
-    sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_variance)
+    sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_sd)
 
     # Sample from target distribution using Hamiltonian MCMC
     print("Hamiltonian SMC Sampler")
-    try:
-        proposal_args = {"step_size": 0.01, "num_steps": 10}
-        sampler = TemperedSMCSampler(
-            target=target,
-            proposal="hmc",
-            proposal_args=proposal_args,
-            tempering_scheme=tempering_scheme,
-        )
-        sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_variance)
-    except Exception:
-        print("HMC failed, this happens for some seeds, need to investigate.")
+    proposal_args = {"step_size": 0.01, "num_steps": 10}
+    sampler = TemperedSMCSampler(
+        target=target,
+        proposal="hmc",
+        proposal_args=proposal_args,
+        tempering_scheme=tempering_scheme,
+        recycling_scheme=recycling_scheme,
+    )
+    sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_sd)
 
     # Sample from target distribution using No-U-Turn Sampler
     print("No-U-Turn SMC Sampler")
@@ -75,8 +76,9 @@ def main():
         proposal="nuts",
         proposal_args=proposal_args,
         tempering_scheme=tempering_scheme,
+        recycling_scheme=recycling_scheme,
     )
-    sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_variance)
+    sample_and_estimate(target, sampler, num_particles, num_steps, true_mean, true_sd)
 
 
 if __name__ == "__main__":

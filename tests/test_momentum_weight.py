@@ -1,5 +1,8 @@
 """The HMC/NUTS forward-kernel weight uses the starting and final momenta of the same move.
 
+It also checks that the metric M is used consistently: by the dynamics, by the HMC accept/reject
+kinetic energy and by the momentum distribution N(0, M).
+
 The incremental weight with the forward L-kernel is
 
     log pi(x') - log pi(x0) + log N(-r'; 0, M) - log N(r0; 0, M),
@@ -14,8 +17,9 @@ from scipy.stats import multivariate_normal
 
 from pysmc.importance_sampling import normalise_weights
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
-from pysmc.proposal.hmc import UnadjustedHMCProposal
+from pysmc.proposal.hmc import HMCProposal, UnadjustedHMCProposal
 from pysmc.proposal.nuts import UnadjustedNUTSProposal
+from pysmc.proposal.utils import hmc_accept_reject
 from pysmc.state import SMCState
 from pysmc.weight_updater import WeightUpdater
 
@@ -53,13 +57,12 @@ class RecordingMomentum:
 def make_proposal(kind, metric):
     rng = np.random.default_rng(0)
     target = Gaussian()
-    identity = multivariate_normal(np.zeros(DIM), np.eye(DIM))
     if kind == "hmc":
-        proposal = UnadjustedHMCProposal(target, identity, step_size=0.2, num_steps=5, rng=rng)
+        proposal = UnadjustedHMCProposal(target, step_size=0.2, num_steps=5, rng=rng)
     else:
-        proposal = UnadjustedNUTSProposal(target, identity, step_size=0.3, rng=rng)
-        if metric == "adapted":
-            proposal.set_metric(SCALES**2)
+        proposal = UnadjustedNUTSProposal(target, step_size=0.3, rng=rng)
+    if metric == "adapted":
+        proposal.set_metric(SCALES**2)
     proposal.momentum_proposal = RecordingMomentum(proposal.momentum_proposal)
     return proposal
 
@@ -76,7 +79,7 @@ def initial_state(target, num_particles=16):
     return state
 
 
-CASES = [("hmc", "identity"), ("nuts", "identity"), ("nuts", "adapted")]
+CASES = [("hmc", "identity"), ("hmc", "adapted"), ("nuts", "identity"), ("nuts", "adapted")]
 
 
 @pytest.mark.parametrize(("kind", "metric"), CASES)
@@ -107,9 +110,7 @@ def test_forward_kernel_weight_matches_hand_derivation(kind, metric):
 
 
 def test_set_metric_updates_the_momentum_distribution_to_match():
-    proposal = UnadjustedNUTSProposal(
-        Gaussian(), multivariate_normal(np.zeros(DIM), np.eye(DIM)), 0.3
-    )
+    proposal = UnadjustedNUTSProposal(Gaussian(), 0.3)
     inv_metric = SCALES**2
     proposal.set_metric(inv_metric)
     np.testing.assert_array_equal(proposal.inv_metric, inv_metric)
@@ -117,3 +118,95 @@ def test_set_metric_updates_the_momentum_distribution_to_match():
     r = np.random.default_rng(0).normal(size=(10, DIM))
     expected = multivariate_normal(np.zeros(DIM), np.diag(1 / inv_metric)).logpdf(r)
     np.testing.assert_allclose(proposal.momentum_proposal.logpdf(r), expected)
+
+
+def hamiltonian(target, x, r, inv_metric):
+    return -target.logpdf(x) + 0.5 * np.einsum("ij,j,ij->i", r, inv_metric, r)
+
+
+def test_hmc_dynamics_use_the_metric():
+    # With a small step, leapfrog conserves the Hamiltonian under the metric it integrates with.
+    # Dynamics with a different metric from the momentum distribution would not conserve it.
+    proposal = UnadjustedHMCProposal(Gaussian(), 0.01, 50, inv_metric=SCALES**2)
+    state = proposal.propose(initial_state(proposal.target))
+    h0 = hamiltonian(proposal.target, state.positions_old, state.momenta_old, SCALES**2)
+    h1 = hamiltonian(proposal.target, state.positions, state.momenta, SCALES**2)
+    np.testing.assert_allclose(h1, h0, atol=1e-3)
+
+
+def test_hmc_accept_reject_uses_the_metric():
+    target = Gaussian()
+    rng = np.random.default_rng(2)
+    state = initial_state(target)
+    state.positions_old = state.positions
+    state.momenta_old = rng.normal(size=state.positions.shape) / SCALES
+    state.positions = state.positions_old + 0.1 * rng.normal(size=state.positions.shape)
+    state.momenta = state.momenta_old + 0.5 * rng.normal(size=state.positions.shape)
+
+    inv_metric = SCALES**2
+    log_ratio = hamiltonian(target, state.positions_old, state.momenta_old, inv_metric) - (
+        hamiltonian(target, state.positions, state.momenta, inv_metric)
+    )
+    u = np.random.default_rng(3).uniform(size=state.num_particles_local)
+    expected = u < np.minimum(1.0, np.exp(log_ratio))
+    assert 0 < expected.sum() < expected.size  # the test needs both outcomes
+
+    accepted = hmc_accept_reject(state, inv_metric=inv_metric, rng=np.random.default_rng(3))
+    np.testing.assert_array_equal(accepted, expected)
+
+
+def test_hmc_proposal_passes_its_metric_to_accept_reject(monkeypatch):
+    seen = {}
+
+    def spy(smc_state, inv_metric=None, rng=None):
+        seen["inv_metric"] = inv_metric
+        return np.ones(smc_state.num_particles_local, dtype=bool)
+
+    monkeypatch.setattr("pysmc.proposal.hmc.hmc_accept_reject", spy)
+    proposal = HMCProposal(Gaussian(), 0.2, 5, inv_metric=SCALES**2)
+    proposal.propose(initial_state(proposal.target))
+    np.testing.assert_array_equal(seen["inv_metric"], SCALES**2)
+
+
+def assert_momentum_is_paired(proposal, inv_metric):
+    np.testing.assert_allclose(proposal.inv_metric, inv_metric)
+    np.testing.assert_allclose(proposal.momentum_proposal.cov, np.diag(1 / inv_metric))
+    if hasattr(proposal, "integrator"):
+        np.testing.assert_allclose(
+            proposal.momentum_proposal.cov, np.linalg.inv(proposal.integrator.inverse_mass_matrix)
+        )
+
+
+@pytest.mark.parametrize("cls", [UnadjustedHMCProposal, HMCProposal])
+def test_hmc_set_metric_keeps_momentum_and_integrator_paired(cls):
+    proposal = cls(Gaussian(), 0.2, 5)
+    proposal.set_metric(SCALES**2)
+    assert_momentum_is_paired(proposal, SCALES**2)
+
+
+MAKERS = [
+    pytest.param(lambda **kw: UnadjustedHMCProposal(Gaussian(), 0.2, 5, **kw), id="unadjusted-hmc"),
+    pytest.param(lambda **kw: HMCProposal(Gaussian(), 0.2, 5, **kw), id="hmc"),
+    pytest.param(lambda **kw: UnadjustedNUTSProposal(Gaussian(), 0.3, **kw), id="nuts"),
+]
+
+
+@pytest.mark.parametrize("make", MAKERS)
+def test_constructor_metric_defaults_to_identity(make):
+    assert_momentum_is_paired(make(), np.ones(DIM))
+
+
+@pytest.mark.parametrize("make", MAKERS)
+def test_constructor_sets_the_metric(make):
+    assert_momentum_is_paired(make(inv_metric=SCALES**2), SCALES**2)
+
+
+@pytest.mark.parametrize("make", MAKERS)
+@pytest.mark.parametrize(
+    "inv_metric",
+    [np.ones(DIM + 1), np.eye(DIM), np.array([1.0, 0.0, 1.0]), np.array([1.0, -1.0, 1.0])],
+    ids=["wrong-length", "matrix", "zero", "negative"],
+)
+def test_invalid_metric_is_rejected(make, inv_metric):
+    with pytest.raises(ValueError, match="inv_metric"):
+        make(inv_metric=inv_metric)
