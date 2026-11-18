@@ -99,12 +99,9 @@ def estimate_moments_tempered(
         resampler = MultinomialResampling(executor=executor, rng=np.random.default_rng())
 
     for k, smc_state in enumerate(smc_states):
-        # Resample from the SMC weights W_t. Copy the arrays the resampler may write into
-        # in place so the recorded state is left untouched.
-        state = smc_state.copy()
-        state.positions = smc_state.positions.copy()
-        state.momenta = smc_state.momenta.copy()
-        state = resampler._resample(state)
+        # Resample from the SMC weights W_t. ``copy`` copies every array, so the recorded
+        # state is left untouched.
+        state = resampler._resample(smc_state.copy())
 
         # Re-weight the resampled particles from pi_t to the final target pi
         state.logw = state.target.logpdf(state.positions) - state.target.logpdf(
