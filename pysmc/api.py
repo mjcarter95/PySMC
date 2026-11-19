@@ -120,7 +120,8 @@ def create_lkernel(
         )
 
 
-def create_recycling(recycling_scheme: str, executor=None) -> RecyclingBase:
+def create_recycling(recycling_scheme: str, executor=None, forward_kernel=None) -> RecyclingBase:
+    """Create a recycling scheme. BNC also needs the sampler's ``forward_kernel``."""
     if executor is None:
         executor = SequentialExecutor()
     available_recycling_schemes = ["none", "ess", "cess", "nc", "bnc"]
@@ -133,7 +134,7 @@ def create_recycling(recycling_scheme: str, executor=None) -> RecyclingBase:
     elif recycling_scheme == "nc":
         return NCRecycling(executor=executor)
     elif recycling_scheme == "bnc":
-        return BNCRecycling(executor=executor)
+        return BNCRecycling(forward_kernel, executor=executor)
     else:
         raise ValueError(
             "Invalid recycling scheme, available recycling schemes are: "
@@ -280,7 +281,7 @@ class SMCSampler(BaseAPI):
         lkernel = create_lkernel(lkernel, forward_kernel, executor)
 
         # Create recycling scheme
-        recycling = create_recycling(recycling_scheme, executor)
+        recycling = create_recycling(recycling_scheme, executor, forward_kernel)
 
         # Create sampler API
         self.api = SamplerAPI(
@@ -337,7 +338,7 @@ class AdaptiveSMCSampler(BaseAPI):
         lkernel = create_lkernel(lkernel, forward_kernel, executor)
 
         # Create recycling scheme
-        self.recycling = create_recycling(recycling_scheme, executor)
+        self.recycling = create_recycling(recycling_scheme, executor, forward_kernel)
 
         # Instantiate sampler components
         self.initialiser = GaussianInitialiser(target, forward_kernel, executor, self.rng)
@@ -412,7 +413,13 @@ class TemperedSMCSampler(BaseAPI):
         # Create tempering scheme
         tempering_scheme = create_tempering(tempering_scheme)
 
-        # Create recycling scheme
+        # Create recycling scheme. BNC estimates each iteration's constant from the density of the
+        # move, which the tempered sampler's accept/reject kernels do not have.
+        if recycling_scheme == "bnc":
+            raise ValueError(
+                "BNC recycling is not available for the tempered SMC sampler, whose accept/reject "
+                "moves have no proposal density. Use 'nc', 'ess' or 'cess' instead."
+            )
         recycling_scheme = create_recycling(recycling_scheme, executor)
 
         # Create sampler API

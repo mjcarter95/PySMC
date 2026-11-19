@@ -103,11 +103,17 @@ def estimate_moments_tempered(
         # state is left untouched.
         state = resampler._resample(smc_state.copy())
 
-        # Re-weight the resampled particles from pi_t to the final target pi
+        # Re-weight the resampled particles from pi_t to the final target pi. After resampling
+        # every log weight is log Z_hat_t - log N, so adding log pi(x) - log pi_t(x) gives log
+        # weights that sum (on the natural scale) to an estimate of the final target's
+        # normalising constant, which the NC recycling constant uses.
         state.logw = state.target.logpdf(state.positions) - state.target.logpdf(
             state.positions, phi=state.phi
         )
-        state.normalised_weights, _ = normalise_weights(state.logw, executor=executor)
+        state.log_weights = state.log_weights + state.logw
+        state.normalised_weights, state.log_normalising_constant = normalise_weights(
+            state.log_weights, executor=executor
+        )
 
         # Calculate mean and variance estimates, as well as recycling coefficients
         smc_statistics.mean_estimate[k], smc_statistics.variance_estimate[k] = estimate_moments(
