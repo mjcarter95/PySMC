@@ -33,6 +33,7 @@ from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
 from pysmc.proposal.hmc import HMCProposal, UnadjustedHMCProposal
 from pysmc.proposal.nuts import NUTSProposal, UnadjustedNUTSProposal
 from pysmc.proposal.rw import RWProposal, UnadjustedRWProposal
+from pysmc.recycling import BNCRecycling, ESSRecycling, NCRecycling, NoRecycling
 from pysmc.smc_sampler import SMCSampler, SMCStatistics
 from pysmc.tempered_smc_sampler import TemperedSMCSampler, TemperedSMCStatistics
 from pysmc.tempering import LinearTempering
@@ -120,6 +121,9 @@ class Case:
     lkernel: str = "forward"
     # HMC/NUTS metric: "identity", or "diagonal" for inv_metric=INV_METRIC.
     metric: str = "identity"
+    # Recycling scheme: "none", "ess", "nc" or "bnc". With recycling, the tests check the recycled
+    # mean and variance estimates instead of the final iteration's.
+    recycling: str = "none"
 
     @property
     def id(self):
@@ -128,6 +132,8 @@ class Case:
         suffix = "" if self.lkernel == "forward" else f"-{self.lkernel}-lkernel"
         if self.metric != "identity":
             suffix += f"-{self.metric}-metric"
+        if self.recycling != "none":
+            suffix += f"-{self.recycling}-recycling"
         return f"{kind}-{self.proposal}-{ar}{suffix}"
 
 
@@ -155,6 +161,12 @@ def make_proposal(case, target, rng):
     return cls(target, **args)
 
 
+def make_recycling(case, proposal):
+    if case.recycling == "bnc":
+        return BNCRecycling(proposal)
+    return {"none": NoRecycling, "ess": ESSRecycling, "nc": NCRecycling}[case.recycling]()
+
+
 def run_once(case, seed):
     """Run one complete sampler and return its final (mean, variance, log normalising constant).
 
@@ -167,10 +179,13 @@ def run_once(case, seed):
     rng = np.random.default_rng(seed)
     target = GaussianPosterior()
     proposal = make_proposal(case, target, rng)
+    recycling = make_recycling(case, proposal)
     n, k = case.num_particles, case.num_iters
 
     if case.tempered:
-        sampler = TemperedSMCSampler(target, proposal, tempering=LinearTempering(), rng=rng)
+        sampler = TemperedSMCSampler(
+            target, proposal, tempering=LinearTempering(), recycling_scheme=recycling, rng=rng
+        )
         state = TemperedInitialiser(target, proposal, rng=rng).init(n, k, sampler)
         _, stats = sampler.sample(state, TemperedSMCStatistics(n, k, DIM, sampler.executor), k)
     else:
@@ -180,14 +195,17 @@ def run_once(case, seed):
             lkernel = GaussianApproxLKernel()
         else:
             lkernel = ForwardLKernel(proposal)
-        sampler = SMCSampler(target, proposal, lkernel, rng=rng)
+        sampler = SMCSampler(target, proposal, lkernel, recycling=recycling, rng=rng)
         state = GaussianInitialiser(target, proposal, rng=rng).init(n)
         state.num_iters = k
         _, stats = sampler.sample(state, SMCStatistics(n, DIM, sampler.executor), k)
 
+    recycled = case.recycling != "none"
+    mean = stats.recycled_mean_estimate if recycled else stats.mean_estimate
+    variance = stats.recycled_variance_estimate if recycled else stats.variance_estimate
     return (
-        np.asarray(stats.mean_estimate[-1], dtype=float),
-        np.asarray(stats.variance_estimate[-1], dtype=float),
+        np.asarray(mean[-1], dtype=float),
+        np.asarray(variance[-1], dtype=float),
         float(stats.log_normalising_constant[-1]),
     )
 
@@ -237,12 +255,18 @@ FIXED_CASES = [
     Case("hmc", True, False, num_particles=1000, num_iters=20, num_replicates=40),
     Case("hmc", False, False, 1000, 20, 40, metric="diagonal"),
     Case("hmc", True, False, 1000, 20, 40, metric="diagonal"),
+    # Recycling: each scheme's recycled mean and variance must match the posterior.
+    Case("rw", False, False, 500, 10, 20, lkernel="gaussian", recycling="ess"),
+    Case("rw", False, False, 500, 10, 20, lkernel="gaussian", recycling="nc"),
+    Case("rw", False, False, 500, 10, 20, lkernel="gaussian", recycling="bnc"),
+    Case("hmc", False, False, 1000, 20, 40, recycling="nc"),
     Case("nuts", False, False, num_particles=400, num_iters=8, num_replicates=20),
     Case("nuts", True, False, num_particles=400, num_iters=8, num_replicates=20),
 ]
 TEMPERED_CASES = [
     Case("rw", True, True, num_particles=4000, num_iters=20, num_replicates=40),
     Case("hmc", True, True, num_particles=4000, num_iters=20, num_replicates=40),
+    Case("hmc", True, True, 4000, 20, 40, recycling="nc"),
     Case("nuts", True, True, num_particles=300, num_iters=8, num_replicates=24),
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
@@ -262,14 +286,22 @@ RW_REVERSE_PROPOSAL = (
     "plain-NumPy reimplementation behaves the same, so this is the method, not the code."
 )
 
+GAUSSIAN_LKERNEL_NC = (
+    "Known O(1/N) bias from fitting the Gaussian L-kernel to the particles it weights: "
+    "Z_hat / Z ~1.40 at N = 1000 and ~1.09 at N = 4000."
+)
+
 KNOWN_FAILURES = {
     ("fixed-rw-no-ar", "variance"): RW_REVERSE_PROPOSAL,
     ("fixed-nuts-no-ar", "variance"): NUTS_FORWARD_WEIGHT,
     ("fixed-rw-no-ar", "normalising_constant"): RW_REVERSE_PROPOSAL,
-    ("fixed-rw-no-ar-gaussian-lkernel", "normalising_constant"): (
-        "Known O(1/N) bias from fitting the Gaussian L-kernel to the particles it weights: "
-        "Z_hat / Z ~1.40 at N = 1000 and ~1.09 at N = 4000."
-    ),
+    ("fixed-rw-no-ar-gaussian-lkernel", "normalising_constant"): GAUSSIAN_LKERNEL_NC,
+    **{
+        (f"fixed-rw-no-ar-gaussian-lkernel-{scheme}-recycling", "normalising_constant"): (
+            GAUSSIAN_LKERNEL_NC
+        )
+        for scheme in ("ess", "nc", "bnc")
+    },
 }
 
 

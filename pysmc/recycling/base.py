@@ -4,7 +4,22 @@ from pysmc.executor.sequential import SequentialExecutor
 
 
 class RecyclingBase:
-    """Base class for recycling schemes."""
+    """Base class for recycling schemes.
+
+    A recycling scheme combines the estimates from every iteration up to k into one estimate,
+    weighting iteration i by a coefficient lambda_i that is computed from the per-iteration
+    ``recycling_constants`` c_i:
+
+    - with linear constants (``log_constants = False``, e.g. ESS and CESS),
+      lambda_i = c_i / sum_j c_j;
+    - with log constants (``log_constants = True``, e.g. NC and BNC, whose constants are log
+      normalising-constant estimates), lambda_i = exp(c_i) / sum_j exp(c_j), computed stably.
+
+    Iterations whose constant is not finite get zero weight. If no iteration up to k has positive
+    weight, the recycled estimate at k is the estimate from iteration k alone.
+    """
+
+    log_constants = False
 
     def __init__(self, executor=None):
         if executor is None:
@@ -12,72 +27,56 @@ class RecyclingBase:
         self.executor = executor
 
     def calculate_constant(self, smc_state):
-        """
-        Description:
-            Calculate the CESS recycling constant.
-
-        Args:
-            wn: Normalised importance weights.
-            wn_old: Normalised importance weights from the previous iteration.
-
-        Returns:
-            ess_constant: Constant used in the ESS recycling scheme.
-        """
+        """Set ``smc_state.recycling_constant`` for the current iteration."""
 
         return smc_state
 
+    def combination_weights(self, constants):
+        """Recycling coefficients lambda_i for the iterations with the given constants."""
+        constants = np.asarray(constants, dtype=float)
+        finite = np.isfinite(constants)
+        weights = np.zeros_like(constants)
+        if self.log_constants:
+            if finite.any():
+                weights[finite] = np.exp(constants[finite] - np.max(constants[finite]))
+        else:
+            weights[finite] = np.maximum(constants[finite], 0.0)
+
+        total = np.sum(weights)
+        if total <= 0:
+            weights = np.zeros_like(constants)
+            weights[-1] = 1.0
+            return weights
+        return weights / total
+
     def recycle_mean(self, smc_statistics):
-        """
-        Description:
-            Recycle the mean estimates.
-
-        Args:
-            mean_estimates: Mean estimates.
-            constants: Constants used in the ESS recycling scheme.
-
-        Returns:
-            recycled_mean: Recycled mean estimates.
-        """
+        """Set ``recycled_mean_estimate[k] = sum_i lambda_i mean_estimate[i]`` over i <= k."""
 
         recycled_estimates = np.zeros([smc_statistics.K, smc_statistics.dim])
         for k in range(smc_statistics.K):
-            ld = np.zeros((k + 1,))
-            _sum = np.sum(smc_statistics.recycling_constants[: k + 1])
-            for i in range(k + 1):
-                ld[i] = smc_statistics.recycling_constants[i] / _sum
-            recycled_estimates[k] = ld @ smc_statistics.mean_estimate[: k + 1, :]
+            weights = self.combination_weights(smc_statistics.recycling_constants[: k + 1])
+            recycled_estimates[k] = weights @ smc_statistics.mean_estimate[: k + 1, :]
 
         smc_statistics.recycled_mean_estimate = recycled_estimates
 
         return smc_statistics
 
     def recycle_variance(self, smc_statistics):
-        """
-        Description:
-            Recycle the variance estimates.
+        """Set the recycled variance: the variance of the lambda-weighted mixture of iterations.
 
-        Args:
-            var_estimates: Variance estimates.
-            mean_estimates: Mean estimates.
-            recycled_mean: Recycled mean estimates.
-            constants: Constants used in the ESS recycling scheme.
-
-        Returns:
-            recycled_var: Recycled variance estimates.
+        recycled_variance_estimate[k] = sum_i lambda_i (variance_estimate[i]
+        + (recycled_mean_estimate[k] - mean_estimate[i])^2), over i <= k. Call
+        :meth:`recycle_mean` first.
         """
 
         recycled_estimates = np.zeros([smc_statistics.K, smc_statistics.dim])
         for k in range(smc_statistics.K):
-            ld = np.zeros((k + 1,))
-            _sum = np.sum(smc_statistics.recycling_constants[: k + 1])
-            correction = np.zeros([smc_statistics.K, smc_statistics.dim])
-            for i in range(0, k + 1):
-                ld[i] = smc_statistics.recycling_constants[i] / _sum
-                correction[i] = np.square(
-                    smc_statistics.recycled_mean_estimate[k] - smc_statistics.mean_estimate[i]
-                )
-            recycled_estimates[k] = ld @ (
-                smc_statistics.variance_estimate[: k + 1, :] + correction[: k + 1, :]
+            weights = self.combination_weights(smc_statistics.recycling_constants[: k + 1])
+            correction = np.square(
+                smc_statistics.recycled_mean_estimate[k] - smc_statistics.mean_estimate[: k + 1]
+            )
+            recycled_estimates[k] = weights @ (
+                smc_statistics.variance_estimate[: k + 1, :] + correction
             )
 
         smc_statistics.recycled_variance_estimate = recycled_estimates
