@@ -1,5 +1,4 @@
 import json
-import os
 import warnings
 
 import autograd.numpy as np
@@ -31,6 +30,21 @@ def load_ground_truth(ground_truth_path):
 
 
 class StanModel:
+    """A Stan model as a PySMC target, through BridgeStan.
+
+    The model is compiled once (on rank 0 under MPI) and its data loaded into memory. A model is
+    tempered through a ``phi`` entry in its data: the Stan program multiplies its likelihood by
+    ``phi``. When a log density is requested at a new temperature, the model is rebuilt in
+    memory from the compiled library and the data with the new ``phi``, which takes well under a
+    millisecond. The data file is never written.
+
+    Args:
+        model_name: Name of the model.
+        model_path: Path to the ``.stan`` file.
+        data_path: Path to the data, a JSON file. Optional for models without data.
+        executor: Executor the sampler runs on. Defaults to a single process.
+    """
+
     def __init__(self, model_name, model_path, data_path=None, executor=None):
         if executor is None:
             executor = SequentialExecutor()
@@ -39,21 +53,24 @@ class StanModel:
         self.data_path = data_path
         self.executor = executor
 
+        # Compile (or check the compiled library) once, on rank 0, and share its path.
+        model_lib = None
         if self.executor.rank == 0:
-            self.stan_model = bs.StanModel.from_stan_file(
-                model_path, data_path if data_path else None
-            )
+            model_lib = str(bs.compile_model(model_path))
+        self.model_lib = self.executor.bcast(model_lib)
 
-        self.executor.barrier()
-        self.stan_model = bs.StanModel.from_stan_file(model_path, data_path if data_path else None)
+        self.data = {}
+        if data_path:
+            with open(data_path) as f:
+                self.data = json.load(f)
+        self.temperable = "phi" in self.data
 
-        if self.data_path and data_path:
-            self._update_phi(1.0)
+        self.last_phi = 1.0
+        self.stan_model = self._build(1.0)
 
         self.dim = self.stan_model.param_unc_num()
         self.constrained_dim = self.stan_model.param_num(include_tp=True, include_gq=True)
         self.param_names = self.stan_model.param_names()
-        self.last_phi = 1.0
 
     def logpdf(self, x, phi=1.0, propto=True, jacobian=True):
         """
@@ -71,8 +88,7 @@ class StanModel:
             is a 2D array of samples)
         """
 
-        if self.data_path and phi != self.last_phi:
-            self._update_phi(phi)
+        self._set_phi(phi)
 
         if x.ndim == 1:
             try:
@@ -107,8 +123,7 @@ class StanModel:
             gradients if x is a 2D array of samples)
         """
 
-        if self.data_path and phi != self.last_phi:
-            self._update_phi(phi)
+        self._set_phi(phi)
 
         if x.ndim == 1:
             grad_x = np.zeros(self.dim)
@@ -167,36 +182,22 @@ class StanModel:
                     constrained_samples[i] = np.full(self.constrained_dim, 0.0)
             return np.array(constrained_samples)
 
-    def _update_phi(self, phi):
-        """
-        Update the temperature of the target distribution in the json file
-        and reload the model
-
-        Args:
-            phi: The new temperature of the target distribution
-
-        """
+    def _set_phi(self, phi):
+        """Use the model at temperature ``phi``, rebuilding it in memory if ``phi`` changed."""
+        if phi == self.last_phi:
+            return
+        if not self.temperable:
+            raise ValueError(
+                f"Stan model {self.model_name!r} has no 'phi' in its data, so it can't be "
+                f"evaluated at phi = {phi}. To temper it, declare `real<lower=0, upper=1> phi;` "
+                "in its data block, multiply the likelihood by phi, and add phi to the data."
+            )
+        self.stan_model = self._build(phi)
         self.last_phi = phi
 
-        if self.executor.rank == 0:
-            # Open json file and change phi
-            with open(self.data_path) as f:
-                data = json.load(f)
-            if "phi" in data:
-                data["phi"] = phi
-                with open(self.data_path, "w") as f:
-                    json.dump(data, f)
-                    f.flush()
-                    os.fsync(f.fileno())
-
-        self.executor.barrier()
-
-        self.last_phi = phi
-
-        # Reload model
+    def _build(self, phi):
+        """Instantiate the compiled model with the data and, if the model is tempered, ``phi``."""
+        data = {**self.data, "phi": phi} if self.temperable else self.data
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            # Load the model with the new phi
-            self.stan_model = bs.StanModel.from_stan_file(
-                self.model_path, self.data_path if self.data_path else None
-            )
+            return bs.StanModel(self.model_lib, json.dumps(data) if data else "")
