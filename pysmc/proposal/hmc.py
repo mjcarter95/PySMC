@@ -2,7 +2,7 @@ import autograd.numpy as np
 
 from pysmc.proposal.base import ProposalBase
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.utils import check_inv_metric, gaussian_momentum, hmc_accept_reject
+from pysmc.proposal.utils import check_inv_metric, draw_rows, gaussian_momentum, hmc_accept_reject
 
 
 class UnadjustedHMCProposal(ProposalBase):
@@ -64,9 +64,9 @@ class UnadjustedHMCProposal(ProposalBase):
 
     def propose(self, smc_state):
         positions = smc_state.positions.copy()
-        momenta = self.momentum_proposal.rvs(smc_state.num_particles_local, random_state=self.rng)
-        if self.target.dim == 1:
-            momenta = momenta[:, np.newaxis]
+        momenta = draw_rows(
+            self.momentum_proposal, smc_state.num_particles_local, self.target.dim, self.rng
+        )
         smc_state.momenta = momenta.copy()
         # Every leapfrog step uses the gradient at the current temperature, so the trajectory is
         # reversible for pi_phi.

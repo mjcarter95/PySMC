@@ -408,7 +408,7 @@ class AdaptiveSMCSampler(SamplerBase):
 
         # Tune the step size and metric of the forward kernel in place
         start_time = time()
-        smc_state, _, _ = self.adaption.adapt(initial_state, smc_statistics)
+        smc_state, _, _ = self.adaption.adapt(initial_state, smc_statistics, verbose)
         smc_statistics.adaption_time = time() - start_time
         smc_statistics.adaption_K = smc_statistics.K
 

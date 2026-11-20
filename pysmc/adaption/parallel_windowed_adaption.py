@@ -166,19 +166,22 @@ class ParallelWindowedAdaption:
             self.target, self.forward_kernel, self.lkernel, self.executor
         )
 
-    def adapt(self, smc_state, adaption_statistics):
-        # Initialize progress bar
-        iterator = tqdm(total=5, desc="Warmup", leave=False) if self.executor.rank == 0 else None
-        # with tqdm(total=5, desc="Warmup", leave=False) as pbar:
-        iterator = range(5)
-        iterator = tqdm(iterator, desc="Warmup") if self.executor.rank == 0 else iterator
+    def adapt(self, smc_state, adaption_statistics, verbose=False):
+        """Run the five warm-up phases; show a progress bar on rank 0 if ``verbose``."""
+        progress = tqdm(total=5, desc="Warmup") if verbose and self.executor.rank == 0 else None
+
+        def start_phase(number):
+            if progress is not None:
+                progress.set_description(f"Warmup Phase {number}")
+
+        def end_phase():
+            if progress is not None:
+                progress.update(1)
 
         # Find reasonable initial step size
-        if self.executor.rank == 0:
-            iterator.set_description("Warmup Phase 1")
+        start_phase(1)
         self.step_size_adaption.find_reasonable_epsilon(smc_state)
-        if self.executor.rank == 0:
-            iterator.update(1)
+        end_phase()
 
         # Set adaption parameters
         Hbar = np.zeros(smc_state.num_particles_local)
@@ -186,38 +189,33 @@ class ParallelWindowedAdaption:
         self.mu = np.log(10 * self.forward_kernel.step_size)
 
         # Main adaption steps
-        if self.executor.rank == 0:
-            iterator.set_description("Warmup Phase 2")
+        start_phase(2)
         count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.5, 5, 30)
         self.mass_matrix_adaption.adapt(smc_state)
-        if self.executor.rank == 0:
-            iterator.update(1)
+        end_phase()
 
-        if self.executor.rank == 0:
-            iterator.set_description("Warmup Phase 3")
+        start_phase(3)
         count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.4, 3, 40)
         self.mass_matrix_adaption.adapt(smc_state)
-        if self.executor.rank == 0:
-            iterator.update(1)
+        end_phase()
 
-        if self.executor.rank == 0:
-            iterator.set_description("Warmup Phase 4")
+        start_phase(4)
         count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.2, 3, 40)
         self.mass_matrix_adaption.adapt(smc_state)
-        if self.executor.rank == 0:
-            iterator.update(1)
+        end_phase()
 
-        if self.executor.rank == 0:
-            iterator.set_description("Warmup Phase 5")
+        start_phase(5)
         count, Hbar, smc_state = self.step(smc_state, adaption_statistics, count, Hbar, 0.1, 3, 50)
-        if self.executor.rank == 0:
-            iterator.update(1)
+        end_phase()
 
         # Set final step size
         final_step_size = np.ones(smc_state.num_particles_local) * self.executor.weighted_sum(
             self.forward_kernel.step_size, smc_state.normalised_weights
         )
         self.forward_kernel.set_step_size(final_step_size)
+
+        if progress is not None:
+            progress.close()
 
         return smc_state, self.forward_kernel, self.lkernel
 
@@ -255,7 +253,6 @@ class ParallelWindowedAdaption:
                     self.forward_kernel.step_size, smc_state.normalised_weights
                 )
             )
-            # print(Array_of_steps)
             if while_count > WindowSize - 1:
                 if (
                     np.abs(

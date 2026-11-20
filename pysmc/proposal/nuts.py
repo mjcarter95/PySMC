@@ -1,18 +1,12 @@
 import autograd.numpy as np
 
 from pysmc.proposal.base import ProposalBase
-from pysmc.proposal.utils import check_inv_metric, gaussian_momentum
+from pysmc.proposal.utils import check_inv_metric, draw_rows, gaussian_momentum
 
 MAX_TREE_DEPTH = 10
 
 
-"""
-THIS CLASS IS A MERGE OF THE HMCPROPOSAL CLASS AND THE NUTS PROPSAL FROM
-THE BIG HYPOTHESES PYTHON REPOSITORY. IT IS NOT YET FINISHED AND NEEDS TIDYING
-UP AND TESTING.
-
-CURRENTLY RUNS SEQUENTIALLY AND IS NOT VECTORISED.
-"""
+# NUTS moves each particle in turn, in Python; vectorising it is #110.
 
 
 class UnadjustedNUTSProposal(ProposalBase):
@@ -55,11 +49,9 @@ class UnadjustedNUTSProposal(ProposalBase):
 
     def propose(self, smc_state):
         x_prime = np.zeros((smc_state.num_particles_local, self.target.dim))
-        smc_state.momenta = self.momentum_proposal.rvs(
-            smc_state.num_particles_local, random_state=self.rng
+        smc_state.momenta = draw_rows(
+            self.momentum_proposal, smc_state.num_particles_local, self.target.dim, self.rng
         )
-        if self.target.dim == 1:
-            smc_state.momenta = smc_state.momenta[:, np.newaxis]
         acceptance_rate = np.zeros(smc_state.num_particles_local)
         depths = np.zeros(smc_state.num_particles_local)
         r_prime = np.zeros((smc_state.num_particles_local, self.target.dim))
@@ -161,7 +153,6 @@ class UnadjustedNUTSProposal(ProposalBase):
                 break
 
         acceptance = alpha / nalpha
-        # print(depth-1)
         return x, r, acceptance, depth
 
     def build_tree(self, x, r, grad_x, logu, direction, depth, step_size, temperature=1.0):
@@ -307,9 +298,6 @@ class UnadjustedNUTSProposal(ProposalBase):
 
         r = np.add(r, (direction * step_size / 2) * grad_x)
 
-        # print(x)
-        # print(r)
-        # exit()
         return x, r, grad_x
 
     def logpdf(self, smc_state):

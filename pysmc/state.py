@@ -31,7 +31,16 @@ def check_num_particles(num_particles, executor=None, name="num_particles"):
 
 
 class SMCState:
-    """Class to store the particles and their associated quantities."""
+    """The particles of an SMC run and their associated quantities.
+
+    **Temperature convention.** ``phi`` is the temperature of the target the particles are
+    weighted for, and ``phi_old`` that of the previous iteration. Both default to 1, and
+    ``phi = 1`` means the full, untempered target (see :class:`~pysmc.target.base.TargetBase`).
+    The fixed-target samplers never change them, so every target evaluation there is at
+    ``phi = 1``. The weight update relies on this: when ``phi == phi_old`` the asymptotic
+    L-kernel leaves the weights unchanged. Only the tempered sampler moves ``phi`` from its
+    first temperature up to 1.
+    """
 
     def __init__(self, target, num_particles, executor=None):
         if executor is None:
@@ -52,7 +61,7 @@ class SMCState:
         self.log_pdfs = np.empty(self.num_particles_local)
         self.log_pdf_grads = np.empty((self.num_particles_local, target.dim))
         self.log_weights = np.empty(self.num_particles_local)
-        self.log_normalising_constant = np.empty(1)
+        self.log_normalising_constant = 0.0
         self.normalised_weights = np.empty(self.num_particles_local)
 
         # Old state
