@@ -1,4 +1,9 @@
-from abc import ABC, abstractmethod
+"""The top-level samplers: MCMCSampler, SMCSampler, AdaptiveSMCSampler and TemperedSMCSampler.
+
+Each sampler is built from a target and named components, and shares the interface of
+:class:`SamplerBase`: ``state, stats = sampler.run(num_samples, num_iters)``.
+"""
+
 from time import time
 from typing import Any
 
@@ -7,12 +12,7 @@ from numpy.random import Generator
 
 from pysmc.adaption import ParallelWindowedAdaption
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.initialise import (
-    GaussianInitialiser,
-    InitialiserBase,
-    TemperedInitialiser,
-    UniformInitialiser,
-)
+from pysmc.initialise import GaussianInitialiser, TemperedInitialiser, UniformInitialiser
 from pysmc.lkernel import AsymptoticLKernel, ForwardLKernel, GaussianApproxLKernel, LKernelBase
 from pysmc.proposal import (
     HMCProposal,
@@ -33,7 +33,7 @@ from pysmc.recycling import (
 )
 from pysmc.smc_sampler import SMCSampler as SMCS
 from pysmc.smc_sampler import SMCStatistics
-from pysmc.state import SMCState
+from pysmc.state import SMCState, check_num_particles
 from pysmc.target import TargetBase
 from pysmc.tempered_smc_sampler import TemperedSMCSampler as TemperedSMCS
 from pysmc.tempered_smc_sampler import TemperedSMCStatistics
@@ -107,6 +107,13 @@ def create_lkernel(
     forward_kernel: ProposalBase,
     executor=None,
 ) -> LKernelBase:
+    """Create the L-kernel of a sampler whose moves have no accept/reject step.
+
+    ``"reverse_proposal"`` (the forward proposal run backwards) and ``"gaussian_approximation"``
+    (a Gaussian fit to the optimal L-kernel) are available. The asymptotic L-kernel is not
+    offered here: it is only valid with pi-invariant (accept/reject) moves, so the samplers that
+    use them, ``MCMCSampler`` and ``TemperedSMCSampler``, select it themselves.
+    """
     if executor is None:
         executor = SequentialExecutor()
     available_lkernels = ["reverse_proposal", "gaussian_approximation"]
@@ -142,12 +149,15 @@ def create_recycling(recycling_scheme: str, executor=None, forward_kernel=None) 
         )
 
 
-def create_tempering(tempering_scheme: str) -> TemperingBase:
+def create_tempering(tempering_scheme: str, executor=None) -> TemperingBase:
+    """Create a tempering scheme: ``"linear"`` or ``"adaptive"`` (ESS-based)."""
+    if executor is None:
+        executor = SequentialExecutor()
     available_tempering_schemes = ["linear", "adaptive"]
     if tempering_scheme == "linear":
-        return LinearTempering()
+        return LinearTempering(executor=executor)
     elif tempering_scheme == "adaptive":
-        return AdaptiveTempering()
+        return AdaptiveTempering(executor=executor)
     else:
         raise ValueError(
             "Invalid tempering scheme, available tempering schemes are: "
@@ -155,53 +165,99 @@ def create_tempering(tempering_scheme: str) -> TemperingBase:
         )
 
 
-class BaseAPI(ABC):
-    def __init__(
-        self,
-        initialiser: type[InitialiserBase],
-        sampler: type[SMCS],
-        initialiser_args: dict[str, Any] | None = None,
-        sampler_args: dict[str, Any] | None = None,
-    ) -> None:
-        self.initialiser = initialiser
-        self.initialiser_args = initialiser_args
-        self.sampler = sampler
-        self.sampler_args = sampler_args
-
-    @abstractmethod
-    def run(self, num_samples: int, num_iters: int, verbose: bool = False):
-        pass
+Statistics = SMCStatistics | TemperedSMCStatistics
 
 
-class SamplerAPI(BaseAPI):
-    def __init__(
-        self,
-        initialiser: type[InitialiserBase],
-        sampler: type[SMCS],
-        initialiser_args: dict[str, Any] | None = None,
-        sampler_args: dict[str, Any] | None = None,
-    ) -> None:
-        self.initialiser = initialiser(**initialiser_args)
-        self.sampler = sampler(**sampler_args)
+def check_num_iters(num_iters) -> None:
+    """Raise a ValueError unless ``num_iters`` is a positive integer."""
+    if isinstance(num_iters, bool) or not isinstance(num_iters, (int, np.integer)) or num_iters < 1:
+        raise ValueError(f"num_iters must be a positive integer, got {num_iters!r}.")
+
+
+class SamplerBase:
+    """The interface shared by the top-level samplers.
+
+    A sampler is built from a target and its components, and :meth:`run` returns the final
+    state and the statistics of the run. Every sampler exposes its components as attributes:
+
+    Attributes:
+        target: Target distribution.
+        executor: Executor the sampler runs on.
+        rng: Random number generator of this process, from :func:`set_seed`.
+        initialiser: Draws the initial particles (see ``initial_distribution``).
+        forward_kernel: Proposal that moves the particles.
+        lkernel: L-kernel used in the weight update.
+        recycling: Recycling scheme that combines the per-iteration estimates.
+        engine: Low-level sampler that runs the iterations
+            (:class:`pysmc.smc_sampler.SMCSampler` or
+            :class:`pysmc.tempered_smc_sampler.TemperedSMCSampler`).
+    """
+
+    def __init__(self, target: TargetBase, executor=None, seed: int | None = None) -> None:
+        if executor is None:
+            executor = SequentialExecutor()
+        self.target = target
+        self.executor = executor
+        self.rng = set_seed(seed, executor)
+
+    @property
+    def dim(self) -> int:
+        """Dimension of the estimates: the constrained dimension for Stan models."""
+        return getattr(self.target, "constrained_dim", self.target.dim)
 
     def run(
         self,
         num_samples: int,
         num_iters: int,
-        smc_statistics: SMCStatistics,
         record_states: bool = False,
         verbose: bool = False,
-    ) -> tuple[SMCState, SMCStatistics] | list[SMCState]:
-        initial_state = self.initialiser.init(num_samples)
-        initial_state.num_iters = num_iters
-        final_state = self.sampler.sample(
-            initial_state, smc_statistics, num_iters, record_states, verbose
-        )
+    ) -> tuple[SMCState, Statistics]:
+        """Run the sampler.
 
-        return final_state
+        Args:
+            num_samples: Number of particles, across all processes. Under MPI it must be a
+                power of two that divides evenly across the processes.
+            num_iters: Number of iterations, at least 1.
+            record_states: Whether to store a copy of the state after every iteration on
+                ``stats.states``.
+            verbose: Whether to show a progress bar.
+
+        Returns:
+            ``(state, stats)``: the final state and the statistics of the run. ``stats.states``
+            is the list of per-iteration states if ``record_states`` is true, else None.
+        """
+        check_num_particles(num_samples, self.executor, name="num_samples")
+        check_num_iters(num_iters)
+        return self._run(num_samples, num_iters, record_states, verbose)
+
+    def _new_statistics(self, num_samples: int, num_iters: int) -> Statistics:
+        return SMCStatistics(num_samples, self.dim, self.executor)
+
+    def _run(
+        self, num_samples: int, num_iters: int, record_states: bool, verbose: bool
+    ) -> tuple[SMCState, Statistics]:
+        smc_statistics = self._new_statistics(num_samples, num_iters)
+        initial_state = self.initialiser.init(num_samples, num_iters)
+        return self.engine.sample(initial_state, smc_statistics, num_iters, record_states, verbose)
 
 
-class MCMCSampler(BaseAPI):
+class MCMCSampler(SamplerBase):
+    """Independent MCMC chains, one per particle, run as an SMC sampler with fixed weights.
+
+    The proposal has an accept/reject step, so each move leaves the target invariant, and the
+    asymptotic L-kernel keeps the weights equal. The chains never resample, and the
+    normalising-constant estimate is not meaningful.
+
+    Args:
+        target: Target distribution.
+        proposal: ``"rw"``, ``"hmc"`` or ``"nuts"``, each with accept/reject.
+        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``.
+        executor: Executor to run on. Defaults to a single process.
+        seed: Seed for the run (see :func:`set_seed`).
+        initial_distribution: Where the chains start: any object with ``rvs(size,
+            random_state)``. Defaults to U(0, 1) in every dimension.
+    """
+
     def __init__(
         self,
         target: TargetBase,
@@ -209,181 +265,181 @@ class MCMCSampler(BaseAPI):
         proposal_args: dict[str, Any] | None = None,
         executor=None,
         seed: int | None = None,
+        *,
+        initial_distribution=None,
     ) -> None:
-        proposal_args = {} if proposal_args is None else dict(proposal_args)
-        if executor is None:
-            executor = SequentialExecutor()
-        self.target = target
-        self.executor = executor
-        self.rng = set_seed(seed, executor)
+        super().__init__(target, executor, seed)
+        proposal_args = {**(proposal_args or {}), "rng": self.rng}
 
-        # Create forward kernel
-        proposal_args["rng"] = self.rng
-        forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
-
-        # Create L-kernel
-        lkernel = AsymptoticLKernel()
-
-        # Create sampler API
-        self.api = SamplerAPI(
-            initialiser=UniformInitialiser,
-            initialiser_args={
-                "target": target,
-                "proposal": forward_kernel,
-                "executor": executor,
-                "rng": self.rng,
-            },
-            sampler=SMCS,
-            sampler_args={
-                "target": target,
-                "forward_kernel": forward_kernel,
-                "lkernel": lkernel,
-                "executor": executor,
-                "rng": self.rng,
-            },
+        self.forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
+        self.lkernel = AsymptoticLKernel()
+        self.recycling = NoRecycling(executor=self.executor)
+        self.initialiser = UniformInitialiser(
+            target, initial_distribution, executor=self.executor, rng=self.rng
         )
-
-    def run(
-        self, num_samples: int, num_iters: int, record_states: bool = False, verbose: bool = False
-    ) -> tuple[SMCState, SMCStatistics] | list[SMCState]:
-        dim = (
-            self.target.constrained_dim
-            if hasattr(self.target, "constrained_dim")
-            else self.target.dim
-        )
-        smc_statistics = SMCStatistics(num_samples, dim, self.executor)
-        return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
-
-
-class SMCSampler(BaseAPI):
-    def __init__(
-        self,
-        target: TargetBase,
-        proposal: str = "rw",
-        proposal_args: dict[str, Any] | None = None,
-        lkernel: str = "reverse_proposal",
-        recycling_scheme: str = "none",
-        executor=None,
-        seed: int | None = None,
-    ) -> None:
-        proposal_args = {} if proposal_args is None else dict(proposal_args)
-        if executor is None:
-            executor = SequentialExecutor()
-        self.target = target
-        self.executor = executor
-        self.rng = set_seed(seed, executor)
-
-        # Create forward kernel
-        proposal_args["rng"] = self.rng
-        forward_kernel = create_proposal(proposal, target, proposal_args)
-
-        # Create L-kernel
-        lkernel = create_lkernel(lkernel, forward_kernel, executor)
-
-        # Create recycling scheme
-        recycling = create_recycling(recycling_scheme, executor, forward_kernel)
-
-        # Create sampler API
-        self.api = SamplerAPI(
-            initialiser=GaussianInitialiser,
-            initialiser_args={
-                "target": target,
-                "proposal": forward_kernel,
-                "executor": executor,
-                "rng": self.rng,
-            },
-            sampler=SMCS,
-            sampler_args={
-                "target": target,
-                "forward_kernel": forward_kernel,
-                "lkernel": lkernel,
-                "recycling": recycling,
-                "executor": executor,
-                "rng": self.rng,
-            },
-        )
-
-    def run(
-        self, num_samples: int, num_iters: int, record_states: bool = False, verbose: bool = False
-    ) -> tuple[SMCState, SMCStatistics] | list[SMCState]:
-        dim = (
-            self.target.constrained_dim
-            if hasattr(self.target, "constrained_dim")
-            else self.target.dim
-        )
-        smc_statistics = SMCStatistics(num_samples, dim, self.executor)
-        return self.api.run(num_samples, num_iters, smc_statistics, record_states, verbose)
-
-
-class AdaptiveSMCSampler(BaseAPI):
-    def __init__(
-        self,
-        target: TargetBase,
-        lkernel: str = "reverse_proposal",
-        recycling_scheme: str = "none",
-        executor=None,
-        seed: int | None = None,
-    ) -> None:
-        if executor is None:
-            executor = SequentialExecutor()
-        self.target = target
-        self.executor = executor
-        self.rng = set_seed(seed, executor)
-
-        # Create forward kernel
-        proposal_args = {"step_size": 0.5, "rng": self.rng}
-        forward_kernel = create_proposal("nuts", target, proposal_args)
-
-        # Create L-kernel
-        lkernel = create_lkernel(lkernel, forward_kernel, executor)
-
-        # Create recycling scheme
-        self.recycling = create_recycling(recycling_scheme, executor, forward_kernel)
-
-        # Instantiate sampler components
-        self.initialiser = GaussianInitialiser(target, forward_kernel, executor, self.rng)
-        self.adaption = ParallelWindowedAdaption(
-            target, forward_kernel, lkernel, self.recycling, executor, self.rng
-        )
-
-    def run(
-        self, num_samples: int, num_iters: int, record_states: bool = False, verbose: bool = False
-    ) -> tuple[SMCState, SMCStatistics]:
-        dim = (
-            self.target.constrained_dim
-            if hasattr(self.target, "constrained_dim")
-            else self.target.dim
-        )
-        smc_statistics = SMCStatistics(num_samples, dim, self.executor)
-
-        # Initialise samples
-        initial_state = self.initialiser.init(num_samples)
-
-        # Initialise proposal hyperparameters
-        start_time = time()
-        smc_state, forward_kernel, lkernel = self.adaption.adapt(initial_state, smc_statistics)
-        smc_statistics.adaption_time = time() - start_time
-        smc_statistics.adaption_K = smc_statistics.K
-
-        # Instantiate sampler
-        sampler = SMCS(
-            target=self.target,
-            forward_kernel=forward_kernel,
-            lkernel=lkernel,
+        self.engine = SMCS(
+            target=target,
+            forward_kernel=self.forward_kernel,
+            lkernel=self.lkernel,
             recycling=self.recycling,
             executor=self.executor,
             rng=self.rng,
         )
 
-        # Generate samples
-        smc_state = sampler.sample(smc_state, smc_statistics, num_iters, record_states, verbose)
 
+class SMCSampler(SamplerBase):
+    """SMC sampler for a fixed target, with moves that have no accept/reject step.
+
+    Args:
+        target: Target distribution.
+        proposal: ``"rw"``, ``"hmc"`` or ``"nuts"``, without accept/reject.
+        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``.
+        lkernel: ``"reverse_proposal"`` or ``"gaussian_approximation"`` (see
+            :func:`create_lkernel`).
+        recycling_scheme: ``"none"``, ``"ess"``, ``"cess"``, ``"nc"`` or ``"bnc"``
+            (random walk only).
+        executor: Executor to run on. Defaults to a single process.
+        seed: Seed for the run (see :func:`set_seed`).
+        initial_distribution: Distribution the initial particles are drawn from and
+            importance-weighted against: any object with ``rvs(size, random_state)`` and
+            ``logpdf(x)``, such as a frozen SciPy distribution. Defaults to N(0, I).
+        resampling_threshold: Resample when the ESS falls below this fraction of
+            ``num_samples``.
+    """
+
+    def __init__(
+        self,
+        target: TargetBase,
+        proposal: str = "rw",
+        proposal_args: dict[str, Any] | None = None,
+        lkernel: str = "reverse_proposal",
+        recycling_scheme: str = "none",
+        executor=None,
+        seed: int | None = None,
+        *,
+        initial_distribution=None,
+        resampling_threshold: float = 0.5,
+    ) -> None:
+        super().__init__(target, executor, seed)
+        proposal_args = {**(proposal_args or {}), "rng": self.rng}
+
+        self.forward_kernel = create_proposal(proposal, target, proposal_args)
+        self.lkernel = create_lkernel(lkernel, self.forward_kernel, self.executor)
+        self.recycling = create_recycling(recycling_scheme, self.executor, self.forward_kernel)
+        self.initialiser = GaussianInitialiser(
+            target, initial_distribution, executor=self.executor, rng=self.rng
+        )
+        self.engine = SMCS(
+            target=target,
+            forward_kernel=self.forward_kernel,
+            lkernel=self.lkernel,
+            recycling=self.recycling,
+            executor=self.executor,
+            rng=self.rng,
+            resampling_threshold=resampling_threshold,
+        )
+
+
+class AdaptiveSMCSampler(SamplerBase):
+    """SMC sampler with NUTS moves whose step size and metric are tuned during a warm-up.
+
+    The proposal is fixed: NUTS without accept/reject. The warm-up uses NUTS's own leapfrog
+    integrator to find an initial step size, then tunes the per-particle step size and the
+    diagonal metric over several windows, before the ``num_iters`` sampling iterations run with
+    the tuned values. The warm-up's iteration count is ``stats.adaption_K``, and its time
+    ``stats.adaption_time``.
+
+    Args:
+        target: Target distribution.
+        lkernel: ``"reverse_proposal"`` or ``"gaussian_approximation"`` (see
+            :func:`create_lkernel`).
+        recycling_scheme: ``"none"``, ``"ess"``, ``"cess"`` or ``"nc"``.
+        executor: Executor to run on. Defaults to a single process.
+        seed: Seed for the run (see :func:`set_seed`).
+        initial_distribution: As for :class:`SMCSampler`. Defaults to N(0, I).
+        resampling_threshold: Resample when the ESS falls below this fraction of
+            ``num_samples``, in the sampling iterations after the warm-up.
+    """
+
+    def __init__(
+        self,
+        target: TargetBase,
+        lkernel: str = "reverse_proposal",
+        recycling_scheme: str = "none",
+        executor=None,
+        seed: int | None = None,
+        *,
+        initial_distribution=None,
+        resampling_threshold: float = 0.5,
+    ) -> None:
+        super().__init__(target, executor, seed)
+
+        # The warm-up overwrites the default step size before it is used.
+        self.forward_kernel = create_proposal("nuts", target, {"rng": self.rng})
+        self.lkernel = create_lkernel(lkernel, self.forward_kernel, self.executor)
+        self.recycling = create_recycling(recycling_scheme, self.executor, self.forward_kernel)
+        self.initialiser = GaussianInitialiser(
+            target, initial_distribution, executor=self.executor, rng=self.rng
+        )
+        self.adaption = ParallelWindowedAdaption(
+            target, self.forward_kernel, self.lkernel, self.recycling, self.executor, self.rng
+        )
+        self.engine = SMCS(
+            target=target,
+            forward_kernel=self.forward_kernel,
+            lkernel=self.lkernel,
+            recycling=self.recycling,
+            executor=self.executor,
+            rng=self.rng,
+            resampling_threshold=resampling_threshold,
+        )
+
+    def _run(
+        self, num_samples: int, num_iters: int, record_states: bool, verbose: bool
+    ) -> tuple[SMCState, SMCStatistics]:
+        smc_statistics = self._new_statistics(num_samples, num_iters)
+        initial_state = self.initialiser.init(num_samples, num_iters)
+
+        # Tune the step size and metric of the forward kernel in place
+        start_time = time()
+        smc_state, _, _ = self.adaption.adapt(initial_state, smc_statistics)
+        smc_statistics.adaption_time = time() - start_time
+        smc_statistics.adaption_K = smc_statistics.K
+
+        smc_state, smc_statistics = self.engine.sample(
+            smc_state, smc_statistics, num_iters, record_states, verbose
+        )
         smc_statistics.total_run_time = smc_statistics.adaption_time + smc_statistics.run_time
 
         return smc_state, smc_statistics
 
 
-class TemperedSMCSampler(BaseAPI):
+class TemperedSMCSampler(SamplerBase):
+    """SMC sampler that tempers from the prior (phi = 0) to the target (phi = 1).
+
+    The moves have an accept/reject step, so each leaves its tempered target invariant, and the
+    asymptotic L-kernel reweights the particles between temperatures. The target's ``logpdf``
+    must take ``phi`` and be log prior + phi * log likelihood.
+
+    Args:
+        target: Target distribution.
+        proposal: ``"rw"``, ``"hmc"`` or ``"nuts"``, each with accept/reject.
+        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``.
+        tempering_scheme: ``"linear"`` or ``"adaptive"``.
+        recycling_scheme: ``"none"``, ``"ess"``, ``"cess"`` or ``"nc"``.
+        executor: Executor to run on. Defaults to a single process.
+        seed: Seed for the run (see :func:`set_seed`).
+        initial_distribution: Distribution the initial particles are drawn from and
+            importance-weighted against, towards the first tempered target. Any object with
+            ``rvs(size, random_state)`` and ``logpdf(x)``. Defaults to N(0, I); pass the prior
+            when it is much wider than N(0, I), or the initial weights degenerate.
+        resampling_threshold: Resample when the ESS falls below this fraction of
+            ``num_samples``.
+
+    Attributes:
+        tempering: Tempering scheme, in addition to the :class:`SamplerBase` attributes.
+    """
+
     def __init__(
         self,
         target: TargetBase,
@@ -393,67 +449,40 @@ class TemperedSMCSampler(BaseAPI):
         recycling_scheme: str = "none",
         executor=None,
         seed: int | None = None,
+        *,
+        initial_distribution=None,
+        resampling_threshold: float = 0.5,
     ) -> None:
-        proposal_args = {} if proposal_args is None else dict(proposal_args)
-        if executor is None:
-            executor = SequentialExecutor()
-        if not isinstance(executor, SequentialExecutor):
-            raise ValueError(
-                "Parallel execution is currently not supported for tempered SMC samplers."
-            )
-
-        self.target = target
-        self.executor = executor
-        self.rng = set_seed(seed, executor)
-
-        # Create forward kernel
-        proposal_args["rng"] = self.rng
-        forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
-
-        # Create tempering scheme
-        tempering_scheme = create_tempering(tempering_scheme)
-
-        # Create recycling scheme. BNC estimates each iteration's constant from the density of the
-        # move, which the tempered sampler's accept/reject kernels do not have.
+        # BNC estimates each iteration's constant from the density of the move, which the
+        # tempered sampler's accept/reject kernels do not have.
         if recycling_scheme == "bnc":
             raise ValueError(
                 "BNC recycling is not available for the tempered SMC sampler, whose accept/reject "
                 "moves have no proposal density. Use 'nc', 'ess' or 'cess' instead."
             )
-        recycling_scheme = create_recycling(recycling_scheme, executor)
+        super().__init__(target, executor, seed)
+        proposal_args = {**(proposal_args or {}), "rng": self.rng}
 
-        # Create sampler API
-        self.api = SamplerAPI(
-            initialiser=TemperedInitialiser,
-            initialiser_args={
-                "target": target,
-                "proposal": forward_kernel,
-                "executor": executor,
-                "rng": self.rng,
-            },
-            sampler=TemperedSMCS,
-            sampler_args={
-                "target": target,
-                "forward_kernel": forward_kernel,
-                "tempering": tempering_scheme,
-                "recycling_scheme": recycling_scheme,
-                "executor": executor,
-                "rng": self.rng,
-            },
+        self.forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
+        self.tempering = create_tempering(tempering_scheme, self.executor)
+        self.recycling = create_recycling(recycling_scheme, self.executor)
+        self.initialiser = TemperedInitialiser(
+            target,
+            initial_distribution,
+            executor=self.executor,
+            rng=self.rng,
+            tempering=self.tempering,
         )
+        self.engine = TemperedSMCS(
+            target=target,
+            forward_kernel=self.forward_kernel,
+            tempering=self.tempering,
+            recycling=self.recycling,
+            executor=self.executor,
+            rng=self.rng,
+            resampling_threshold=resampling_threshold,
+        )
+        self.lkernel = self.engine.lkernel
 
-    def run(
-        self, num_samples: int, num_iters: int, record_states: bool = False, verbose: bool = False
-    ) -> SMCState:
-        dim = (
-            self.target.constrained_dim
-            if hasattr(self.target, "constrained_dim")
-            else self.target.dim
-        )
-        smc_statistics = TemperedSMCStatistics(num_samples, num_iters, dim, self.executor)
-        initial_state = self.api.initialiser.init(num_samples, num_iters, self.api.sampler)
-        final_state = self.api.sampler.sample(
-            initial_state, smc_statistics, num_iters, record_states, verbose
-        )
-
-        return final_state
+    def _new_statistics(self, num_samples: int, num_iters: int) -> TemperedSMCStatistics:
+        return TemperedSMCStatistics(num_samples, num_iters, self.dim, self.executor)

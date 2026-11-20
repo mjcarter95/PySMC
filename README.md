@@ -89,6 +89,40 @@ sampler = SMCSampler(
 sample_and_estimate(target, sampler, num_samples=256, num_iters=50)
 ```
 
+**Running a sampler**
+
+All four samplers (`MCMCSampler`, `SMCSampler`, `AdaptiveSMCSampler` and `TemperedSMCSampler`) share one interface. `run` returns the final state and the statistics of the run:
+
+```
+state, stats = sampler.run(num_samples=256, num_iters=50)
+
+stats.mean_estimate[-1]           # estimates at the last iteration
+stats.log_normalising_constant    # log Z estimate at each iteration
+
+# Keep a copy of the state after every iteration
+state, stats = sampler.run(num_samples=256, num_iters=50, record_states=True)
+stats.states                      # list of 50 states; None without record_states
+```
+
+The sampler's components are available as attributes: `sampler.forward_kernel`, `sampler.lkernel`, `sampler.recycling`, `sampler.initialiser`, `sampler.tempering` (tempered sampler only) and `sampler.engine`, the low-level sampler that runs the iterations.
+
+**Choosing the initial distribution**
+
+By default the initial particles are drawn from N(0, I) and importance-weighted to the target (U(0, 1) for the starting points of `MCMCSampler`). Pass any object with `rvs(size, random_state)` and `logpdf(x)`, such as a frozen SciPy distribution, to change it. For a tempered sampler whose prior is much wider than N(0, I), start from the prior:
+
+```
+from scipy.stats import multivariate_normal
+
+sampler = TemperedSMCSampler(
+    target=target,
+    proposal="hmc",
+    tempering_scheme="adaptive",
+    initial_distribution=multivariate_normal(mean=np.zeros(dim), cov=100 * np.eye(dim)),
+)
+```
+
+The samplers that resample also take `resampling_threshold` (default 0.5): they resample when the ESS falls below that fraction of the number of particles.
+
 **Sampling in parallel using MPI4Py**
 
 ```
@@ -108,6 +142,8 @@ sampler = SMCSampler(
 
 ...
 ```
+
+Under MPI, `num_samples` must be a power of two that divides evenly across the ranks; `run` raises a `ValueError` otherwise.
 
 **Sampling from a Stan model using BridgeStan**
 

@@ -1,6 +1,6 @@
 import warnings
 
-from .api import AdaptiveSMCSampler, MCMCSampler, SMCSampler, TemperedSMCSampler
+from .api import AdaptiveSMCSampler, MCMCSampler, SamplerBase, SMCSampler, TemperedSMCSampler
 
 try:
     from pysmc.model.bridgestan import StanModel  # noqa: F401
@@ -15,6 +15,7 @@ except ImportError:
     has_bridgestan = False
 
 __all__ = [
+    "SamplerBase",
     "MCMCSampler",
     "SMCSampler",
     "AdaptiveSMCSampler",

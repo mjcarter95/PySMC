@@ -5,22 +5,43 @@ import autograd.numpy as np
 from pysmc.executor.sequential import SequentialExecutor
 
 
+def check_num_particles(num_particles, executor=None, name="num_particles"):
+    """Raise a ValueError unless ``num_particles`` can be split across the executor's processes.
+
+    It must be a positive integer. Under MPI it must also be a power of two, which the
+    distributed resampling requires, and divide evenly across the processes, so every process
+    holds the same number of particles.
+    """
+    num_procs = 1 if executor is None else executor.num_procs
+    if isinstance(num_particles, bool) or not isinstance(num_particles, (int, np.integer)):
+        raise ValueError(f"{name} must be a positive integer, got {num_particles!r}.")
+    if num_particles < 1:
+        raise ValueError(f"{name} must be a positive integer, got {num_particles}.")
+    if num_procs > 1:
+        if num_particles & (num_particles - 1) != 0:
+            raise ValueError(
+                f"{name} must be a power of two when running on {num_procs} processes, "
+                f"got {num_particles}."
+            )
+        if num_particles % num_procs != 0:
+            raise ValueError(
+                f"{name} must be a multiple of the number of processes ({num_procs}), "
+                f"got {num_particles}."
+            )
+
+
 class SMCState:
     """Class to store the particles and their associated quantities."""
 
     def __init__(self, target, num_particles, executor=None):
         if executor is None:
             executor = SequentialExecutor()
+        check_num_particles(num_particles, executor)
         self.target = target
         self.num_particles = num_particles
         self.num_iters = 0
         self.executor = executor
         self.num_particles_local = self.num_particles // self.executor.num_procs
-
-        if self.executor.num_procs > 1:
-            assert self.num_particles & (self.num_particles - 1) == 0, (
-                "Number of samples must be a power of 2."
-            )
 
         # Current state
         self.k = 0

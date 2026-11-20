@@ -59,7 +59,8 @@ def test_in_place_update_leaves_snapshot_unchanged():
 
 
 def test_recorded_states_are_independent():
-    states, _ = pysmc.SMCSampler(StandardNormal(), seed=0).run(16, 4, record_states=True)
+    _, stats = pysmc.SMCSampler(StandardNormal(), seed=0).run(16, 4, record_states=True)
+    states = stats.states
     recorded = [s.positions.copy() for s in states]
 
     states[-1].positions += 100.0

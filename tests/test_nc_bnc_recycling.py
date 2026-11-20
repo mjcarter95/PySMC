@@ -196,7 +196,7 @@ def test_recycled_estimates_are_weighted_averages_when_log_z_is_near_zero(scheme
     assert np.all(np.abs(constants) < 1.0)  # each estimates log Z = 0
 
     for k in range(stats.K):
-        weights = sampler.api.sampler.recycling.combination_weights(constants[: k + 1])
+        weights = sampler.recycling.combination_weights(constants[: k + 1])
         assert np.all(weights >= 0) and np.sum(weights) == pytest.approx(1.0)
         means = stats.mean_estimate[: k + 1]
         recycled = stats.recycled_mean_estimate[k]

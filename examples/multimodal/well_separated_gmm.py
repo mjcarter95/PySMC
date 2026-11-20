@@ -19,9 +19,6 @@ from autograd.scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
 from pysmc import TemperedSMCSampler
-from pysmc.importance_sampling import normalise_weights
-from pysmc.initialise.base import InitialiserBase
-from pysmc.state import SMCState
 
 
 class Target:
@@ -46,47 +43,22 @@ class Target:
         return egrad(self.logpdf)(x, phi)
 
 
-class PriorInitialiser(InitialiserBase):
-    """Draw the initial particles from the target's prior, the tempering path's starting point.
-
-    The default tempered initialiser draws from N(0, I) and reweights to the prior. When the
-    prior is much wider than N(0, I), as here, those weights degenerate and the particles start
-    bunched near the origin, so the outer modes are under-represented. Drawing from the prior
-    itself avoids that. The weights then correct from the prior to the first temperature.
-    """
-
-    def init(self, num_particles, num_iters, sampler):
-        target = self.target
-        prior = multivariate_normal(np.zeros(target.dim), target.prior_cov)
-        state = SMCState(target, num_particles, self.executor)
-        state.num_iters = num_iters
-        state.phi_old, state.phi = 0.0, 0.0
-        state.positions = prior.rvs(size=state.num_particles_local, random_state=self.rng)
-        state.log_pdfs = target.logpdf(state.positions, phi=0.0)
-        state = sampler.tempering.calculate_phi(state)
-        state.momenta = np.zeros_like(state.positions)
-        state.log_pdfs = target.logpdf(state.positions, phi=state.phi)
-        state.log_pdf_grads = target.logpdfgrad(state.positions, phi=state.phi)
-        state.log_weights = state.log_pdfs - prior.logpdf(state.positions) - np.log(num_particles)
-        state.normalised_weights, state.log_normalising_constant = normalise_weights(
-            state.log_weights, self.executor
-        )
-        return state
-
-
 def make_sampler(target, proposal, proposal_args):
-    """Tempered SMC sampler with adaptive tempering that starts from the prior."""
-    sampler = TemperedSMCSampler(
+    """Tempered SMC sampler with adaptive tempering that starts from the prior.
+
+    By default the tempered sampler draws its initial particles from N(0, I) and reweights them
+    to the first tempered target. When the prior is much wider than N(0, I), as here, those
+    weights degenerate and the particles start bunched near the origin, so the outer modes are
+    under-represented. Drawing from the prior itself avoids that.
+    """
+    return TemperedSMCSampler(
         target,
         proposal=proposal,
         proposal_args=proposal_args,
         tempering_scheme="adaptive",
         seed=0,
+        initial_distribution=multivariate_normal(np.zeros(target.dim), target.prior_cov),
     )
-    sampler.api.initialiser = PriorInitialiser(
-        target, sampler.api.sampler.forward_kernel, rng=sampler.rng
-    )
-    return sampler
 
 
 def mode_shares(target, state):
@@ -146,9 +118,10 @@ def main():
     }
     for proposal, proposal_args in proposals.items():
         sampler = make_sampler(target, proposal, proposal_args)
-        states, stats = sampler.run(num_samples, num_iters, record_states=True)
+        final, stats = sampler.run(num_samples, num_iters, record_states=True)
+        states = stats.states
 
-        shares = mode_shares(target, states[-1])
+        shares = mode_shares(target, final)
         print(f"{proposal.upper()} estimated share of each mode: {shares}")
         print(f"{proposal.upper()} mean: {stats.mean_estimate[-1]}")
         print(f"{proposal.upper()} SD:   {np.sqrt(stats.variance_estimate[-1])}\n")
