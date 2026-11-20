@@ -66,22 +66,18 @@ class MPIExecutor(ExecutorBase):
         pass
 
     def weighted_mean_covar(self, X, w):
-        loc_n, D = X.shape[0], X.shape[1]
+        """Weighted mean and covariance of the rows of X over all processes.
 
-        loc_mean = w.T @ X
-        mean = self.reduce(loc_mean)
-
-        x_shift = X - mean
-
-        if D == 1:
-            loc_covar = w.T @ np.square(x_shift)
-        else:
-            loc_covar = np.zeros((D, D))
-            for i in range(loc_n):
-                xv = x_shift[i][np.newaxis]
-                loc_covar += w[i] * xv.T @ xv
-
-        covar = self.reduce(loc_covar)
+        Matches :meth:`SequentialExecutor.weighted_mean_covar` (``np.average`` and
+        ``np.cov(aweights=w)``): the mean is sum(w x) / sum(w) and the covariance is
+        normalised by v1 - v2 / v1, with v1 = sum(w) and v2 = sum(w^2), the unbiased estimate
+        for equal weights.
+        """
+        v1 = self.sum(np.sum(w))
+        v2 = self.sum(np.sum(np.square(w)))
+        mean = self.reduce(w @ X) / v1
+        shifted = X - mean
+        covar = self.reduce((w[:, np.newaxis] * shifted).T @ shifted) / (v1 - v2 / v1)
 
         return mean, covar
 

@@ -83,9 +83,14 @@ class GaussianApproxLOOLKernel(LKernelBase):
             # Add ridge to avoid singularities
             cov += np.eye(self.target.dim) * 1e-10
 
-            # Log det covariance matrix
-            sign, logdet = np.linalg.slogdet(cov)
-            log_det_cov = sign * logdet
+            # Log det covariance matrix. With the ridge the covariance should be positive
+            # definite; if it isn't, the Gaussian density doesn't exist, so fail loudly rather
+            # than flip the sign of the log determinant (or produce 0 * -inf = NaN).
+            sign, log_det_cov = np.linalg.slogdet(cov)
+            if sign <= 0:
+                raise np.linalg.LinAlgError(
+                    "The leave-one-out L-kernel covariance is not positive definite."
+                )
 
             # Inverse covariance matrix
             inv_cov = np.linalg.inv(cov)

@@ -31,8 +31,8 @@ QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 MODEL_NAME = "arma"
 PROPOSALS = ["rw", "hmc", "nuts"]
 LKERNELS = {"Gaussian approximation": "gaussian_approximation", "Forward": "reverse_proposal"}
-# 64 is the smallest quick size that works: with 32 particles, HMC with the Gaussian L-kernel
-# gives NaN weights on this model.
+# 64 is the smallest quick size that works: with 32 particles, some HMC trajectories diverge so
+# far that the Gaussian L-kernel's covariance overflows, and it raises an error.
 NUM_SAMPLES = 64 if QUICK else 2**8
 NUM_ITERS = 3 if QUICK else 50
 SEED = 32
