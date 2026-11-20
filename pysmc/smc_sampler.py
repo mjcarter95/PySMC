@@ -128,7 +128,7 @@ class SMCSampler:
 
     def step(self, k, smc_statistics, smc_state):
         # Resample if needed
-        smc_state = self.resample_method.resample_if_required(smc_state)
+        smc_state, _ = self.resample_method.resample_if_required(smc_state)
 
         # Propose new particles
         smc_state = self.forward_kernel.propose(smc_state)

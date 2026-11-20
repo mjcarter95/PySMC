@@ -358,7 +358,7 @@ class AdaptiveSMCSampler(SamplerBase):
         seed: Seed for the run (see :func:`set_seed`).
         initial_distribution: As for :class:`SMCSampler`. Defaults to N(0, I).
         resampling_threshold: Resample when the ESS falls below this fraction of
-            ``num_samples``, in the sampling iterations after the warm-up.
+            ``num_samples``, in the warm-up and in the sampling iterations.
     """
 
     def __init__(
@@ -382,7 +382,13 @@ class AdaptiveSMCSampler(SamplerBase):
             target, initial_distribution, executor=self.executor, rng=self.rng
         )
         self.adaption = ParallelWindowedAdaption(
-            target, self.forward_kernel, self.lkernel, self.recycling, self.executor, self.rng
+            target,
+            self.forward_kernel,
+            self.lkernel,
+            self.recycling,
+            self.executor,
+            self.rng,
+            resampling_threshold=resampling_threshold,
         )
         self.engine = SMCS(
             target=target,

@@ -101,7 +101,7 @@ def estimate_moments_tempered(
     for k, smc_state in enumerate(smc_states):
         # Resample from the SMC weights W_t. ``copy`` copies every array, so the recorded
         # state is left untouched.
-        state = resampler._resample(smc_state.copy())
+        state, _ = resampler.resample(smc_state.copy())
 
         # Re-weight the resampled particles from pi_t to the final target pi. After resampling
         # every log weight is log Z_hat_t - log N, so adding log pi(x) - log pi_t(x) gives log

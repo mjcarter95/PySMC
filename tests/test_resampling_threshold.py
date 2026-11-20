@@ -45,7 +45,7 @@ def test_resampling_threshold_is_honoured(threshold, resampled):
     before = state.positions.copy()
 
     resampler = MultinomialResampling(resampling_threshold=threshold, rng=np.random.default_rng(1))
-    state = resampler.resample_if_required(state)
+    state, _ = resampler.resample_if_required(state)
 
     did_resample = not np.array_equal(state.positions, before)
     assert did_resample == resampled
