@@ -106,10 +106,10 @@ def test_mean_acceptance_averages_over_all_processes():
 # --- Resampling --------------------------------------------------------------------------------
 
 
-def run_fixed(proposal, threshold=None, num_iters=10):
-    sampler = pysmc.SMCSampler(ShiftedNormal(), proposal=proposal, seed=0)
-    if threshold is not None:
-        sampler.api.sampler.resample_method.resampling_threshold = threshold
+def run_fixed(proposal, threshold=0.5, num_iters=10):
+    sampler = pysmc.SMCSampler(
+        ShiftedNormal(), proposal=proposal, seed=0, resampling_threshold=threshold
+    )
     _, stats = sampler.run(NUM_SAMPLES, num_iters)
     return stats
 

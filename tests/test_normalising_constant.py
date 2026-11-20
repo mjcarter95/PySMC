@@ -12,7 +12,6 @@ from pysmc.initialise.tempered import TemperedInitialiser
 from pysmc.proposal.nuts import UnadjustedNUTSProposal
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.state import SMCState
-from pysmc.tempered_smc_sampler import TemperedSMCSampler
 from pysmc.tempering import LinearTempering
 
 DIM = 2
@@ -33,7 +32,7 @@ class ScaledStandardNormal:
 
 def test_gaussian_initialiser_reports_the_importance_sampling_estimate():
     # The initialiser proposes from N(0, I), so every weight is exactly Z = exp(LOG_C).
-    state = GaussianInitialiser(ScaledStandardNormal(), None, rng=np.random.default_rng(0)).init(64)
+    state = GaussianInitialiser(ScaledStandardNormal(), rng=np.random.default_rng(0)).init(64)
     np.testing.assert_allclose(state.log_normalising_constant, LOG_C)
     np.testing.assert_allclose(logsumexp(state.log_weights), LOG_C)
     np.testing.assert_allclose(state.normalised_weights, 1 / 64)
@@ -41,10 +40,10 @@ def test_gaussian_initialiser_reports_the_importance_sampling_estimate():
 
 def test_tempered_initialiser_reports_the_importance_sampling_estimate():
     target, num_iters = ScaledStandardNormal(), 4
-    sampler = TemperedSMCSampler(target, None, tempering=LinearTempering())
-    state = TemperedInitialiser(target, None, rng=np.random.default_rng(0)).init(
-        64, num_iters, sampler
+    initialiser = TemperedInitialiser(
+        target, rng=np.random.default_rng(0), tempering=LinearTempering()
     )
+    state = initialiser.init(64, num_iters)
     np.testing.assert_allclose(state.log_normalising_constant, state.phi * LOG_C)
     np.testing.assert_allclose(logsumexp(state.log_weights), state.phi * LOG_C)
 

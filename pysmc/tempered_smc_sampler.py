@@ -16,7 +16,7 @@ from pysmc.weight_updater import WeightUpdater
 class TemperedSMCStatistics:
     """Per-iteration estimates and diagnostics of a tempered SMC run.
 
-    ``acceptance_rate`` and ``resampled`` follow the same conventions as in
+    ``acceptance_rate``, ``resampled`` and ``states`` follow the same conventions as in
     :class:`pysmc.smc_sampler.SMCStatistics`.
     """
 
@@ -35,6 +35,7 @@ class TemperedSMCStatistics:
         self.phi = np.zeros(K)
         self.recycling_constants = np.zeros(K)
         self.acceptance_rate = np.zeros(K)
+        self.states = None
         self.run_time = None
 
     def update(self, k, smc_state):
@@ -51,14 +52,15 @@ class TemperedSMCSampler:
         target,
         forward_kernel,
         tempering=None,
-        recycling_scheme=None,
+        recycling=None,
         executor=None,
         rng=None,
+        resampling_threshold=0.5,
     ):
         if tempering is None:
             tempering = LinearTempering()
-        if recycling_scheme is None:
-            recycling_scheme = NoRecycling()
+        if recycling is None:
+            recycling = NoRecycling()
         if executor is None:
             executor = SequentialExecutor()
         if rng is None:
@@ -66,17 +68,26 @@ class TemperedSMCSampler:
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.tempering = tempering  # Tempering scheme
-        self.recycling_scheme = recycling_scheme  # Recycling scheme
+        self.recycling = recycling  # Recycling scheme
         self.executor = executor  # Executor (Sequential, MPI)
         self.rng = rng
 
-        self.resample_method = MultinomialResampling(executor=self.executor, rng=self.rng)
+        self.resample_method = MultinomialResampling(
+            resampling_threshold=resampling_threshold, executor=self.executor, rng=self.rng
+        )
         self.lkernel = AsymptoticLKernel()
         self.weight_updater = WeightUpdater(
             self.target, self.forward_kernel, self.lkernel, self.executor
         )
 
     def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):
+        """Run ``num_iters`` tempered iterations from ``smc_state``.
+
+        Returns:
+            The final state and the statistics. With ``record_states=True``, a copy of the
+            state after each iteration is stored on ``smc_statistics.states``. The states are
+            recorded either way, because the moment estimates use every iteration.
+        """
         start_time = time()
 
         smc_states = []
@@ -94,14 +105,16 @@ class TemperedSMCSampler:
         smc_states, smc_statistics = estimate_moments_tempered(
             smc_states,
             smc_statistics,
-            self.recycling_scheme,
+            self.recycling,
             executor=self.executor,
             resampler=self.resample_method,
         )
 
         smc_statistics.run_time = time() - start_time
+        if record_states:
+            smc_statistics.states = smc_states
 
-        return smc_states if record_states else smc_states[-1], smc_statistics
+        return smc_states[-1], smc_statistics
 
     def step(self, k, smc_statistics, smc_state):
         # Update temperature: phi_old <- phi_{k-1}, phi <- phi_k

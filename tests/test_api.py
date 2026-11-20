@@ -30,8 +30,8 @@ def test_smc_sampler_passes_executor_to_lkernel_and_recycling(recycling_scheme):
         recycling_scheme=recycling_scheme,
         executor=executor,
     )
-    assert sampler.api.sampler.lkernel.executor is executor
-    assert sampler.api.sampler.recycling.executor is executor
+    assert sampler.lkernel.executor is executor
+    assert sampler.recycling.executor is executor
 
 
 def test_adaptive_sampler_passes_executor_to_lkernel():
@@ -53,7 +53,7 @@ def test_proposal_args_are_not_mutated(api):
 def test_samplers_do_not_share_default_rng():
     a = pysmc.SMCSampler(StandardNormal())
     b = pysmc.SMCSampler(StandardNormal())
-    assert a.api.sampler.rng is not b.api.sampler.rng
+    assert a.engine.rng is not b.engine.rng
 
 
 @pytest.mark.parametrize("proposal", ["rw", "hmc", "nuts"])

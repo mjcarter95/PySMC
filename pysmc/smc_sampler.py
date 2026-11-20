@@ -22,7 +22,8 @@ class SMCStatistics:
     move at iteration k was taken: the accept/reject outcome for RW and HMC with accept/reject,
     NUTS's own acceptance statistic, and 1 for the unadjusted RW and HMC proposals, whose moves
     are always taken. ``resampled[k]`` is whether the particles were resampled since the
-    previous iteration's estimates.
+    previous iteration's estimates. ``states`` is the list of per-iteration states when the run
+    recorded them (``record_states=True``), and None otherwise.
     """
 
     def __init__(self, N, dim, executor):
@@ -39,6 +40,7 @@ class SMCStatistics:
         self.ess = np.zeros(0)
         self.recycling_constants = np.zeros(0)
         self.acceptance_rate = np.zeros(0)
+        self.states = None
         self.run_time = None
 
     def update(self, smc_state):
@@ -71,6 +73,7 @@ class SMCSampler:
         recycling=None,
         executor=None,
         rng=None,
+        resampling_threshold=0.5,
     ):
         if recycling is None:
             recycling = NoRecycling()
@@ -85,12 +88,20 @@ class SMCSampler:
         self.executor = executor  # Executor (Sequential, MPI)
         self.rng = rng
 
-        self.resample_method = MultinomialResampling(executor=self.executor, rng=self.rng)
+        self.resample_method = MultinomialResampling(
+            resampling_threshold=resampling_threshold, executor=self.executor, rng=self.rng
+        )
         self.weight_updater = WeightUpdater(
             self.target, self.forward_kernel, self.lkernel, self.executor
         )
 
     def sample(self, smc_state, smc_statistics, num_iters, record_states=False, verbose=False):
+        """Run ``num_iters`` iterations from ``smc_state``.
+
+        Returns:
+            The final state and the statistics. With ``record_states=True``, a copy of the
+            state after each iteration is stored on ``smc_statistics.states``.
+        """
         start_time = time()
 
         iterator = range(num_iters)
@@ -110,8 +121,10 @@ class SMCSampler:
         smc_statistics = self.recycling.recycle_variance(smc_statistics)
 
         smc_statistics.run_time = time() - start_time
+        if record_states:
+            smc_statistics.states = smc_states
 
-        return smc_states if record_states else smc_state, smc_statistics
+        return smc_state, smc_statistics
 
     def step(self, k, smc_statistics, smc_state):
         # Resample if needed

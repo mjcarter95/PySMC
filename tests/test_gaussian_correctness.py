@@ -184,9 +184,9 @@ def run_once(case, seed):
 
     if case.tempered:
         sampler = TemperedSMCSampler(
-            target, proposal, tempering=LinearTempering(), recycling_scheme=recycling, rng=rng
+            target, proposal, tempering=LinearTempering(), recycling=recycling, rng=rng
         )
-        state = TemperedInitialiser(target, proposal, rng=rng).init(n, k, sampler)
+        state = TemperedInitialiser(target, rng=rng, tempering=sampler.tempering).init(n, k)
         _, stats = sampler.sample(state, TemperedSMCStatistics(n, k, DIM, sampler.executor), k)
     else:
         if case.accept_reject:
@@ -196,8 +196,7 @@ def run_once(case, seed):
         else:
             lkernel = ForwardLKernel(proposal)
         sampler = SMCSampler(target, proposal, lkernel, recycling=recycling, rng=rng)
-        state = GaussianInitialiser(target, proposal, rng=rng).init(n)
-        state.num_iters = k
+        state = GaussianInitialiser(target, rng=rng).init(n, k)
         _, stats = sampler.sample(state, SMCStatistics(n, DIM, sampler.executor), k)
 
     recycled = case.recycling != "none"

@@ -1,12 +1,17 @@
 import autograd.numpy as np
 from scipy.optimize import bisect
-from scipy.special import logsumexp
 
 from pysmc.tempering.base import TemperingBase
 
 
 class AdaptiveTempering(TemperingBase):
-    def __init__(self, alpha=0.5):
+    """Choose each temperature so that the ESS after reweighting is ``alpha`` times N.
+
+    The ESS is computed over the particles on all processes, through the executor.
+    """
+
+    def __init__(self, alpha=0.5, executor=None):
+        super().__init__(executor)
         self.alpha = alpha  # ESS threshold
 
     def calculate_phi(self, smc_state):
@@ -40,13 +45,13 @@ class AdaptiveTempering(TemperingBase):
             # Normalise the weights
             index = ~np.isneginf(logw)
 
-            smc_log_likelihood = logsumexp(logw[index])
+            smc_log_likelihood = self.executor.logsumexp(logw[index])
 
             # Normalise the weights
             wn = np.exp(logw[index] - smc_log_likelihood)
 
             # Calculate the ESS
-            ESS = 1 / np.sum(np.square(wn))
+            ESS = 1 / self.executor.sum(np.square(wn))
 
             return ESS - smc_state.num_particles * self.alpha
 
