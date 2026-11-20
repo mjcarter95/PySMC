@@ -4,6 +4,22 @@ from scipy.stats import multivariate_normal
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.lkernel.base import LKernelBase
 
+# Ridge added to the L-kernel covariance, relative to its average variance, trace(cov) / dim.
+RELATIVE_RIDGE = 1e-6
+
+
+def add_relative_ridge(cov):
+    """Add ``RELATIVE_RIDGE`` times the average variance to the diagonal of ``cov``.
+
+    A fixed ridge would be negligible for a target with large variances and would dominate one
+    with tiny variances; scaling it by trace(cov) / dim keeps it small relative to the
+    covariance it regularises.
+    """
+    scale = np.trace(cov) / cov.shape[0]
+    if not np.isfinite(scale) or scale <= 0:
+        scale = 1.0
+    return cov + RELATIVE_RIDGE * scale * np.eye(cov.shape[0])
+
 
 class GaussianApproxLKernel(LKernelBase):
     """Gaussian L Kernel
@@ -17,14 +33,41 @@ class GaussianApproxLKernel(LKernelBase):
 
     [2] https://github.com/plgreenLIRU/SMC_approx_optL
 
-    Attributes:
-        D: Dimensionality of the target distribution
+    The Gaussian is fitted to the particles whose move could be evaluated: those with a finite
+    log target density and finite values. A particle whose HMC trajectory diverged ends with a
+    log density of -inf, so it has zero weight anyway, and its momentum may be non-finite or
+    astronomically large. It is left out of the fit, so it can't turn the shared covariance into
+    NaN or inf, and its L-kernel density is -inf.
     """
 
     def __init__(self, executor=None):
         if executor is None:
             executor = SequentialExecutor()
         self.executor = executor
+
+    def _fit(self, smc_state, X):
+        """Mean and covariance of the rows of X, over the particles whose move could be evaluated.
+
+        A particle is included if its log target density and its row of X are finite. Returns
+        the per-particle mask of included particles, the mean and the covariance. Every
+        included particle has the same weight, as before; under MPI the count is global.
+        """
+        finite = np.all(np.isfinite(X), axis=1) & np.isfinite(smc_state.log_pdfs)
+        num_finite = self.executor.sum(np.sum(finite))
+        if num_finite < 2:
+            raise ValueError(
+                "The Gaussian L-kernel needs at least 2 particles whose move could be evaluated "
+                f"(finite log density and values), but only {num_finite} of "
+                f"{smc_state.num_particles} have them. The proposal's step size may be too large."
+            )
+        weights = np.where(finite, 1.0 / num_finite, 0.0)
+        mean, cov = self.executor.weighted_mean_covar(np.where(finite[:, None], X, 0.0), weights)
+        if not np.all(np.isfinite(cov)):
+            raise ValueError(
+                "The Gaussian L-kernel's covariance overflowed: some particles have finite but "
+                "extremely large positions or momenta. The proposal's step size may be too large."
+            )
+        return finite, mean, cov
 
     def calculate_rw(self, smc_state):
         """
@@ -45,10 +88,8 @@ class GaussianApproxLKernel(LKernelBase):
         # Collect x and x_new together into X
         X = np.hstack([smc_state.positions_old, smc_state.positions])
 
-        # Directly estimate the mean and covariance matrix of X
-        mu_X, cov_X = self.executor.weighted_mean_covar(
-            X, np.ones(smc_state.num_particles_local) / smc_state.num_particles
-        )
+        # Estimate the mean and covariance matrix of X from the particles with finite values
+        finite, mu_X, cov_X = self._fit(smc_state, X)
 
         # Find mean of the joint distribution (p(x, x_new))
         mu_x, mu_xnew = (
@@ -70,8 +111,8 @@ class GaussianApproxLKernel(LKernelBase):
         # Variance of approximately optimal L-kernel
         cov = cov_x_x - cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x
 
-        # Add ridge to avoid singularities
-        cov += np.eye(smc_state.target.dim) * 1e-6
+        # Add a ridge, relative to the covariance's scale, to avoid singularities
+        cov = add_relative_ridge(cov)
 
         # Define new L-kernel
         def L_logpdf_x(x, x_cond):
@@ -84,7 +125,8 @@ class GaussianApproxLKernel(LKernelBase):
 
             return logpdf
 
-        for i in range(smc_state.num_particles_local):
+        lkernel_pdf[~finite] = -np.inf
+        for i in np.flatnonzero(finite):
             lkernel_pdf[i] = L_logpdf_x(smc_state.positions_old[i], smc_state.positions[i])
 
         return lkernel_pdf  # type: ignore
@@ -108,10 +150,8 @@ class GaussianApproxLKernel(LKernelBase):
         # Collect v_new and x_new together into X
         X = np.hstack([-smc_state.momenta, smc_state.positions])
 
-        # Directly estimate the mean and covariance matrix of X
-        mu_X, cov_X = self.executor.weighted_mean_covar(
-            X, np.ones(smc_state.num_particles_local) / smc_state.num_particles
-        )
+        # Estimate the mean and covariance matrix of X from the particles with finite values
+        finite, mu_X, cov_X = self._fit(smc_state, X)
 
         # Find mean of the joint distribution (p(v_-new, x_new))
         mu_negvnew, mu_xnew = (
@@ -133,8 +173,8 @@ class GaussianApproxLKernel(LKernelBase):
         # Variance of approximately optimal L-kernel
         cov = cov_negvnew_negv - cov_negvnew_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew
 
-        # Add ridge to avoid singularities
-        cov += np.eye(smc_state.target.dim) * 1e-6
+        # Add a ridge, relative to the covariance's scale, to avoid singularities
+        cov = add_relative_ridge(cov)
 
         # Define new L-kernel
         def L_logpdf_vnew(negvnew, x_new):
@@ -147,7 +187,8 @@ class GaussianApproxLKernel(LKernelBase):
 
             return logpdf
 
-        for i in range(smc_state.num_particles_local):
+        lkernel_pdf[~finite] = -np.inf
+        for i in np.flatnonzero(finite):
             lkernel_pdf[i] = L_logpdf_vnew(-smc_state.momenta[i], smc_state.positions[i])
 
         return lkernel_pdf  # type: ignore

@@ -24,6 +24,9 @@ class SequentialExecutor(ExecutorBase):
         return x
 
     def logsumexp(self, x):
+        # -inf for an empty array, as MPIExecutor gives; SciPy before 1.11 raises instead.
+        if np.size(x) == 0:
+            return -np.inf
         return logsumexp(x)
 
     def cumsum(self, x):

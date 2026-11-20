@@ -6,40 +6,52 @@ from pysmc.resampling.multinomial import MultinomialResampling
 
 
 def normalise_weights(log_weights, executor=None):
-    """
-    Description:
-        Normalise the log weights to avoid numerical underflow.
+    """Normalise log weights, over the particles on all processes.
+
+    Only finite log weights count. A log weight of -inf, +inf or NaN (for example from a
+    particle where the target couldn't be evaluated) is left out of the normalising constant
+    and gets normalised weight 0, so it can't turn the other weights into NaN.
 
     Args:
-        log_weights: Unnormalised log weights.
+        log_weights: Unnormalised log weights of this process's particles.
+        executor: Executor the sampler runs on. Defaults to a single process.
 
     Returns:
-        normalised_log_weights: Normalised log weights.
+        ``(normalised_weights, log_normalising_constant)``: the weights, which sum to 1 over all
+        processes, and the log of the sum of the finite unnormalised weights.
+
+    Raises:
+        ValueError: If no particle on any process has a finite log weight.
     """
 
     if executor is None:
         executor = SequentialExecutor()
 
-    indices = np.isfinite(log_weights)
-    log_normalising_constant = executor.logsumexp(log_weights[indices])
-    normalised_weights = np.exp(log_weights - log_normalising_constant)
+    finite = np.isfinite(log_weights)
+    log_normalising_constant = executor.logsumexp(log_weights[finite])
+    if not np.isfinite(log_normalising_constant):
+        raise ValueError(
+            "No particle has a finite log weight, so the weights can't be normalised. The "
+            "target may be -inf, +inf or NaN at every particle."
+        )
+    normalised_weights = np.zeros(np.shape(log_weights))
+    normalised_weights[finite] = np.exp(log_weights[finite] - log_normalising_constant)
 
     return normalised_weights, log_normalising_constant
 
 
 def estimate_moments(smc_state, executor=None):
-    """
-    Description:
-        Importance sampling estimate of the mean and variance of the
-        target distribution.
+    """Importance-sampling estimates of the target's mean and variance.
+
+    Particles with zero weight don't contribute. Their positions may be non-finite (for example
+    after an HMC trajectory diverged), and 0 * inf would otherwise make the estimates NaN.
 
     Args:
-        x: Particle positions.
-        wn: Normalised importance weights.
+        smc_state: State with the particle positions and normalised weights.
+        executor: Executor the sampler runs on. Defaults to a single process.
 
     Returns:
-        mean_estimate: Estimated mean of the target distribution.
-        variance_estimate: Estimated variance of the target distribution.
+        ``(mean, variance)`` of the (constrained) target, over the particles on all processes.
     """
 
     if executor is None:
@@ -50,8 +62,13 @@ def estimate_moments(smc_state, executor=None):
     else:
         x_constrained = smc_state.positions.copy()
 
+    weighted = (smc_state.normalised_weights > 0)[:, np.newaxis]
+    x_constrained = np.where(weighted, x_constrained, 0.0)
+
     mean = executor.weighted_sum(x_constrained, smc_state.normalised_weights)
-    var = executor.weighted_sum(np.square(x_constrained - mean), smc_state.normalised_weights)
+    var = executor.weighted_sum(
+        np.where(weighted, np.square(x_constrained - mean), 0.0), smc_state.normalised_weights
+    )
 
     return mean, var
 

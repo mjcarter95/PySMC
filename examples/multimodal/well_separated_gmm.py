@@ -8,6 +8,10 @@ mode's posterior share next to the exact share (the prior favours the centre mod
 saves a GIF of the particles over the target at each iteration, plus the ESS and the
 temperature schedule. Once the modes separate, no particle can cross between them, so the
 estimated shares vary from run to run.
+
+Tempering each mode, rather than multiplying the whole log likelihood by phi, isn't the
+log prior + phi * log likelihood form that adaptive tempering assumes, so it warns that its ESS
+target won't be met exactly. The estimates are still valid.
 """
 
 import os

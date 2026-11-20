@@ -16,8 +16,9 @@ Checks, for each case:
 - the final estimates of the quantities the case estimates reliably are within a tolerance of
   the exact posterior mean, variance and log normalising constant.
 
-It also checks that resampling moves extra per-particle arrays and the log densities with their
-particles, keeps the particle count, and doesn't evaluate the target.
+It also checks that the MPI weighted mean and covariance match NumPy's, and that resampling
+moves extra per-particle arrays and the log densities with their particles, keeps the particle
+count, and doesn't evaluate the target.
 
 The target is a Gaussian prior N(0, 4 I) times a Gaussian likelihood N(x; mu, I), tempered as
 log prior + phi * log likelihood. Its posterior is N(0.8 mu, 0.8 I).
@@ -225,12 +226,30 @@ def check_resampling(executor, failures):
         failures.append("resampling: the particle count changed")
 
 
+def check_weighted_mean_covar(executor, failures):
+    """The MPI weighted mean and covariance match np.average and np.cov on the gathered data."""
+    from mpi4py import MPI
+
+    rng = np.random.default_rng(200 + executor.rank)
+    X = rng.normal(size=(NUM_SAMPLES // executor.num_procs, 4))
+    w = rng.uniform(size=len(X))
+    w[::7] = 0.0  # excluded particles, as in the Gaussian L-kernel
+    mean, cov = executor.weighted_mean_covar(X, w)
+    X_all = np.concatenate(MPI.COMM_WORLD.allgather(X))
+    w_all = np.concatenate(MPI.COMM_WORLD.allgather(w))
+    if not np.allclose(mean, np.average(X_all, axis=0, weights=w_all), rtol=1e-12, atol=1e-14):
+        failures.append("weighted_mean_covar: the mean differs from np.average")
+    if not np.allclose(cov, np.cov(X_all, rowvar=False, aweights=w_all), rtol=1e-12, atol=1e-14):
+        failures.append("weighted_mean_covar: the covariance differs from np.cov")
+
+
 def check(executor):
     from mpi4py import MPI
 
     comm = MPI.COMM_WORLD
     failures = []
     check_resampling(executor, failures)
+    check_weighted_mean_covar(executor, failures)
     for case in CASES:
         state, stats, (mean_err, var_err, log_z_err) = errors(case, executor, seed=1)
 
