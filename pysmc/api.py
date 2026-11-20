@@ -419,7 +419,7 @@ class TemperedSMCSampler(SamplerBase):
 
     The moves have an accept/reject step, so each leaves its tempered target invariant, and the
     asymptotic L-kernel reweights the particles between temperatures. The target's ``logpdf``
-    must take ``phi`` and be log prior + phi * log likelihood. Runs on a single process only.
+    must take ``phi`` and be log prior + phi * log likelihood.
 
     Args:
         target: Target distribution.
@@ -427,7 +427,7 @@ class TemperedSMCSampler(SamplerBase):
         proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``.
         tempering_scheme: ``"linear"`` or ``"adaptive"``.
         recycling_scheme: ``"none"``, ``"ess"``, ``"cess"`` or ``"nc"``.
-        executor: Executor to run on. Only the sequential executor is supported.
+        executor: Executor to run on. Defaults to a single process.
         seed: Seed for the run (see :func:`set_seed`).
         initial_distribution: Distribution the initial particles are drawn from and
             importance-weighted against, towards the first tempered target. Any object with
@@ -453,10 +453,6 @@ class TemperedSMCSampler(SamplerBase):
         initial_distribution=None,
         resampling_threshold: float = 0.5,
     ) -> None:
-        if executor is not None and not isinstance(executor, SequentialExecutor):
-            raise ValueError(
-                "Parallel execution is currently not supported for tempered SMC samplers."
-            )
         # BNC estimates each iteration's constant from the density of the move, which the
         # tempered sampler's accept/reject kernels do not have.
         if recycling_scheme == "bnc":
