@@ -72,126 +72,64 @@ class GaussianApproxLKernel(LKernelBase):
             )
         return finite, mean, cov
 
-    def calculate_rw(self, smc_state):
+    def _conditional_logpdf(self, smc_state, Y, Z, finite, mu_X, cov_X):
+        """Log density of each particle's Y under the fitted Gaussian conditional on its Z.
+
+        The joint Gaussian of (Y, Z) has mean ``mu_X`` and covariance ``cov_X``. Conditioning
+        on Z gives the same covariance for every particle and a mean that is linear in Z, so
+        the pseudo-inverse, the covariance and its factorisation are computed once and all the
+        particles are evaluated in one call. Excluded particles get -inf.
         """
-        Description:
-            Calculate the Forward Kernel approximation of the optimal L-kernel
-            for a random walk proposal.
+        d = smc_state.target.dim
+        mu_y, mu_z = mu_X[:d], mu_X[d : 2 * d]
+        cov_yy, cov_yz = cov_X[:d, :d], cov_X[:d, d : 2 * d]
+        cov_zy, cov_zz = cov_X[d : 2 * d, :d], cov_X[d : 2 * d, d : 2 * d]
+
+        # E[Y | Z] = mu_y + gain (Z - mu_z), and Cov[Y | Z] = cov_yy - gain cov_zy, plus a ridge
+        # relative to the marginal variances to avoid singularities
+        gain = cov_yz @ np.linalg.pinv(cov_zz)
+        cov = add_relative_ridge(cov_yy - gain @ cov_zy, cov_yy)
+
+        lkernel_pdf = np.full(smc_state.num_particles_local, -np.inf)
+        if np.any(finite):
+            means = mu_y + (Z[finite] - mu_z) @ gain.T
+            lkernel_pdf[finite] = np.atleast_1d(
+                multivariate_normal.logpdf(Y[finite] - means, mean=np.zeros(d), cov=cov)
+            )
+        return lkernel_pdf
+
+    def calculate_rw(self, smc_state):
+        """Log density of each old position under the L-kernel, given the new position.
+
+        The L-kernel for a random-walk move is the Gaussian fitted to the joint distribution of
+        the old and new positions, conditioned on the new position.
 
         Args:
             smc_state: The current state of the SMC sampler.
 
         Returns:
-            log_pdf: The forward kernel approximation of the optimal L-kernel.
-
+            The L-kernel log density for each of this process's particles.
         """
-
-        lkernel_pdf = np.zeros(smc_state.num_particles_local)
-
-        # Collect x and x_new together into X
         X = np.hstack([smc_state.positions_old, smc_state.positions])
-
-        # Estimate the mean and covariance matrix of X from the particles with finite values
         finite, mu_X, cov_X = self._fit(smc_state, X)
-
-        # Find mean of the joint distribution (p(x, x_new))
-        mu_x, mu_xnew = (
-            mu_X[0 : smc_state.target.dim],
-            mu_X[smc_state.target.dim : 2 * smc_state.target.dim],
+        return self._conditional_logpdf(
+            smc_state, smc_state.positions_old, smc_state.positions, finite, mu_X, cov_X
         )
-
-        # Find covariance matrix of joint distribution (p(x, x_new))
-        (cov_x_x, cov_x_xnew, cov_xnew_x, cov_xnew_xnew) = (
-            cov_X[0 : smc_state.target.dim, 0 : smc_state.target.dim],
-            cov_X[0 : smc_state.target.dim, smc_state.target.dim : 2 * smc_state.target.dim],
-            cov_X[smc_state.target.dim : 2 * smc_state.target.dim, 0 : smc_state.target.dim],
-            cov_X[
-                smc_state.target.dim : 2 * smc_state.target.dim,
-                smc_state.target.dim : 2 * smc_state.target.dim,
-            ],
-        )
-
-        # Variance of approximately optimal L-kernel
-        cov = cov_x_x - cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x
-
-        # Add a ridge, relative to the marginal variances, to avoid singularities
-        cov = add_relative_ridge(cov, cov_x_x)
-
-        # Define new L-kernel
-        def L_logpdf_x(x, x_cond):
-
-            # Mean of approximately optimal L-kernel
-            mu = mu_x + cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ (x_cond - mu_xnew)
-
-            # Find log pdf
-            logpdf = multivariate_normal.logpdf(x, mu, cov)
-
-            return logpdf
-
-        lkernel_pdf[~finite] = -np.inf
-        for i in np.flatnonzero(finite):
-            lkernel_pdf[i] = L_logpdf_x(smc_state.positions_old[i], smc_state.positions[i])
-
-        return lkernel_pdf  # type: ignore
 
     def calculate_hmc(self, smc_state):
-        """
-        Description:
-            Calculate the Forward Kernel approximation of the optimal L-kernel
-            for a Hamiltonian Monte Carlo (HMC) proposal.
+        """Log density of each negated final momentum under the L-kernel, given the new position.
+
+        The L-kernel for an HMC move is the Gaussian fitted to the joint distribution of the
+        negated final momentum and the new position, conditioned on the new position.
 
         Args:
             smc_state: The current state of the SMC sampler.
 
         Returns:
-            log_pdf: The forward kernel approximation of the optimal L-kernel.
-
+            The L-kernel log density for each of this process's particles.
         """
-
-        lkernel_pdf = np.zeros(smc_state.num_particles_local)
-
-        # Collect v_new and x_new together into X
         X = np.hstack([-smc_state.momenta, smc_state.positions])
-
-        # Estimate the mean and covariance matrix of X from the particles with finite values
         finite, mu_X, cov_X = self._fit(smc_state, X)
-
-        # Find mean of the joint distribution (p(v_-new, x_new))
-        mu_negvnew, mu_xnew = (
-            mu_X[0 : smc_state.target.dim],
-            mu_X[smc_state.target.dim : 2 * smc_state.target.dim],
+        return self._conditional_logpdf(
+            smc_state, -smc_state.momenta, smc_state.positions, finite, mu_X, cov_X
         )
-
-        # Find covariance matrix of joint distribution (p(-v_new, x_new))
-        (cov_negvnew_negv, cov_negvnew_xnew, cov_xnew_negvnew, cov_xnew_xnew) = (
-            cov_X[0 : smc_state.target.dim, 0 : smc_state.target.dim],
-            cov_X[0 : smc_state.target.dim, smc_state.target.dim : 2 * smc_state.target.dim],
-            cov_X[smc_state.target.dim : 2 * smc_state.target.dim, 0 : smc_state.target.dim],
-            cov_X[
-                smc_state.target.dim : 2 * smc_state.target.dim,
-                smc_state.target.dim : 2 * smc_state.target.dim,
-            ],
-        )
-
-        # Variance of approximately optimal L-kernel
-        cov = cov_negvnew_negv - cov_negvnew_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew
-
-        # Add a ridge, relative to the marginal variances, to avoid singularities
-        cov = add_relative_ridge(cov, cov_negvnew_negv)
-
-        # Define new L-kernel
-        def L_logpdf_vnew(negvnew, x_new):
-
-            # Mean of approximately optimal L-kernel
-            mu = mu_negvnew + cov_negvnew_xnew @ np.linalg.pinv(cov_xnew_xnew) @ (x_new - mu_xnew)
-
-            # Find log pdf
-            logpdf = multivariate_normal.logpdf(negvnew, mu, cov)
-
-            return logpdf
-
-        lkernel_pdf[~finite] = -np.inf
-        for i in np.flatnonzero(finite):
-            lkernel_pdf[i] = L_logpdf_vnew(-smc_state.momenta[i], smc_state.positions[i])
-
-        return lkernel_pdf  # type: ignore
