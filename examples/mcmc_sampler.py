@@ -1,8 +1,13 @@
+import os
+
 import autograd.numpy as np
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 
 from pysmc import MCMCSampler
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 
 class Target:
@@ -36,8 +41,8 @@ def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true
 
 def main():
     # Sampler configuration
-    num_chains = 256  # Number of chains
-    num_steps = 25  # Number of iterations
+    num_chains = 32 if QUICK else 256  # Number of chains
+    num_steps = 3 if QUICK else 25  # Number of iterations
 
     # Specify model
     dim = 5

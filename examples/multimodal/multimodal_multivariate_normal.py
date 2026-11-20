@@ -12,6 +12,8 @@ the importance weights accumulated along the tempering path. The estimate is unb
 varies from run to run: over 12 seeds the RW share was 0.70 +- 0.04 (mean +- SD).
 """
 
+import os
+
 import autograd.numpy as np
 import imageio
 import matplotlib.pyplot as plt
@@ -22,6 +24,9 @@ from autograd.scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
 from pysmc import TemperedSMCSampler
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 sns.set_style("whitegrid")
 
@@ -105,8 +110,8 @@ def plot_samples_gif(states, filename, xlim):
 
 
 def main():
-    num_samples = 2000
-    num_iters = 50
+    num_samples = 64 if QUICK else 2000
+    num_iters = 3 if QUICK else 50
     xlim = 20
 
     dim = 2

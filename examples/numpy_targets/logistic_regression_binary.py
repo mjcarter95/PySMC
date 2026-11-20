@@ -6,12 +6,17 @@ accuracy and saves a scatter plot per method, coloured by whether each point is 
 correctly. Built on work by Andrew Millard and https://beckernick.github.io/logistic-regression-from-scratch/.
 """
 
+import os
+
 import autograd.numpy as np
 import matplotlib.pyplot as plt
 from autograd import elementwise_grad as egrad
 from sklearn.linear_model import LogisticRegression
 
 from pysmc import SMCSampler
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 PRIOR_SD = 10.0
 
@@ -70,8 +75,8 @@ def main():
     plt.savefig("logistic_regression_data.png")
     plt.close()
 
-    num_samples = 256
-    num_iters = 30
+    num_samples = 32 if QUICK else 256
+    num_iters = 3 if QUICK else 30
     proposals = {
         "RW": ("rw", {"cov": 0.05}),
         "NUTS": ("nuts", {"step_size": 0.05}),

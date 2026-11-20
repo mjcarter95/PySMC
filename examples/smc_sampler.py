@@ -1,8 +1,13 @@
+import os
+
 import autograd.numpy as np
 from autograd import elementwise_grad as egrad
 from autograd.scipy import stats as AutoStats
 
 from pysmc import SMCSampler
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 
 class Target:
@@ -42,8 +47,8 @@ def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true
 
 def main():
     # Sampler configuration
-    num_samples = 256  # Number of samples
-    num_steps = 25  # Number of iterations
+    num_samples = 32 if QUICK else 256  # Number of samples
+    num_steps = 3 if QUICK else 25  # Number of iterations
     recycling_scheme = "ess"  # Recycling scheme
     lkernel = "gaussian_approximation"  # Backward kernel
 

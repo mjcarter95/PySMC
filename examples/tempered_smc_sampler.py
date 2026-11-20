@@ -1,8 +1,12 @@
+import os
 from pathlib import Path
 
 import autograd.numpy as np
 
 from pysmc import StanModel, TemperedSMCSampler, load_stan_ground_truth
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 
 def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_sd):
@@ -30,7 +34,7 @@ def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true
 def main():
     # Load ARMA Stan model
     model_name = "arma"
-    model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
+    model_dir = Path(__file__).resolve().parents[1] / "stan_models" / model_name
     model_path = Path.joinpath(model_dir, f"{model_name}.stan")
     model_data_path = Path.joinpath(model_dir, f"{model_name}.json")
     target = StanModel(
@@ -41,8 +45,8 @@ def main():
     # Sampler configuration
     tempering_scheme = "adaptive"
     recycling_scheme = "ess"
-    num_particles = 256
-    num_steps = 15
+    num_particles = 32 if QUICK else 256
+    num_steps = 3 if QUICK else 15
 
     # Sample from target distribution using Random Walk MCMC
     print("Random Walk SMC Sampler")
