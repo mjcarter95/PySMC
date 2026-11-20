@@ -4,21 +4,24 @@ from scipy.stats import multivariate_normal
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.lkernel.base import LKernelBase
 
-# Ridge added to the L-kernel covariance, relative to its average variance, trace(cov) / dim.
+# Ridge added to the L-kernel covariance, relative to the average marginal variance of the
+# variable the L-kernel is a distribution over.
 RELATIVE_RIDGE = 1e-6
 
 
-def add_relative_ridge(cov):
-    """Add ``RELATIVE_RIDGE`` times the average variance to the diagonal of ``cov``.
+def add_relative_ridge(cov, marginal_cov):
+    """Symmetrise ``cov`` and add ``RELATIVE_RIDGE`` times trace(marginal_cov) / dim to it.
 
-    A fixed ridge would be negligible for a target with large variances and would dominate one
-    with tiny variances; scaling it by trace(cov) / dim keeps it small relative to the
-    covariance it regularises.
+    ``cov`` is a conditional covariance, marginal_cov - C pinv(B) C^T. It can be exactly zero
+    (after resampling onto one ancestor, the new momentum is a function of the new position) and
+    rounding in the subtraction leaves errors of either sign on the scale of ``marginal_cov``,
+    so the ridge is scaled by the marginal variances. A fixed ridge would be negligible for a
+    target with large variances and would dominate one with tiny variances.
     """
-    scale = np.trace(cov) / cov.shape[0]
+    scale = np.trace(marginal_cov) / marginal_cov.shape[0]
     if not np.isfinite(scale) or scale <= 0:
         scale = 1.0
-    return cov + RELATIVE_RIDGE * scale * np.eye(cov.shape[0])
+    return 0.5 * (cov + cov.T) + RELATIVE_RIDGE * scale * np.eye(cov.shape[0])
 
 
 class GaussianApproxLKernel(LKernelBase):
@@ -111,8 +114,8 @@ class GaussianApproxLKernel(LKernelBase):
         # Variance of approximately optimal L-kernel
         cov = cov_x_x - cov_x_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_x
 
-        # Add a ridge, relative to the covariance's scale, to avoid singularities
-        cov = add_relative_ridge(cov)
+        # Add a ridge, relative to the marginal variances, to avoid singularities
+        cov = add_relative_ridge(cov, cov_x_x)
 
         # Define new L-kernel
         def L_logpdf_x(x, x_cond):
@@ -173,8 +176,8 @@ class GaussianApproxLKernel(LKernelBase):
         # Variance of approximately optimal L-kernel
         cov = cov_negvnew_negv - cov_negvnew_xnew @ np.linalg.pinv(cov_xnew_xnew) @ cov_xnew_negvnew
 
-        # Add a ridge, relative to the covariance's scale, to avoid singularities
-        cov = add_relative_ridge(cov)
+        # Add a ridge, relative to the marginal variances, to avoid singularities
+        cov = add_relative_ridge(cov, cov_negvnew_negv)
 
         # Define new L-kernel
         def L_logpdf_vnew(negvnew, x_new):

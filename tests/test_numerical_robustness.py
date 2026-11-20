@@ -38,11 +38,44 @@ def moved_state(scale=1.0, seed=0):
 # --- 1. Relative ridge -------------------------------------------------------------------------
 
 
-def test_ridge_is_relative_to_the_average_variance():
+def test_ridge_is_relative_to_the_average_marginal_variance():
     for scale in (1e-8, 1.0, 1e8):
-        cov = scale * np.diag([1.0, 2.0, 3.0])
-        added = add_relative_ridge(cov) - cov
+        marginal = scale * np.diag([1.0, 2.0, 3.0])
+        conditional = 0.1 * marginal
+        added = add_relative_ridge(conditional, marginal) - conditional
         np.testing.assert_allclose(added, RELATIVE_RIDGE * 2.0 * scale * np.eye(3), rtol=1e-6)
+
+
+class ShiftedNormal:
+    """N(m, I) with m = (-4, -2, 0, 2, 4), as in examples/smc_sampler.py: far enough from the
+    N(0, I) initial particles that resampling collapses them onto very few ancestors."""
+
+    dim = 5
+    mean = np.array([-4.0, -2.0, 0.0, 2.0, 4.0])
+
+    def logpdf(self, x, phi=1.0):
+        return -0.5 * np.sum((np.asarray(x) - self.mean) ** 2, axis=-1)
+
+    def logpdfgrad(self, x, phi=1.0):
+        return -(np.asarray(x) - self.mean)
+
+
+@pytest.mark.parametrize("seed", [0, 3, 6, 15, 21])
+def test_l_kernel_works_when_the_particles_share_one_ancestor(seed):
+    # After resampling onto one ancestor, the new momentum is an exact function of the new
+    # position, so the conditional covariance is zero up to rounding of either sign. A ridge
+    # relative to that covariance was ~1e-22 and SciPy rejected the matrix at these seeds
+    # (examples/smc_sampler.py in the CI examples job).
+    sampler = pysmc.SMCSampler(
+        ShiftedNormal(),
+        proposal="hmc",
+        proposal_args={"step_size": 0.2, "num_steps": 3},
+        lkernel="gaussian_approximation",
+        recycling_scheme="ess",
+        seed=seed,
+    )
+    _, stats = sampler.run(32, 3)
+    assert np.all(np.isfinite(stats.mean_estimate))
 
 
 @pytest.mark.parametrize("scale", [1e-4, 1e3])
