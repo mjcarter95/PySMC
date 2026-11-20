@@ -25,6 +25,7 @@ data {
   array[4] real y0;
   array[N_t] int stoi_hat;
   array[N_t] real B_hat;
+  real<lower=0, upper=1> phi; // temperature
 }
 transformed data {
   real t0 = 0;
@@ -52,10 +53,12 @@ model {
   xi ~ cauchy(0, 25);
   delta ~ cauchy(0, 1);
   
-  stoi_hat[1] ~ poisson(y0[1] - y[1, 1]);
+  // Tempered likelihood: log prior + phi * log likelihood. poisson_lupmf drops the same
+  // constants as the original `stoi_hat ~ poisson(...)`, so phi = 1 is unchanged.
+  target += phi * poisson_lupmf(stoi_hat[1] | y0[1] - y[1, 1]);
   for (n in 2 : N_t) 
-    stoi_hat[n] ~ poisson(y[n - 1, 1] - y[n, 1]);
+    target += phi * poisson_lupmf(stoi_hat[n] | y[n - 1, 1] - y[n, 1]);
   
 //  B_hat ~ lognormal(log(col(to_matrix(y), 4)), 0.15);
-  target += lognormal_lpdf(B_hat | log(col(to_matrix(y), 4)), 0.15);
+  target += phi * lognormal_lpdf(B_hat | log(col(to_matrix(y), 4)), 0.15);
 }
