@@ -244,10 +244,9 @@ FIXED_CASES = [
     # With the reverse-proposal L-kernel, single RW runs are noisy and heavy-tailed (per-run SD
     # of the mean ~0.12, not shrinking with N), so many replicates are needed for power.
     Case("rw", False, False, num_particles=1000, num_iters=20, num_replicates=160),
-    # The Gaussian L-kernel is fitted every iteration, so keep this case small; its runs are
-    # low-variance (per-run SD of the mean ~0.03).
+    # The Gaussian L-kernel's runs are low-variance (per-run SD of the mean ~0.03).
     Case(
-        "rw", False, False, num_particles=500, num_iters=10, num_replicates=20, lkernel="gaussian"
+        "rw", False, False, num_particles=1000, num_iters=20, num_replicates=40, lkernel="gaussian"
     ),
     Case("rw", True, False, num_particles=1000, num_iters=20, num_replicates=40),
     Case("hmc", False, False, num_particles=1000, num_iters=20, num_replicates=40),
@@ -255,9 +254,9 @@ FIXED_CASES = [
     Case("hmc", False, False, 1000, 20, 40, metric="diagonal"),
     Case("hmc", True, False, 1000, 20, 40, metric="diagonal"),
     # Recycling: each scheme's recycled mean and variance must match the posterior.
-    Case("rw", False, False, 500, 10, 20, lkernel="gaussian", recycling="ess"),
-    Case("rw", False, False, 500, 10, 20, lkernel="gaussian", recycling="nc"),
-    Case("rw", False, False, 500, 10, 20, lkernel="gaussian", recycling="bnc"),
+    Case("rw", False, False, 1000, 20, 40, lkernel="gaussian", recycling="ess"),
+    Case("rw", False, False, 1000, 20, 40, lkernel="gaussian", recycling="nc"),
+    Case("rw", False, False, 1000, 20, 40, lkernel="gaussian", recycling="bnc"),
     Case("hmc", False, False, 1000, 20, 40, recycling="nc"),
     Case("nuts", False, False, num_particles=400, num_iters=8, num_replicates=20),
     Case("nuts", True, False, num_particles=400, num_iters=8, num_replicates=20),
