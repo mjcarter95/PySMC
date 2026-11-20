@@ -128,7 +128,7 @@ class TemperedSMCSampler:
         smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
 
         # Resample if needed
-        smc_state = self.resample_method.resample_if_required(smc_state)
+        smc_state, _ = self.resample_method.resample_if_required(smc_state)
 
         # Move the particles with a pi_{phi_k}-invariant kernel
         smc_state = self.forward_kernel.propose(smc_state)

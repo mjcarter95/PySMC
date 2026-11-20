@@ -16,6 +16,9 @@ Checks, for each case:
 - the final estimates of the quantities the case estimates reliably are within a tolerance of
   the exact posterior mean, variance and log normalising constant.
 
+It also checks that resampling moves extra per-particle arrays and the log densities with their
+particles, keeps the particle count, and doesn't evaluate the target.
+
 The target is a Gaussian prior N(0, 4 I) times a Gaussian likelihood N(x; mu, I), tempered as
 log prior + phi * log likelihood. Its posterior is N(0.8 mu, 0.8 I).
 """
@@ -177,11 +180,57 @@ def errors(case, executor, seed):
     )
 
 
+def check_resampling(executor, failures):
+    """Resampling under MPI moves extra per-particle arrays with their particles, keeps the
+    particle count, and doesn't evaluate the target."""
+    from mpi4py import MPI
+
+    from pysmc.importance_sampling import normalise_weights
+    from pysmc.resampling import MultinomialResampling
+    from pysmc.state import SMCState
+
+    class Counting(Target):
+        calls = 0
+
+        def logpdf(self, x, phi=1.0):
+            Counting.calls += 1
+            return super().logpdf(x, phi)
+
+    rng = np.random.default_rng(100 + executor.rank)
+    state = SMCState(Counting(), NUM_SAMPLES, executor)
+    n_local = state.num_particles_local
+    state.positions = rng.normal(size=(n_local, DIM))
+    state.momenta = rng.normal(size=(n_local, DIM))
+    state.log_pdfs = state.target.logpdf(state.positions)
+    state.log_pdf_grads = state.target.logpdfgrad(state.positions)
+    state.log_weights = 2.0 * rng.normal(size=n_local)
+    state.normalised_weights, state.log_normalising_constant = normalise_weights(
+        state.log_weights, executor
+    )
+    label = 10.0 * state.positions[:, 0] + 3.0  # a function of each particle's position
+    Counting.calls = 0
+
+    resampler = MultinomialResampling(executor=executor, rng=np.random.default_rng(7))
+    state, (label,) = resampler.resample(state, label)
+
+    if Counting.calls:
+        failures.append("resampling: the target was evaluated")
+    if state.positions.shape != (n_local, DIM) or label.shape != (n_local,):
+        failures.append("resampling: shapes changed")
+    if not np.array_equal(label, 10.0 * state.positions[:, 0] + 3.0):
+        failures.append("resampling: an extra array did not move with its particles")
+    if not np.array_equal(state.log_pdfs, Target().logpdf(state.positions)):
+        failures.append("resampling: log densities did not move with their particles")
+    if MPI.COMM_WORLD.allreduce(len(state.positions)) != NUM_SAMPLES:
+        failures.append("resampling: the particle count changed")
+
+
 def check(executor):
     from mpi4py import MPI
 
     comm = MPI.COMM_WORLD
     failures = []
+    check_resampling(executor, failures)
     for case in CASES:
         state, stats, (mean_err, var_err, log_z_err) = errors(case, executor, seed=1)
 

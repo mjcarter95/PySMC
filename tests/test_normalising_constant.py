@@ -5,11 +5,9 @@ import pytest
 from scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
-from pysmc.adaption.parallel_windowed_adaption import StepSizeAdaption
 from pysmc.importance_sampling import normalise_weights
 from pysmc.initialise.gaussian import GaussianInitialiser
 from pysmc.initialise.tempered import TemperedInitialiser
-from pysmc.proposal.nuts import UnadjustedNUTSProposal
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.state import SMCState
 from pysmc.tempering import LinearTempering
@@ -62,20 +60,19 @@ def weighted_state(num_particles=64, seed=0):
 
 
 def resample_with_multinomial(state):
-    return MultinomialResampling(rng=np.random.default_rng(1))._resample(state)
-
-
-def resample_with_step_size_adaption(state):
-    target = state.target
-    proposal = UnadjustedNUTSProposal(target, 0.5)
-    proposal.step_size = np.full(state.num_particles, 0.5)
-    adaption = StepSizeAdaption(target, proposal, None, rng=np.random.default_rng(1))
-    zeros = np.zeros(state.num_particles)
-    state, _, _ = adaption.resample_epsilon(state, zeros, zeros.copy())
+    state, _ = MultinomialResampling(rng=np.random.default_rng(1)).resample(state)
     return state
 
 
-@pytest.mark.parametrize("resample", [resample_with_multinomial, resample_with_step_size_adaption])
+def resample_with_step_size_state(state):
+    # As in the adaptive sampler's warm-up: each particle's step size, Hbar and mu move with it.
+    step_size, zeros = np.full(state.num_particles, 0.5), np.zeros(state.num_particles)
+    resampler = MultinomialResampling(rng=np.random.default_rng(1))
+    state, _ = resampler.resample(state, step_size, zeros, zeros.copy())
+    return state
+
+
+@pytest.mark.parametrize("resample", [resample_with_multinomial, resample_with_step_size_state])
 def test_resampling_keeps_the_normalising_constant_estimate(resample):
     state = weighted_state()
     log_z = state.log_normalising_constant
