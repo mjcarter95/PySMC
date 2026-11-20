@@ -102,3 +102,65 @@ def test_warm_up_progress_bar_is_shown_only_when_verbose(capsys):
     pysmc.AdaptiveSMCSampler(Normal(2), seed=0).run(16, 2, verbose=True)
     err = capsys.readouterr().err
     assert "Warmup Phase 5" in err and "Sampling" in err
+
+
+# --- Targets without a gradient work with the random walk ----------------------------------------
+
+
+class LogpdfOnly:
+    """A target with no logpdfgrad."""
+
+    dim = 2
+
+    def logpdf(self, x, phi=1.0):
+        return -0.5 * phi * np.sum(np.asarray(x) ** 2, axis=-1)
+
+
+RANDOM_WALK_SAMPLERS = {
+    "smc": lambda t: pysmc.SMCSampler(t, seed=0),
+    "smc-gaussian-lkernel-bnc": lambda t: pysmc.SMCSampler(
+        t, lkernel="gaussian_approximation", recycling_scheme="bnc", seed=0
+    ),
+    "mcmc": lambda t: pysmc.MCMCSampler(t, seed=0),
+    "tempered-linear": lambda t: pysmc.TemperedSMCSampler(t, seed=0),
+    "tempered-adaptive": lambda t: pysmc.TemperedSMCSampler(
+        t, tempering_scheme="adaptive", recycling_scheme="nc", seed=0
+    ),
+}
+
+
+@pytest.mark.parametrize("name", RANDOM_WALK_SAMPLERS)
+def test_random_walk_samplers_run_without_logpdfgrad(name):
+    state, stats = RANDOM_WALK_SAMPLERS[name](LogpdfOnly()).run(32, 3)
+    assert np.all(np.isfinite(stats.mean_estimate))
+    assert not state.gradients and np.all(np.isnan(state.log_pdf_grads))
+
+
+@pytest.mark.parametrize("name", RANDOM_WALK_SAMPLERS)
+def test_random_walk_never_evaluates_the_gradient(name):
+    # Gradients were computed after every move and thrown away; on a Stan model that doubled
+    # the cost of each RW iteration.
+    class CountingNormal(Normal):
+        calls = 0
+
+        def logpdfgrad(self, x, phi=1.0):
+            CountingNormal.calls += 1
+            return super().logpdfgrad(x, phi)
+
+    RANDOM_WALK_SAMPLERS[name](CountingNormal(2)).run(32, 3)
+    assert CountingNormal.calls == 0
+
+
+@pytest.mark.parametrize("proposal", ["hmc", "nuts"])
+def test_gradient_proposals_need_logpdfgrad(proposal):
+    with pytest.raises(TypeError, match="needs the gradient of the target's log density"):
+        pysmc.SMCSampler(LogpdfOnly(), proposal=proposal)
+    with pytest.raises(TypeError, match="UnadjustedNUTSProposal needs the gradient"):
+        pysmc.AdaptiveSMCSampler(LogpdfOnly())
+
+
+@pytest.mark.parametrize("proposal", ["hmc", "nuts"])
+def test_gradient_proposals_still_keep_gradients(proposal):
+    state, _ = pysmc.SMCSampler(Normal(2), proposal=proposal, seed=0).run(16, 2)
+    assert state.gradients
+    np.testing.assert_allclose(state.log_pdf_grads, -state.positions)

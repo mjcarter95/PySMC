@@ -125,7 +125,7 @@ class TemperedSMCSampler:
 
         # The move below targets pi_{phi_k}, so evaluate the particles at that temperature
         smc_state.log_pdfs = self.target.logpdf(smc_state.positions, phi=smc_state.phi)
-        smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
+        smc_state.log_pdf_grads = smc_state.log_pdf_grads_at(smc_state.positions)
 
         # Resample if needed
         smc_state, _ = self.resample_method.resample_if_required(smc_state)

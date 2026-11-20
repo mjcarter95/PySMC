@@ -15,8 +15,10 @@ class TemperedInitialiser(InitialiserBase):
         tempering: Tempering scheme of the sampler. Defaults to linear tempering.
     """
 
-    def __init__(self, target, distribution=None, executor=None, rng=None, *, tempering=None):
-        super().__init__(target, distribution, executor, rng)
+    def __init__(
+        self, target, distribution=None, executor=None, rng=None, *, tempering=None, gradients=True
+    ):
+        super().__init__(target, distribution, executor, rng, gradients=gradients)
         if tempering is None:
             tempering = LinearTempering()
         self.tempering = tempering

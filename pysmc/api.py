@@ -275,7 +275,11 @@ class MCMCSampler(SamplerBase):
         self.lkernel = AsymptoticLKernel()
         self.recycling = NoRecycling(executor=self.executor)
         self.initialiser = UniformInitialiser(
-            target, initial_distribution, executor=self.executor, rng=self.rng
+            target,
+            initial_distribution,
+            executor=self.executor,
+            rng=self.rng,
+            gradients=self.forward_kernel.uses_gradients,
         )
         self.engine = SMCS(
             target=target,
@@ -327,7 +331,11 @@ class SMCSampler(SamplerBase):
         self.lkernel = create_lkernel(lkernel, self.forward_kernel, self.executor)
         self.recycling = create_recycling(recycling_scheme, self.executor, self.forward_kernel)
         self.initialiser = GaussianInitialiser(
-            target, initial_distribution, executor=self.executor, rng=self.rng
+            target,
+            initial_distribution,
+            executor=self.executor,
+            rng=self.rng,
+            gradients=self.forward_kernel.uses_gradients,
         )
         self.engine = SMCS(
             target=target,
@@ -379,7 +387,11 @@ class AdaptiveSMCSampler(SamplerBase):
         self.lkernel = create_lkernel(lkernel, self.forward_kernel, self.executor)
         self.recycling = create_recycling(recycling_scheme, self.executor, self.forward_kernel)
         self.initialiser = GaussianInitialiser(
-            target, initial_distribution, executor=self.executor, rng=self.rng
+            target,
+            initial_distribution,
+            executor=self.executor,
+            rng=self.rng,
+            gradients=self.forward_kernel.uses_gradients,
         )
         self.adaption = ParallelWindowedAdaption(
             target,
@@ -478,6 +490,7 @@ class TemperedSMCSampler(SamplerBase):
             executor=self.executor,
             rng=self.rng,
             tempering=self.tempering,
+            gradients=self.forward_kernel.uses_gradients,
         )
         self.engine = TemperedSMCS(
             target=target,

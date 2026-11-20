@@ -40,9 +40,14 @@ class SMCState:
     ``phi = 1``. The weight update relies on this: when ``phi == phi_old`` the asymptotic
     L-kernel leaves the weights unchanged. Only the tempered sampler moves ``phi`` from its
     first temperature up to 1.
+
+    **Gradients.** With ``gradients=True`` (the default) the state keeps the gradient of the log
+    density at every particle in ``log_pdf_grads``. Only gradient-based proposals (HMC, NUTS)
+    need it; with ``gradients=False``, as the samplers use for the random walk, the target's
+    ``logpdfgrad`` is never called (it need not exist) and ``log_pdf_grads`` is NaN.
     """
 
-    def __init__(self, target, num_particles, executor=None):
+    def __init__(self, target, num_particles, executor=None, gradients=True):
         if executor is None:
             executor = SequentialExecutor()
         check_num_particles(num_particles, executor)
@@ -51,6 +56,7 @@ class SMCState:
         self.num_iters = 0
         self.executor = executor
         self.num_particles_local = self.num_particles // self.executor.num_procs
+        self.gradients = gradients
 
         # Current state
         self.k = 0
@@ -59,7 +65,7 @@ class SMCState:
         self.positions = np.empty((self.num_particles_local, target.dim))
         self.momenta = np.empty((self.num_particles_local, target.dim))
         self.log_pdfs = np.empty(self.num_particles_local)
-        self.log_pdf_grads = np.empty((self.num_particles_local, target.dim))
+        self.log_pdf_grads = self._no_gradients()
         self.log_weights = np.empty(self.num_particles_local)
         self.log_normalising_constant = 0.0
         self.normalised_weights = np.empty(self.num_particles_local)
@@ -69,7 +75,7 @@ class SMCState:
         self.positions_old = np.empty((self.num_particles_local, target.dim))
         self.momenta_old = np.empty((self.num_particles_local, target.dim))
         self.log_pdfs_old = np.empty(self.num_particles_local)
-        self.log_pdf_grads_old = np.empty((self.num_particles_local, target.dim))
+        self.log_pdf_grads_old = self._no_gradients()
         self.normalised_weights_old = np.empty(self.num_particles_local)
 
         # Diagnostics of the latest iteration. The proposal sets ``acceptance_rate``, the
@@ -91,7 +97,17 @@ class SMCState:
         self.log_pdfs_old = self.log_pdfs
         self.log_pdfs = self.target.logpdf(positions, phi=self.phi)
         self.log_pdf_grads_old = self.log_pdf_grads
-        self.log_pdf_grads = self.target.logpdfgrad(positions, phi=self.phi)
+        self.log_pdf_grads = self.log_pdf_grads_at(positions)
+
+    def log_pdf_grads_at(self, positions):
+        """Gradients of the log density at ``positions``, or NaN if the state keeps none."""
+        if not self.gradients:
+            return self._no_gradients(len(positions))
+        return self.target.logpdfgrad(positions, phi=self.phi)
+
+    def _no_gradients(self, num=None):
+        num = self.num_particles_local if num is None else num
+        return np.full((num, self.target.dim), np.nan)
 
     def update_weights(self, log_weights, log_normalising_constant, normalised_weights):
         self.log_weights = log_weights

@@ -9,6 +9,10 @@ class TargetBase:
     points, at a temperature ``phi`` in [0, 1]. ``phi = 1`` is the full target, the default,
     which the fixed-target samplers always use.
 
+    ``logpdfgrad`` is only needed by gradient-based proposals (HMC and NUTS, including the
+    adaptive sampler). The random walk never evaluates it, so a target used only with the
+    random walk can leave it out.
+
     **Tempering.** The tempered sampler moves through a sequence of targets pi_phi from phi = 0
     to phi = 1. The standard form, which :class:`~pysmc.tempering.AdaptiveTempering` assumes, is
 

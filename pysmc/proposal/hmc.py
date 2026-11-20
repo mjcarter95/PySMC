@@ -1,6 +1,6 @@
 import autograd.numpy as np
 
-from pysmc.proposal.base import ProposalBase
+from pysmc.proposal.base import ProposalBase, require_gradients
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import check_inv_metric, draw_rows, gaussian_momentum, hmc_accept_reject
 
@@ -32,6 +32,8 @@ class UnadjustedHMCProposal(ProposalBase):
         integrator: Leapfrog integrator using M^-1.
     """
 
+    uses_gradients = True
+
     def __init__(
         self,
         target,
@@ -41,6 +43,7 @@ class UnadjustedHMCProposal(ProposalBase):
         inv_metric=None,
         rng=None,
     ):
+        require_gradients(target, type(self).__name__)
         if rng is None:
             rng = np.random.default_rng()
         self.target = target

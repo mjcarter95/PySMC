@@ -1,6 +1,6 @@
 import autograd.numpy as np
 
-from pysmc.proposal.base import ProposalBase
+from pysmc.proposal.base import ProposalBase, require_gradients
 from pysmc.proposal.utils import check_inv_metric, draw_rows, gaussian_momentum
 
 MAX_TREE_DEPTH = 10
@@ -32,6 +32,8 @@ class UnadjustedNUTSProposal(ProposalBase):
         momentum_proposal: Momentum distribution N(0, M), set from ``inv_metric``.
     """
 
+    uses_gradients = True
+
     def __init__(
         self,
         target,
@@ -40,6 +42,7 @@ class UnadjustedNUTSProposal(ProposalBase):
         inv_metric=None,
         rng=None,
     ):
+        require_gradients(target, type(self).__name__)
         if rng is None:
             rng = np.random.default_rng()
         self.target = target
