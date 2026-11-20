@@ -69,7 +69,11 @@ include = ["/pysmc", "/tests", "/README.md", "/LICENSE"]
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "-m", "not examples and not mpi"]
+markers = [
+    "examples: smoke-run the scripts in examples/ (opt in with -m examples)",
+    "mpi: run the samplers on two MPI ranks under mpirun (opt in with -m mpi)",
+]
 filterwarnings = [
     "ignore:BridgeStan is not installed:UserWarning",
     "ignore:SMCComponents is not installed:UserWarning",
