@@ -37,7 +37,8 @@ class UniformInitialiser(InitialiserBase):
         smc_state.positions = self._draw(smc_state)
         smc_state.momenta = np.zeros_like(smc_state.positions)
         smc_state.log_pdfs = self.target.logpdf(smc_state.positions)
-        smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions)
+        if self.gradients:
+            smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions)
         smc_state.log_weights = np.full(smc_state.num_particles_local, -np.log(num_particles))
         smc_state.log_normalising_constant = 0.0
         smc_state.normalised_weights = np.ones(smc_state.num_particles_local) / num_particles

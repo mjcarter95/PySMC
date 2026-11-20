@@ -2,6 +2,17 @@ import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
 
+def draw_rows(distribution, num, dim, rng=None):
+    """Draw ``num`` samples of a ``dim``-dimensional distribution as a ``(num, dim)`` array.
+
+    SciPy's frozen multivariate distributions return shape ``(num,)`` when ``dim == 1`` and
+    ``(dim,)`` when ``num == 1``; this always returns one row per sample. With ``rng=None`` the
+    distribution draws from its own generator (its ``seed``).
+    """
+    kwargs = {} if rng is None else {"random_state": rng}
+    return np.reshape(distribution.rvs(num, **kwargs), (num, dim))
+
+
 def check_inv_metric(inv_metric, dim):
     """Validate a diagonal inverse metric M^-1 and return it as a float array.
 

@@ -2,7 +2,7 @@ import autograd.numpy as np
 from scipy.stats import multivariate_normal
 
 from pysmc.proposal.base import ProposalBase
-from pysmc.proposal.utils import rw_accept_reject
+from pysmc.proposal.utils import draw_rows, rw_accept_reject
 from pysmc.state import SMCState
 
 
@@ -52,11 +52,7 @@ class UnadjustedRWProposal(ProposalBase):
         return smc_state
 
     def rvs(self, N, x_cond):
-        rnd_values = self._dist.rvs(N)
-        if self.target.dim == 1:
-            rnd_values = rnd_values[:, np.newaxis]
-
-        return x_cond + rnd_values
+        return x_cond + draw_rows(self._dist, N, self.target.dim)
 
     def logpdf(self, smc_state):
         """

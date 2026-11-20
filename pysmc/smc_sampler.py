@@ -15,6 +15,18 @@ def mean_acceptance(smc_state, executor):
     return executor.sum(np.sum(smc_state.acceptance_rate)) / smc_state.num_particles
 
 
+def _per_iteration(name, doc):
+    """A statistic with one entry per iteration, stored in a buffer that grows by doubling."""
+
+    def get(self):
+        return self._buffers[name][: self.K]
+
+    def set(self, value):
+        self._buffers[name] = np.array(value, copy=True)
+
+    return property(get, set, doc=doc)
+
+
 class SMCStatistics:
     """Per-iteration estimates and diagnostics of an SMC run.
 
@@ -24,43 +36,68 @@ class SMCStatistics:
     are always taken. ``resampled[k]`` is whether the particles were resampled since the
     previous iteration's estimates. ``states`` is the list of per-iteration states when the run
     recorded them (``record_states=True``), and None otherwise.
+
+    The per-iteration arrays live in buffers that double in size when full, so recording K
+    iterations costs O(K) rather than the O(K^2) of growing an array every iteration; the number
+    of iterations isn't known in advance (the adaptive warm-up adds its own). Each attribute
+    returns the first ``K`` entries, as a view of its buffer.
     """
 
-    def __init__(self, N, dim, executor):
+    mean_estimate = _per_iteration("mean_estimate", "Mean estimate at each iteration, (K, dim).")
+    variance_estimate = _per_iteration(
+        "variance_estimate", "Variance estimate at each iteration, (K, dim)."
+    )
+    log_normalising_constant = _per_iteration(
+        "log_normalising_constant", "Estimate of log Z at each iteration, (K,)."
+    )
+    resampled = _per_iteration("resampled", "Whether the particles were resampled, (K,).")
+    ess = _per_iteration("ess", "Effective sample size at each iteration, (K,).")
+    recycling_constants = _per_iteration(
+        "recycling_constants", "Recycling constant of each iteration, (K,)."
+    )
+    acceptance_rate = _per_iteration(
+        "acceptance_rate", "Mean acceptance probability at each iteration, (K,)."
+    )
+
+    def __init__(self, N, dim, executor, capacity=64):
         self.N = N
         self.K = 0
         self.dim = dim
         self.executor = executor
-        self.mean_estimate = np.zeros((0, dim))
+        self._buffers = {
+            "mean_estimate": np.zeros((capacity, dim)),
+            "variance_estimate": np.zeros((capacity, dim)),
+            "log_normalising_constant": np.zeros(capacity),
+            "resampled": np.zeros(capacity, dtype=bool),
+            "ess": np.zeros(capacity),
+            "recycling_constants": np.zeros(capacity),
+            "acceptance_rate": np.zeros(capacity),
+        }
         self.recycled_mean_estimate = np.zeros((0, dim))
-        self.variance_estimate = np.zeros((0, dim))
         self.recycled_variance_estimate = np.zeros((0, dim))
-        self.log_normalising_constant = np.zeros(0)
-        self.resampled = np.zeros(0, dtype=bool)
-        self.ess = np.zeros(0)
-        self.recycling_constants = np.zeros(0)
-        self.acceptance_rate = np.zeros(0)
         self.states = None
         self.run_time = None
+
+    def _make_room(self):
+        """Double every buffer that is full."""
+        for name, buffer in self._buffers.items():
+            if len(buffer) <= self.K:
+                grown = np.zeros((max(2 * len(buffer), 1), *buffer.shape[1:]), buffer.dtype)
+                grown[: len(buffer)] = buffer
+                self._buffers[name] = grown
 
     def update(self, smc_state):
         mean, variance = estimate_moments(smc_state, self.executor)
 
-        self.mean_estimate = np.concatenate([self.mean_estimate, mean[np.newaxis, :]], axis=0)
-        self.variance_estimate = np.concatenate(
-            [self.variance_estimate, variance[np.newaxis, :]], axis=0
-        )
-        self.ess = np.concatenate([self.ess, [smc_state.ess]])
-        self.log_normalising_constant = np.concatenate(
-            [self.log_normalising_constant, [smc_state.log_normalising_constant]]
-        )
-        self.recycling_constants = np.concatenate(
-            [self.recycling_constants, [smc_state.recycling_constant]]
-        )
-        self.acceptance_rate = np.concatenate(
-            [self.acceptance_rate, [mean_acceptance(smc_state, self.executor)]]
-        )
-        self.resampled = np.concatenate([self.resampled, [smc_state.resampled]])
+        self._make_room()
+        k, buffers = self.K, self._buffers
+        buffers["mean_estimate"][k] = mean
+        buffers["variance_estimate"][k] = variance
+        buffers["ess"][k] = smc_state.ess
+        buffers["log_normalising_constant"][k] = smc_state.log_normalising_constant
+        buffers["recycling_constants"][k] = smc_state.recycling_constant
+        buffers["acceptance_rate"][k] = mean_acceptance(smc_state, self.executor)
+        buffers["resampled"][k] = smc_state.resampled
         self.K += 1
 
 

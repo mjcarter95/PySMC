@@ -19,12 +19,14 @@ class InitialiserBase(ABC):
             the draws also need ``logpdf(x)``. Defaults to :meth:`default_distribution`.
         executor: Executor the sampler runs on. Defaults to a single process.
         rng: Random number generator for the draws.
+        gradients: Whether the state keeps the gradients of the log density (see
+            :class:`~pysmc.state.SMCState`). The samplers pass ``proposal.uses_gradients``.
     """
 
     #: Whether :meth:`init` needs ``distribution.logpdf`` to weight the draws.
     requires_logpdf = True
 
-    def __init__(self, target, distribution=None, executor=None, rng=None):
+    def __init__(self, target, distribution=None, executor=None, rng=None, *, gradients=True):
         if executor is None:
             executor = SequentialExecutor()
         if rng is None:
@@ -36,6 +38,7 @@ class InitialiserBase(ABC):
         self.distribution = distribution
         self.executor = executor
         self.rng = rng
+        self.gradients = gradients
 
     def default_distribution(self, target):
         """N(0, I) in the target's dimension."""
@@ -46,7 +49,7 @@ class InitialiserBase(ABC):
         """Return the initial state of a run of ``num_iters`` iterations with ``num_particles``."""
 
     def _new_state(self, num_particles, num_iters):
-        smc_state = SMCState(self.target, num_particles, self.executor)
+        smc_state = SMCState(self.target, num_particles, self.executor, gradients=self.gradients)
         smc_state.num_iters = num_iters
         return smc_state
 
@@ -71,7 +74,8 @@ class InitialiserBase(ABC):
         tempered = {} if phi is None else {"phi": phi}
         smc_state.momenta = np.zeros_like(smc_state.positions)
         smc_state.log_pdfs = self.target.logpdf(smc_state.positions, **tempered)
-        smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions, **tempered)
+        if self.gradients:
+            smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions, **tempered)
         smc_state.log_weights = (
             smc_state.log_pdfs
             - np.reshape(self.distribution.logpdf(smc_state.positions), -1)
