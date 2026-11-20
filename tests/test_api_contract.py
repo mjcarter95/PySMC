@@ -9,6 +9,7 @@ from scipy.stats import multivariate_normal
 
 import pysmc
 from pysmc.api import SamplerBase, create_lkernel, create_tempering
+from pysmc.executor.base import ExecutorBase
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.lkernel import AsymptoticLKernel
 from pysmc.smc_sampler import SMCStatistics
@@ -36,14 +37,18 @@ class WidePrior:
 
 
 class FakeExecutor(SequentialExecutor):
-    """Pretends to be one of ``num_procs`` processes, each holding identical particles."""
+    """Pretends to be one of ``num_procs`` processes, each holding identical particles.
+
+    Like ``MPIExecutor``, ``sum`` adds its argument elementwise across the processes, so the
+    caller must sum over its own particles first.
+    """
 
     def __init__(self, num_procs):
         super().__init__()
         self.num_procs = num_procs
 
     def sum(self, x):
-        return self.num_procs * np.sum(x)
+        return self.num_procs * x
 
     def logsumexp(self, x):
         return np.log(self.num_procs) + logsumexp(x)
@@ -268,3 +273,23 @@ def test_adaptive_tempering_computes_the_ess_over_all_processes():
 def test_linear_tempering_takes_an_executor():
     executor = FakeExecutor(2)
     assert LinearTempering(executor=executor).executor is executor
+
+
+def test_adaptive_tempering_takes_rank_zeros_temperature():
+    class RankZeroSays(FakeExecutor):
+        def bcast(self, x):
+            return 0.125
+
+    target = WidePrior()
+    state = SMCState(target, 64, RankZeroSays(2))
+    state.positions, state.phi = 3.0 * np.random.default_rng(0).normal(size=(32, DIM)), 0.0
+    assert AdaptiveTempering(executor=state.executor).calculate_phi(state).phi == 0.125
+
+
+def test_tempered_sampler_accepts_a_parallel_executor():
+    # It used to reject anything but SequentialExecutor.
+    class ParallelLike(ExecutorBase):
+        num_procs, rank = 2, 0
+
+    sampler = pysmc.TemperedSMCSampler(WidePrior(), executor=ParallelLike(), seed=0)
+    assert sampler.engine.executor is sampler.executor
