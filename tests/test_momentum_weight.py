@@ -169,11 +169,13 @@ def test_hmc_proposal_passes_its_metric_to_accept_reject(monkeypatch):
 
 
 def assert_momentum_is_paired(proposal, inv_metric):
+    # cov_object.covariance, not .cov: frozen multivariate_normal has no .cov before SciPy 1.11.
+    momentum_cov = proposal.momentum_proposal.cov_object.covariance
     np.testing.assert_allclose(proposal.inv_metric, inv_metric)
-    np.testing.assert_allclose(proposal.momentum_proposal.cov, np.diag(1 / inv_metric))
+    np.testing.assert_allclose(momentum_cov, np.diag(1 / inv_metric))
     if hasattr(proposal, "integrator"):
         np.testing.assert_allclose(
-            proposal.momentum_proposal.cov, np.linalg.inv(proposal.integrator.inverse_mass_matrix)
+            momentum_cov, np.linalg.inv(proposal.integrator.inverse_mass_matrix)
         )
 
 

@@ -13,9 +13,14 @@ For reference, the script also prints the exact posterior mean, computed on a gr
 Kalman filter's exact log-likelihood.
 """
 
+import os
+
 import numpy as np
 
 from pysmc import SMCSampler
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 TRUE_F = 0.8
 TRUE_LOG_SD = float(np.log(0.5))
@@ -114,7 +119,7 @@ def grid_posterior_mean(y):
 def main():
     rng = np.random.default_rng(0)
     y = simulate(100, TRUE_F, np.exp(TRUE_LOG_SD), rng)
-    target = SMCSquaredTarget(y, num_pf_particles=200, rng=rng)
+    target = SMCSquaredTarget(y, num_pf_particles=20 if QUICK else 200, rng=rng)
 
     sampler = SMCSampler(
         target,
@@ -124,7 +129,7 @@ def main():
         recycling_scheme="ess",
         seed=1,
     )
-    _, stats = sampler.run(128, 15, verbose=True)
+    _, stats = sampler.run(32 if QUICK else 128, 3 if QUICK else 15, verbose=True)
 
     print(f"Finished sampling in {stats.run_time:.1f} seconds")
     print(f"True parameters (F, log measurement SD):  {[TRUE_F, round(TRUE_LOG_SD, 3)]}")

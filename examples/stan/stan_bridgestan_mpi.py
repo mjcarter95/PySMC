@@ -16,6 +16,7 @@ covariance ("rw_cov"), the HMC/NUTS step size ("step_size") and number of HMC st
 """
 
 import json
+import os
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -24,11 +25,16 @@ import numpy as np
 from pysmc import SMCSampler, StanModel, load_stan_ground_truth
 from pysmc.executor.mpi import MPIExecutor
 
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
+
 MODEL_NAME = "arma"
 PROPOSALS = ["rw", "hmc", "nuts"]
 LKERNELS = {"Gaussian approximation": "gaussian_approximation", "Forward": "reverse_proposal"}
-NUM_SAMPLES = 2**8
-NUM_ITERS = 50
+# 64 is the smallest quick size that works: with 32 particles, HMC with the Gaussian L-kernel
+# gives NaN weights on this model.
+NUM_SAMPLES = 64 if QUICK else 2**8
+NUM_ITERS = 3 if QUICK else 50
 SEED = 32
 
 
@@ -84,7 +90,7 @@ def plot_rmse(results, truth, key, title, filename, transform):
 def main():
     executor = MPIExecutor()
 
-    model_dir = Path.cwd().parent / "stan_models" / MODEL_NAME
+    model_dir = Path(__file__).resolve().parents[2] / "stan_models" / MODEL_NAME
     data_path = model_dir / f"{MODEL_NAME}.json"
     target = StanModel(
         model_name=MODEL_NAME,

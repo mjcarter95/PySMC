@@ -6,10 +6,15 @@ so that every x gives a valid variance. With a flat prior, the posterior concent
 sample mean and sample variance of the data.
 """
 
+import os
+
 import autograd.numpy as np
 from autograd import elementwise_grad as egrad
 
 from pysmc import SMCSampler
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 
 class Target:
@@ -41,8 +46,8 @@ class Target:
 
 
 def main():
-    num_samples = 2**9
-    num_iters = 50
+    num_samples = 32 if QUICK else 2**9
+    num_iters = 3 if QUICK else 50
     rng = np.random.default_rng(0)
     target = Target(mean=np.array([-4.0, -2.0, 0.0, 2.0, 4.0]), variance=np.ones(5), rng=rng)
     split = target.num_params

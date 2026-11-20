@@ -10,6 +10,8 @@ temperature schedule. Once the modes separate, no particle can cross between the
 estimated shares vary from run to run.
 """
 
+import os
+
 import autograd.numpy as np
 import imageio
 import matplotlib.pyplot as plt
@@ -19,6 +21,9 @@ from autograd.scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
 from pysmc import TemperedSMCSampler
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 
 class Target:
@@ -106,8 +111,8 @@ def plot_particles_gif(target, states, stats, filename, xlim=15):
 
 
 def main():
-    num_samples = 2000
-    num_iters = 25
+    num_samples = 64 if QUICK else 2000
+    num_iters = 3 if QUICK else 25
     target = Target(prior_cov=100 * np.eye(2))
     np.set_printoptions(precision=3, suppress=True)
     print(f"Exact posterior share of each mode: {exact_mode_shares(target)}\n")

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import autograd.numpy as np
@@ -5,6 +6,9 @@ import matplotlib.pyplot as plt
 
 from pysmc import AdaptiveSMCSampler, StanModel, load_stan_ground_truth
 from pysmc.executor.sequential import SequentialExecutor
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 
 def sample_and_estimate(target, sampler, num_samples, num_steps, true_mean, true_sd, executor):
@@ -70,7 +74,7 @@ def main():
 
     # Load Stan model
     model_name = "arma"
-    model_dir = Path.joinpath(Path.cwd().parent, "stan_models", model_name)
+    model_dir = Path(__file__).resolve().parents[1] / "stan_models" / model_name
     model_path = Path.joinpath(model_dir, f"{model_name}.stan")
     model_data_path = Path.joinpath(model_dir, f"{model_name}.json")
     target = StanModel(
@@ -82,8 +86,8 @@ def main():
     true_mean, true_sd = load_stan_ground_truth(Path.joinpath(model_dir, f"{model_name}.params"))
 
     # Sampler configuration
-    num_samples = 512  # Number of samples
-    num_steps = 25  # Number of iterations
+    num_samples = 32 if QUICK else 512  # Number of samples
+    num_steps = 3 if QUICK else 25  # Number of iterations
     recycling_scheme = "none"
 
     # Sample from target distribution using an adaptive SMC sampler with NUTS proposal

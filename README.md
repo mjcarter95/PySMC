@@ -40,6 +40,16 @@ ruff format .
 ruff check .
 ```
 
+The tests run with pytest. Two opt-in groups are left out of the default run:
+
+```
+python -m pytest                # unit and correctness tests
+python -m pytest -m examples    # smoke-run every script in examples/ at a tiny size
+python -m pytest -m mpi         # run the samplers on 2 and 4 MPI ranks (needs mpi4py and mpiexec)
+```
+
+Examples whose optional dependencies aren't installed are skipped. To run one example at smoke-test size by hand, set `PYSMC_EXAMPLE_QUICK=1`.
+
 **NOTE**:
 - The [BridgeStan](https://github.com/roualdes/bridgestan) Pythonic interface to Stan must be installed in order to sample from Stan models.
 - MPI must be installed on your system to run in parallel. Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module. If this module is not installed, resampling will occur centrally on rank zero.

@@ -17,6 +17,7 @@ script from the examples/ directory, or one level below the repository root.
 """
 
 import json
+import os
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -24,15 +25,18 @@ import numpy as np
 
 from pysmc import SMCSampler, StanModel, TemperedSMCSampler, load_stan_ground_truth
 
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
+
 MODEL_NAME = "arma"
 PROPOSALS = ["rw", "hmc", "nuts"]
-NUM_SAMPLES = 2**8
-NUM_ITERS = 50
+NUM_SAMPLES = 32 if QUICK else 2**8
+NUM_ITERS = 3 if QUICK else 50
 SEED = 10
 
 
 def load_model(model_name):
-    model_dir = Path.cwd().parent / "stan_models" / model_name
+    model_dir = Path(__file__).resolve().parents[2] / "stan_models" / model_name
     model_path = model_dir / f"{model_name}.stan"
     if not model_path.exists():
         raise FileNotFoundError(f"Stan model {model_name} not found in {model_dir}.")

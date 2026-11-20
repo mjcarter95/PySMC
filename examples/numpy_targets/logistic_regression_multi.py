@@ -9,6 +9,8 @@ moves one particle at a time, so it takes several minutes. See logistic_regressi
 for NUTS on a logistic regression.
 """
 
+import os
+
 import autograd.numpy as np
 from autograd import elementwise_grad as egrad
 from autograd.scipy.special import logsumexp
@@ -17,6 +19,9 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
 
 from pysmc import SMCSampler
+
+# PYSMC_EXAMPLE_QUICK=1 runs a tiny version of this example (smoke test: tests/test_examples.py).
+QUICK = os.environ.get("PYSMC_EXAMPLE_QUICK") == "1"
 
 PRIOR_SD = 5.0
 
@@ -58,8 +63,8 @@ def main():
     print(f"Training set: {X_train.shape}, test set: {X_test.shape}")
     model = LogisticRegressionModel(X_train, y_train, num_classes=3)
 
-    num_samples = 128
-    num_iters = 25
+    num_samples = 32 if QUICK else 128
+    num_iters = 3 if QUICK else 25
     proposals = {
         "RW": ("rw", {"cov": 0.05}),
         "HMC": ("hmc", {"step_size": 0.05, "num_steps": 5}),

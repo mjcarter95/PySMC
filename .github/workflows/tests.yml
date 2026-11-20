@@ -48,3 +48,81 @@ jobs:
 
       - name: Run tests
         run: python -m pytest tests -v
+
+  test-lowest:
+    name: Python 3.10 (lowest dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - uses: astral-sh/setup-uv@v6
+
+      # lowest-direct installs the lowest version that pyproject.toml allows for each direct
+      # dependency. pytest needs its own lower bound here, or it would resolve to pytest 1.x.
+      - name: Install package with the lowest supported dependencies
+        run: uv pip install --system --resolution lowest-direct -e . "pytest>=8"
+
+      - name: Run tests
+        run: python -m pytest tests -v
+
+  examples:
+    name: Examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: mpi4py/setup-mpi@v1
+        with:
+          mpi: mpich
+
+      # Stan examples are skipped: BridgeStan is not installed. mpi4py is built against the
+      # system MPI, so parallel_sampler.py runs (on one process).
+      - name: Install package with the example dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[examples,plot]" pytest
+          python -m pip install --no-binary mpi4py "mpi4py>=3.1"
+
+      - name: Run the examples at smoke-test size
+        run: python -m pytest tests/test_examples.py -m examples -v -rs
+
+  mpi:
+    name: MPI (2 and 4 ranks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: mpi4py/setup-mpi@v1
+        with:
+          mpi: mpich
+
+      - name: Install package with MPI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . pytest
+          python -m pip install --no-binary mpi4py "mpi4py>=3.1"
+
+      - name: Run on MPI ranks (resampling gathered to rank 0)
+        run: python -m pytest tests/test_mpi.py -m mpi -v -s
+
+      # SMCComponents pins numpy<2 and mpi4py<4 but works with both, so install it without its
+      # dependencies.
+      - name: Install SMCComponents
+        run: python -m pip install --no-deps "git+https://github.com/UoL-SignalProcessingGroup/SMCComponents"
+
+      - name: Run on MPI ranks (distributed resampling with SMCComponents)
+        run: python -m pytest tests/test_mpi.py -m mpi -v -s
