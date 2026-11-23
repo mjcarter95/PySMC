@@ -24,20 +24,45 @@ class Gaussian:
         return -phi * (np.asarray(x) - MEAN) @ PRECISION
 
 
-@pytest.mark.parametrize("cls", [UnadjustedNUTSProposal, NUTSProposal])
-def test_one_nuts_move_preserves_exact_draws_from_the_target(cls):
-    rng = np.random.default_rng(0)
-    target = Gaussian()
+def exact_state(target, rng):
     state = SMCState(target, NUM_PARTICLES)
     state.positions = rng.multivariate_normal(MEAN, COV, size=NUM_PARTICLES)
     state.log_pdfs = target.logpdf(state.positions)
     state.log_pdf_grads = target.logpdfgrad(state.positions)
     state.momenta = np.zeros_like(state.positions)
+    return state
 
-    moved = cls(target, step_size=0.7, rng=rng).propose(state).positions
+
+@pytest.mark.parametrize("selection", ["slice", "multinomial"])
+@pytest.mark.parametrize("cls", [UnadjustedNUTSProposal, NUTSProposal])
+def test_one_nuts_move_preserves_exact_draws_from_the_target(cls, selection):
+    rng = np.random.default_rng(0)
+    target = Gaussian()
+    state = exact_state(target, rng)
+
+    moved = cls(target, step_size=0.7, selection=selection, rng=rng).propose(state).positions
 
     variance = np.diag(COV)
     mean_z = (moved.mean(axis=0) - MEAN) / np.sqrt(variance / NUM_PARTICLES)
     variance_z = (moved.var(axis=0) - variance) / (variance * np.sqrt(2 / NUM_PARTICLES))
     assert np.all(np.abs(mean_z) < Z_THRESHOLD), mean_z
     assert np.all(np.abs(variance_z) < Z_THRESHOLD), variance_z
+
+
+def test_multinomial_moves_as_far_as_slice():
+    """Staying put is invariant too, so also check that multinomial selection moves the
+    particles: its mean squared jump must not be significantly smaller than slice selection's.
+    (On this target the two are within noise of each other, at step sizes 0.7 to 1.4.)"""
+    target = Gaussian()
+    jumps = {}
+    for selection in ("slice", "multinomial"):
+        rng = np.random.default_rng(0)
+        state = exact_state(target, rng)
+        start = state.positions.copy()
+        proposal = NUTSProposal(target, step_size=0.7, selection=selection, rng=rng)
+        moved = proposal.propose(state).positions
+        jumps[selection] = np.sum((moved - start) ** 2, axis=1)
+    difference = jumps["multinomial"].mean() - jumps["slice"].mean()
+    standard_error = np.sqrt((jumps["multinomial"].var() + jumps["slice"].var()) / NUM_PARTICLES)
+    assert jumps["slice"].mean() > 0.5
+    assert difference > -Z_THRESHOLD * standard_error, difference / standard_error

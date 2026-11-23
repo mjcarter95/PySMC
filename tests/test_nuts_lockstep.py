@@ -1,22 +1,32 @@
-"""The lockstep NUTS builds the same trajectories as the recursive one-particle algorithm.
+"""The lockstep NUTS builds the same trajectories as Stan's recursive one-particle algorithm.
 
-``recursive_nuts`` is the per-particle recursion that ``UnadjustedNUTSProposal`` used before it
-was vectorised (Hoffman & Gelman 2014, Algorithm 3). The two draw their random numbers in a
-different order, so with a real generator they agree only in distribution (the harness and
-``test_nuts_invariance.py`` check that). With a generator whose uniform draws are constant,
-both choose the same point: at u = 0 the last point in the slice and every new subtree that
-has one; near u = 1 the first point in the slice. The trajectories, stopping depths and
-acceptance statistics are deterministic, so the two implementations must agree on them exactly
+``stan_nuts`` is a direct Python port of Stan's ``base_nuts`` (``transition`` and the recursive
+``build_tree``, stan-dev/stan ``src/stan/mcmc/hmc/nuts/base_nuts.hpp``), with the point
+weights of either selection rule: multinomial, exp(joint - joint0), as in Stan, or slice, 1
+inside the slice {joint > log u} and 0 outside. The two implementations draw their random
+numbers in a different order, so with a real generator they agree only in distribution (the
+harness and ``test_nuts_invariance.py`` check that). With a generator whose uniform draws are
+constant, both choose the same point: at u = 0 the last point with nonzero weight (and every
+valid subtree); for slice selection at u = 0.999, the first point in the slice. Trajectories,
+tree depths and acceptance statistics are deterministic, so the two must agree on them exactly
 (up to rounding).
+
+The reference extends forwards when u < 0.5, like PySMC (Stan uses u > 0.5), so that u = 0
+and u = 0.999 exercise both directions.
 """
 
 import numpy as np
 import pytest
 
-from pysmc.proposal.nuts import MAX_TREE_DEPTH, SliceSelection, UnadjustedNUTSProposal
+from pysmc.proposal.nuts import (
+    MAX_TREE_DEPTH,
+    MultinomialSelection,
+    SliceSelection,
+    UnadjustedNUTSProposal,
+)
 
 DIM = 3
-NUM_PARTICLES = 60
+NUM_PARTICLES = 200
 
 
 class Banana:
@@ -49,92 +59,198 @@ class ConstantRNG:
         return scale * self.e if size is None else np.full(size, scale * self.e)
 
 
-def recursive_nuts(target, x0, r0, grad0, step, inv_metric, rng, phi=1.0):
-    """One-particle slice NUTS, as PySMC implemented it before #110."""
+def stan_nuts(
+    target,
+    x0,
+    p0,
+    g0,
+    step,
+    inv_metric,
+    rng,
+    selection="slice",
+    max_depth=MAX_TREE_DEPTH,
+    max_delta_h=1000.0,
+    slice_threshold=100.0,
+):
+    """One NUTS transition, ported line by line from Stan's base_nuts.
 
-    def joint(x, r):
-        return float(target.logpdf(x, phi=phi)[0]) - 0.5 * np.dot(r, inv_metric * r)
+    Returns (x, p, accept_stat, depth). Joint log densities are -H.
+    """
 
-    def leapfrog(x, r, g, direction):
-        r = r + (direction * step / 2) * g
-        x = x + direction * step * (inv_metric * r)
-        g = target.logpdfgrad(x, phi=phi)[0]
-        return x, r + (direction * step / 2) * g, g
+    def joint(x, p):
+        return float(target.logpdf(x)[0]) - 0.5 * p @ (inv_metric * p)
 
-    def u_turn(xm, xp, rm, rp):
-        return np.dot(xp - xm, rm) < 0 or np.dot(xp - xm, rp) < 0
+    def evolve(z, sign):
+        x, p, g = z
+        p = p + (sign * step / 2) * g
+        x = x + sign * step * (inv_metric * p)
+        g = target.logpdfgrad(x)[0]
+        return x, p + (sign * step / 2) * g, g
 
-    h0 = joint(x0, r0)
-    log_u = h0 - rng.exponential(1)
+    def criterion(p_sharp_minus, p_sharp_plus, rho):
+        return p_sharp_plus @ rho > 0 and p_sharp_minus @ rho > 0
 
-    def build(x, r, g, direction, depth):
+    h0 = joint(x0, p0)
+    log_u = h0 - rng.exponential(1.0)
+    counters = {"n_leapfrog": 0, "sum_metro_prob": 0.0}
+
+    def leaf_weight(j):
+        """(log weight offset by H0, divergent)."""
+        if selection == "multinomial":
+            if np.isnan(j):
+                return -np.inf, True
+            return j - h0, h0 - j > max_delta_h
+        return (0.0 if log_u < j else -np.inf), log_u - slice_threshold >= j
+
+    def build_tree(depth, z, sign):
+        """Returns (valid, z, z_propose, p_sharp_beg, p_sharp_end, rho, p_beg, p_end, lsw)."""
         if depth == 0:
-            x1, r1, g1 = leapfrog(x, r, g, direction)
-            j = joint(x1, r1)
-            alpha = np.exp(j - h0)
-            alpha = 0.0 if np.isnan(alpha) else min(1.0, alpha)
-            return [x1, r1, g1, x1, r1, g1, x1, r1, int(log_u < j), log_u - 100 >= j, alpha, 1]
-        t = build(x, r, g, direction, depth - 1)
-        if not t[9]:
-            if direction == -1:
-                t2 = build(t[0], t[1], t[2], direction, depth - 1)
-                t[0:3] = t2[0:3]
-            else:
-                t2 = build(t[3], t[4], t[5], direction, depth - 1)
-                t[3:6] = t2[3:6]
-            if rng.uniform() < t2[8] / max(t[8] + t2[8], 1):
-                t[6:8] = t2[6:8]
-            t[8] += t2[8]
-            t[9] = t2[9] or u_turn(t[0], t[3], t[1], t[4])
-            t[10] += t2[10]
-            t[11] += t2[11]
-        return t
+            z = evolve(z, sign)
+            counters["n_leapfrog"] += 1
+            j = joint(z[0], z[1])
+            log_w, divergent = leaf_weight(j)
+            metro = np.exp(j - h0)
+            counters["sum_metro_prob"] += 0.0 if np.isnan(metro) else min(1.0, metro)
+            p_sharp = inv_metric * z[1]
+            return not divergent, z, z, p_sharp, p_sharp, z[1].copy(), z[1], z[1], log_w
 
-    xm = xp = x = x0
-    rm = rp = r = r0
-    gm = gp = grad0
-    n, depth = 1, 0
-    while True:
-        direction = 1 if rng.uniform(0, 1) < 0.5 else -1
-        if direction == -1:
-            t = build(xm, rm, gm, direction, depth)
-            xm, rm, gm = t[0:3]
+        valid, z, prop_init, ps_beg, ps_init_end, rho_init, p_beg, p_init_end, lsw_init = (
+            build_tree(depth - 1, z, sign)
+        )
+        if not valid:
+            return (False, z, prop_init, None, None, None, None, None, None)
+        valid, z, prop_final, ps_final_beg, ps_end, rho_final, p_final_beg, p_end, lsw_final = (
+            build_tree(depth - 1, z, sign)
+        )
+        if not valid:
+            return (False, z, prop_init, None, None, None, None, None, None)
+
+        lsw_subtree = np.logaddexp(lsw_init, lsw_final)
+        z_propose = prop_init
+        if lsw_final > lsw_subtree:
+            z_propose = prop_final
         else:
-            t = build(xp, rp, gp, direction, depth)
-            xp, rp, gp = t[3:6]
-        if not t[9] and rng.uniform() < min(1.0, t[8] / n):
-            x, r = t[6], t[7]
-        n += t[8]
-        depth += 1
-        if t[9] or u_turn(xm, xp, rm, rp) or depth > MAX_TREE_DEPTH:
+            with np.errstate(invalid="ignore"):
+                accept_prob = np.exp(lsw_final - lsw_subtree)
+            if rng.uniform() < accept_prob:
+                z_propose = prop_final
+
+        rho_subtree = rho_init + rho_final
+        persist = criterion(ps_beg, ps_end, rho_subtree)
+        persist &= criterion(ps_beg, ps_final_beg, rho_init + p_final_beg)
+        persist &= criterion(ps_init_end, ps_end, rho_final + p_init_end)
+        return persist, z, z_propose, ps_beg, ps_end, rho_subtree, p_beg, p_end, lsw_subtree
+
+    z_fwd = z_bck = z_sample = (x0, p0, g0)
+    p_fwd_fwd = p_fwd_bck = p_bck_fwd = p_bck_bck = p0
+    ps0 = inv_metric * p0
+    ps_fwd_fwd = ps_fwd_bck = ps_bck_fwd = ps_bck_bck = ps0
+    rho = p0.copy()
+    log_sum_weight = 0.0
+    depth = 0
+    while depth < max_depth:
+        if rng.uniform() < 0.5:
+            rho_bck = rho
+            p_bck_fwd, ps_bck_fwd = p_fwd_fwd, ps_fwd_fwd
+            valid, z_fwd, z_propose, ps_fwd_bck, ps_fwd_fwd, rho_fwd, p_fwd_bck, p_fwd_fwd, lsw = (
+                build_tree(depth, z_fwd, 1)
+            )
+        else:
+            rho_fwd = rho
+            p_fwd_bck, ps_fwd_bck = p_bck_bck, ps_bck_bck
+            valid, z_bck, z_propose, ps_bck_fwd, ps_bck_bck, rho_bck, p_bck_fwd, p_bck_bck, lsw = (
+                build_tree(depth, z_bck, -1)
+            )
+        if not valid:
             break
-    return x, r, t[10] / t[11], depth
+        depth += 1
+        if lsw > log_sum_weight:
+            z_sample = z_propose
+        elif rng.uniform() < np.exp(lsw - log_sum_weight):
+            z_sample = z_propose
+        log_sum_weight = np.logaddexp(log_sum_weight, lsw)
+
+        rho = rho_bck + rho_fwd
+        persist = criterion(ps_bck_bck, ps_fwd_fwd, rho)
+        persist &= criterion(ps_bck_bck, ps_fwd_bck, rho_bck + p_fwd_bck)
+        persist &= criterion(ps_bck_fwd, ps_fwd_fwd, rho_fwd + p_bck_fwd)
+        if not persist:
+            break
+
+    accept_stat = counters["sum_metro_prob"] / counters["n_leapfrog"]
+    return z_sample[0], z_sample[1], accept_stat, depth
 
 
-@pytest.mark.parametrize("u", [0.0, 0.999], ids=["last-point-forwards", "first-point-backwards"])
-@pytest.mark.parametrize("step_size", [0.05, 0.3, 1.5], ids=["small", "medium", "divergent"])
-@pytest.mark.parametrize("metric", ["identity", "diagonal"])
-def test_lockstep_matches_recursive_nuts(u, step_size, metric):
+def starts(seed, inv_metric, step_size):
     target = Banana()
-    gen = np.random.default_rng(1)
-    inv_metric = np.ones(DIM) if metric == "identity" else np.array([0.5, 0.1, 4.0])
+    gen = np.random.default_rng(seed)
     x0 = gen.normal(size=(NUM_PARTICLES, DIM)) * [1.0, 1.0, 2.0]
     r0 = gen.normal(size=(NUM_PARTICLES, DIM)) / np.sqrt(inv_metric)
-    grad0 = target.logpdfgrad(x0)
     # Per-particle step sizes, as the adaptive sampler uses
     steps = step_size * gen.uniform(0.5, 1.5, size=NUM_PARTICLES)
+    return target, x0, r0, target.logpdfgrad(x0), steps
 
-    nuts = UnadjustedNUTSProposal(target, steps, inv_metric=inv_metric, rng=ConstantRNG(u))
+
+CONSTANT_DRAWS = [
+    pytest.param("slice", 0.0, id="slice-u0-forwards"),
+    pytest.param("slice", 0.999, id="slice-u0.999-backwards"),
+    pytest.param("multinomial", 0.0, id="multinomial-u0-forwards"),
+]
+
+
+@pytest.mark.parametrize(("selection", "u"), CONSTANT_DRAWS)
+@pytest.mark.parametrize("step_size", [0.05, 0.3, 1.5], ids=["small", "medium", "large"])
+@pytest.mark.parametrize("metric", ["identity", "diagonal"])
+@pytest.mark.parametrize("max_depth", [MAX_TREE_DEPTH, 3])
+def test_lockstep_matches_stan(selection, u, step_size, metric, max_depth):
+    inv_metric = np.ones(DIM) if metric == "identity" else np.array([0.5, 0.1, 4.0])
+    target, x0, r0, grad0, steps = starts(1, inv_metric, step_size)
+    nuts = UnadjustedNUTSProposal(
+        target,
+        steps,
+        inv_metric=inv_metric,
+        selection=selection,
+        max_tree_depth=max_depth,
+        rng=ConstantRNG(u),
+    )
     x, r, acceptance, depth = nuts.sample_trajectories(x0, r0, grad0)[:4]
 
     for i in range(NUM_PARTICLES):
-        xi, ri, acc_i, depth_i = recursive_nuts(
-            target, x0[i], r0[i], grad0[i], steps[i], inv_metric, ConstantRNG(u)
+        xi, ri, acc_i, depth_i = stan_nuts(
+            target,
+            x0[i],
+            r0[i],
+            grad0[i],
+            steps[i],
+            inv_metric,
+            ConstantRNG(u),
+            selection=selection,
+            max_depth=max_depth,
         )
         assert depth[i] == depth_i, i
         np.testing.assert_allclose(x[i], xi, rtol=1e-9, atol=1e-12)
         np.testing.assert_allclose(r[i], ri, rtol=1e-9, atol=1e-12)
         np.testing.assert_allclose(acceptance[i], acc_i, rtol=1e-9)
+
+
+def test_multinomial_weights_and_divergence():
+    rule = MultinomialSelection()
+    joint0 = np.zeros(4)
+    log_w, diverged = rule.leaf(
+        np.array([0.5, -2.0, -1001.0, np.nan]), rule.reference(joint0, None)
+    )
+    np.testing.assert_array_equal(log_w, [0.5, -2.0, -1001.0, -np.inf])
+    np.testing.assert_array_equal(diverged, [False, False, True, True])
+
+
+def test_selection_can_be_named():
+    target = Banana()
+    assert isinstance(UnadjustedNUTSProposal(target).selection, SliceSelection)
+    assert not isinstance(UnadjustedNUTSProposal(target).selection, MultinomialSelection)
+    nuts = UnadjustedNUTSProposal(target, selection="multinomial")
+    assert isinstance(nuts.selection, MultinomialSelection)
+    with pytest.raises(ValueError, match="Unknown selection"):
+        UnadjustedNUTSProposal(target, selection="uniform")
 
 
 def test_cases_cover_early_stops_and_long_trajectories():
@@ -149,26 +265,59 @@ def test_cases_cover_early_stops_and_long_trajectories():
         nuts = UnadjustedNUTSProposal(target, step, rng=ConstantRNG(0.0))
         depths[step] = nuts.sample_trajectories(x0, r0, grad0)[3]
     assert depths[0.05].max() >= 5
-    assert depths[1.5].min() == 1  # diverged on the first step
+    assert depths[1.5].min() == 0  # diverged on the first step: no valid doubling
     assert len(np.unique(depths[0.05])) > 1  # particles stop at different depths
 
 
-def test_trajectory_length_is_capped():
-    """A target that never makes a U-turn stops after MAX_TREE_DEPTH + 1 doublings."""
+class Flat:
+    """A flat target: trajectories never make a U-turn."""
 
-    class Flat:
-        dim = 1
+    dim = 1
 
-        def logpdf(self, x, phi=1.0):
-            return np.zeros(len(np.atleast_2d(x)))
+    def logpdf(self, x, phi=1.0):
+        return np.zeros(len(np.atleast_2d(x)))
 
-        def logpdfgrad(self, x, phi=1.0):
-            return np.zeros_like(np.atleast_2d(x))
+    def logpdfgrad(self, x, phi=1.0):
+        return np.zeros_like(np.atleast_2d(x))
 
-    nuts = UnadjustedNUTSProposal(Flat(), 0.1, rng=np.random.default_rng(0))
+
+@pytest.mark.parametrize("max_tree_depth", [None, 1, 4])
+def test_trajectory_length_is_capped(max_tree_depth):
+    """A trajectory that never makes a U-turn doubles max_tree_depth times (10 by default), so
+    it has 2 ** max_tree_depth - 1 leapfrog steps, as in Stan."""
+    kwargs = {} if max_tree_depth is None else {"max_tree_depth": max_tree_depth}
+    nuts = UnadjustedNUTSProposal(Flat(), 0.1, rng=np.random.default_rng(0), **kwargs)
     x0 = np.zeros((4, 1))
-    depth = nuts.sample_trajectories(x0, np.ones((4, 1)), np.zeros((4, 1)))[3]
-    np.testing.assert_array_equal(depth, MAX_TREE_DEPTH + 1)
+    _, _, acceptance, depth, _, _ = nuts.sample_trajectories(x0, np.ones((4, 1)), np.zeros((4, 1)))
+    expected = MAX_TREE_DEPTH if max_tree_depth is None else max_tree_depth
+    np.testing.assert_array_equal(depth, expected)
+    np.testing.assert_array_equal(acceptance, 1.0)
+
+
+def test_max_tree_depth_reaches_the_samplers():
+    import pysmc
+
+    sampler = pysmc.SMCSampler(
+        Banana(), proposal="nuts", proposal_args={"step_size": 0.3, "max_tree_depth": 3}, seed=0
+    )
+    assert sampler.forward_kernel.max_tree_depth == 3
+
+
+@pytest.mark.parametrize("value", [0, -1, 2.5, True])
+def test_max_tree_depth_is_validated(value):
+    with pytest.raises(ValueError, match="max_tree_depth"):
+        UnadjustedNUTSProposal(Banana(), max_tree_depth=value)
+
+
+@pytest.mark.parametrize("cls", [SliceSelection, MultinomialSelection])
+def test_divergence_threshold_is_configurable(cls):
+    assert cls().divergence_threshold == (100.0 if cls is SliceSelection else 1000.0)
+    rule = cls(divergence_threshold=5.0)
+    reference = rule.reference(np.zeros(2), ConstantRNG(0.0, e=0.0))
+    _, diverged = rule.leaf(np.array([-4.0, -6.0]), reference)
+    np.testing.assert_array_equal(diverged, [False, True])
+    with pytest.raises(ValueError, match="divergence_threshold"):
+        cls(divergence_threshold=0.0)
 
 
 def test_single_row_targets_returning_scalars_are_supported():
@@ -193,22 +342,24 @@ def test_single_row_targets_returning_scalars_are_supported():
 
 
 class UniformSelection(SliceSelection):
-    """Uniform selection over the tree: every finite point counts, no energy-based stopping."""
+    """Uniform selection over the tree: every finite point has weight 1, no energy-based
+    stopping, and uniform (not biased) progressive sampling between subtrees."""
 
-    def log_slice(self, joint, rng):
-        return np.zeros_like(joint)  # unused
+    def reference(self, joint0, rng):
+        return joint0  # unused
 
-    def leaf(self, joint, log_slice):
+    def leaf(self, joint, reference):
         finite = np.isfinite(joint)
-        return finite.astype(int), ~finite
+        return np.where(finite, 0.0, -np.inf), ~finite
 
-    def take_subtree(self, n_subtree, n_tree, rng):
-        return rng.uniform(size=n_subtree.shape) < n_subtree / (n_subtree + n_tree)
+    def take_subtree(self, log_w_subtree, log_w_tree, rng):
+        total = np.logaddexp(log_w_subtree, log_w_tree)
+        return rng.uniform(size=log_w_subtree.shape) < np.exp(log_w_subtree - total)
 
 
 class NothingCounts(UniformSelection):
-    def leaf(self, joint, log_slice):
-        return np.zeros(joint.shape, dtype=int), np.zeros(joint.shape, dtype=bool)
+    def leaf(self, joint, reference):
+        return np.full(joint.shape, -np.inf), np.zeros(joint.shape, dtype=bool)
 
 
 def test_selection_rule_is_pluggable():

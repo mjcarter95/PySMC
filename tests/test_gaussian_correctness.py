@@ -124,6 +124,8 @@ class Case:
     # Recycling scheme: "none", "ess", "nc" or "bnc". With recycling, the tests check the recycled
     # mean and variance estimates instead of the final iteration's.
     recycling: str = "none"
+    # NUTS point selection: "slice" or "multinomial".
+    selection: str = "slice"
 
     @property
     def id(self):
@@ -134,6 +136,8 @@ class Case:
             suffix += f"-{self.metric}-metric"
         if self.recycling != "none":
             suffix += f"-{self.recycling}-recycling"
+        if self.selection != "slice":
+            suffix += f"-{self.selection}"
         return f"{kind}-{self.proposal}-{ar}{suffix}"
 
 
@@ -158,6 +162,7 @@ def make_proposal(case, target, rng):
         cls = HMCProposal if case.accept_reject else UnadjustedHMCProposal
     else:
         cls = NUTSProposal if case.accept_reject else UnadjustedNUTSProposal
+        args["selection"] = case.selection
     return cls(target, **args)
 
 
@@ -260,21 +265,51 @@ FIXED_CASES = [
     Case("hmc", False, False, 1000, 20, 40, recycling="nc"),
     Case("nuts", False, False, num_particles=400, num_iters=8, num_replicates=20),
     Case("nuts", True, False, num_particles=400, num_iters=8, num_replicates=20),
+    Case("nuts", False, False, 400, 8, 20, selection="multinomial"),
+    Case("nuts", True, False, 400, 8, 20, selection="multinomial"),
+    Case("nuts", False, False, 400, 8, 20, lkernel="gaussian"),
+    Case("nuts", False, False, 400, 8, 20, lkernel="gaussian", selection="multinomial"),
 ]
 TEMPERED_CASES = [
     Case("rw", True, True, num_particles=4000, num_iters=20, num_replicates=40),
     Case("hmc", True, True, num_particles=4000, num_iters=20, num_replicates=40),
     Case("hmc", True, True, 4000, 20, 40, recycling="nc"),
     Case("nuts", True, True, num_particles=300, num_iters=8, num_replicates=24),
+    Case("nuts", True, True, 300, 8, 24, selection="multinomial"),
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
 
-NUTS_FORWARD_WEIGHT = (
-    "The forward-kernel weight pi(x') N(-r') / (pi(x0) N(r0)) treats the NUTS move as a "
-    "deterministic volume-preserving map, but slice-sampling NUTS has already corrected for the "
-    "energy change when choosing x', so the weight corrects for it twice. NUTS alone preserves "
-    "exact posterior draws; with this weight the variance shrinks and the mean weight drifts "
-    "from 1 (1.006 at step 0.3, 1.20 at step 0.7)."
+# Both L-kernels weight a NUTS move by pi(x') L(-r' | x') / (pi(x0) N(r0)). The N(r0) in the
+# denominator stands in for the density of proposing x', which holds only for a deterministic,
+# volume-preserving map from (x0, r0) to (x', r'), such as HMC. NUTS picks x' among the
+# trajectory points by slice or multinomial sampling, which already accounts for the energy
+# change, so the weight accounts for it a second time. The variance error is the same for both
+# L-kernels and does not shrink with N (14-15% low at N = 1600 with the Gaussian L-kernel). NUTS
+# used as a pi-invariant kernel with the asymptotic L-kernel passes.
+NUTS_FORWARD_DENSITY = (
+    "The weight divides by N(r0) as if NUTS were a deterministic volume-preserving map, but "
+    "slice NUTS has already accounted for the energy change when choosing x', so the weight "
+    "accounts for it twice. NUTS alone preserves exact posterior draws; with the forward "
+    "L-kernel the variance is 15-18% low (t = 10-17 at step 0.5)."
+)
+
+NUTS_MULTINOMIAL_FORWARD_DENSITY = (
+    "Multinomial NUTS selects x' in proportion to exp(joint), so like slice NUTS it has already "
+    "accounted for the energy change, and dividing by N(r0) accounts for it again. With the "
+    "forward L-kernel the mean and Z_hat pass; the variance is 13-16% low (t = 9-10 at step 0.5)."
+)
+
+NUTS_GAUSSIAN_LKERNEL_VARIANCE = (
+    "The Gaussian L-kernel shares the N(r0) forward density, which double-counts the energy "
+    "change that NUTS selection already accounts for (see NUTS_FORWARD_DENSITY). The variance "
+    "is 10-16% low at N = 400 (t = 5-12) for slice and multinomial selection, and still 14-15% "
+    "low at N = 1600."
+)
+
+NUTS_GAUSSIAN_LKERNEL_NC = (
+    "Known O(1/N) bias from fitting the Gaussian L-kernel to the particles it weights, as for "
+    "the random walk: Z_hat / Z ~1.56 at N = 400 and ~1.18 at N = 1600, for slice and "
+    "multinomial selection."
 )
 
 RW_REVERSE_PROPOSAL = (
@@ -291,7 +326,16 @@ GAUSSIAN_LKERNEL_NC = (
 
 KNOWN_FAILURES = {
     ("fixed-rw-no-ar", "variance"): RW_REVERSE_PROPOSAL,
-    ("fixed-nuts-no-ar", "variance"): NUTS_FORWARD_WEIGHT,
+    ("fixed-nuts-no-ar", "variance"): NUTS_FORWARD_DENSITY,
+    ("fixed-nuts-no-ar-multinomial", "variance"): NUTS_MULTINOMIAL_FORWARD_DENSITY,
+    **{
+        (f"fixed-nuts-no-ar-gaussian-lkernel{suffix}", quantity): reason
+        for suffix in ("", "-multinomial")
+        for quantity, reason in (
+            ("variance", NUTS_GAUSSIAN_LKERNEL_VARIANCE),
+            ("normalising_constant", NUTS_GAUSSIAN_LKERNEL_NC),
+        )
+    },
     ("fixed-rw-no-ar", "normalising_constant"): RW_REVERSE_PROPOSAL,
     ("fixed-rw-no-ar-gaussian-lkernel", "normalising_constant"): GAUSSIAN_LKERNEL_NC,
     **{

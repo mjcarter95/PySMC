@@ -60,7 +60,8 @@ def make_proposal(kind, metric):
     if kind == "hmc":
         proposal = UnadjustedHMCProposal(target, step_size=0.2, num_steps=5, rng=rng)
     else:
-        proposal = UnadjustedNUTSProposal(target, step_size=0.3, rng=rng)
+        selection = "multinomial" if kind == "nuts-multinomial" else "slice"
+        proposal = UnadjustedNUTSProposal(target, step_size=0.3, selection=selection, rng=rng)
     if metric == "adapted":
         proposal.set_metric(SCALES**2)
     proposal.momentum_proposal = RecordingMomentum(proposal.momentum_proposal)
@@ -79,7 +80,11 @@ def initial_state(target, num_particles=16):
     return state
 
 
-CASES = [("hmc", "identity"), ("hmc", "adapted"), ("nuts", "identity"), ("nuts", "adapted")]
+CASES = [
+    (kind, metric)
+    for kind in ("hmc", "nuts", "nuts-multinomial")
+    for metric in ("identity", "adapted")
+]
 
 
 @pytest.mark.parametrize(("kind", "metric"), CASES)

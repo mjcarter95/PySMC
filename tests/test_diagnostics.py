@@ -71,9 +71,13 @@ def test_unadjusted_proposals_record_every_move_as_taken(proposal):
     np.testing.assert_array_equal(stats.acceptance_rate, 1.0)
 
 
-def test_nuts_records_its_own_acceptance_statistic():
+@pytest.mark.parametrize("selection", ["slice", "multinomial"])
+def test_nuts_records_its_own_acceptance_statistic(selection):
     sampler = pysmc.SMCSampler(
-        StandardNormal(), proposal="nuts", proposal_args={"step_size": 1.5}, seed=0
+        StandardNormal(),
+        proposal="nuts",
+        proposal_args={"step_size": 1.5, "selection": selection},
+        seed=0,
     )
     _, stats = sampler.run(NUM_SAMPLES, 3)
     assert np.all((0 < stats.acceptance_rate) & (stats.acceptance_rate < 1))
