@@ -1,6 +1,6 @@
 from .base import ProposalBase
 from .hmc import HMCProposal, UnadjustedHMCProposal
-from .nuts import NUTSProposal, UnadjustedNUTSProposal
+from .nuts import MultinomialSelection, NUTSProposal, SliceSelection, UnadjustedNUTSProposal
 from .rw import RWProposal, UnadjustedRWProposal
 
 __all__ = [
@@ -11,4 +11,6 @@ __all__ = [
     "HMCProposal",
     "UnadjustedNUTSProposal",
     "NUTSProposal",
+    "SliceSelection",
+    "MultinomialSelection",
 ]

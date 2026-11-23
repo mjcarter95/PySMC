@@ -38,6 +38,23 @@ class StanModel:
     memory from the compiled library and the data with the new ``phi``, which takes well under a
     millisecond. The data file is never written.
 
+    BridgeStan evaluates one point per call, so a batch of N points is N calls, one after
+    another. :meth:`logpdf_and_grad` gets the log density and its gradient from one call, which
+    gradient-based proposals use.
+
+    **No multi-threading.** Within a process the points are evaluated on one thread; to use
+    several cores, run under MPI. Threads are not supported for now:
+
+    - Stan's autodiff is only thread-safe in a library compiled with ``STAN_THREADS``.
+    - With BridgeStan 2.9.0, even such a library segfaults in ``log_density`` (with
+      ``propto=True``) on a thread that hasn't yet evaluated a gradient.
+    - A process that loads both a ``STAN_THREADS`` library and a normal one can segfault, in
+      either order, even before any thread runs (seen with ``low_dim_gauss_mix``).
+
+    With a ``STAN_THREADS`` build, threads gave up to 2.6x for an expensive model (``irt_2pl``)
+    and nothing for cheap ones, where the per-call Python overhead dominates. They may be added
+    in future, but how threads and MPI processes share the cores needs thinking through first.
+
     Args:
         model_name: Name of the model.
         model_path: Path to the ``.stan`` file.
@@ -89,24 +106,16 @@ class StanModel:
         """
 
         self._set_phi(phi)
+        x = np.asarray(x, dtype=float)
+        xs = np.atleast_2d(x)
+        log_pdfs = np.zeros(len(xs))
 
-        if x.ndim == 1:
+        for i, xi in enumerate(xs):
             try:
-                return self.stan_model.log_density(x, propto=propto, jacobian=jacobian)
+                log_pdfs[i] = self.stan_model.log_density(xi, propto=propto, jacobian=jacobian)
             except Exception:
-                return -np.inf
-        else:
-            N = x.shape[0]
-            p_logpdf_x_new = np.zeros(N)
-            for i in range(N):
-                try:
-                    p_logpdf_x_new[i] = self.stan_model.log_density(
-                        x[i], propto=propto, jacobian=jacobian
-                    )
-                except Exception:
-                    p_logpdf_x_new[i] = -np.inf
-
-            return np.array(p_logpdf_x_new)
+                log_pdfs[i] = -np.inf
+        return log_pdfs[0] if x.ndim == 1 else log_pdfs
 
     def logpdfgrad(self, x, phi=1.0, propto=True, jacobian=True):
         """
@@ -123,30 +132,43 @@ class StanModel:
             gradients if x is a 2D array of samples)
         """
 
-        self._set_phi(phi)
+        _, grads = self.logpdf_and_grad(x, phi=phi, propto=propto, jacobian=jacobian)
+        return grads
 
-        if x.ndim == 1:
-            grad_x = np.zeros(self.dim)
+    def logpdf_and_grad(self, x, phi=1.0, propto=True, jacobian=True):
+        """
+        Calculate the log density and its gradient at x, with one Stan evaluation per point
+
+        Args:
+            x: Unconstrained parameter values, one point or a 2D array of points
+            phi: The temperature of the target distribution
+            propto: Whether to drop constant terms from the log density
+            jacobian: Whether to include terms for constrained parameters in the log density
+
+        Returns:
+            Tuple (log density, gradient): a scalar and a 1D array for one point, or arrays of
+            shape (N,) and (N, dim) for N points. Where Stan raises an error, the log density
+            is -inf and the gradient is -inf in every component.
+        """
+
+        self._set_phi(phi)
+        x = np.asarray(x, dtype=float)
+        xs = np.atleast_2d(x)
+        log_pdfs = np.zeros(len(xs))
+        grads = np.zeros((len(xs), self.dim))
+
+        for i, xi in enumerate(xs):
             try:
-                self.stan_model.log_density_gradient(
-                    x, out=grad_x, propto=propto, jacobian=jacobian
+                log_pdfs[i], _ = self.stan_model.log_density_gradient(
+                    xi, out=grads[i], propto=propto, jacobian=jacobian
                 )
             except Exception:
-                grad_x = np.full(self.dim, -np.inf)
+                log_pdfs[i] = -np.inf
+                grads[i] = -np.inf
 
-            return np.array(grad_x)
-        else:
-            N = x.shape[0]
-            p_logpdf_x_new = np.zeros((N, self.dim))
-            for i in range(N):
-                try:
-                    self.stan_model.log_density_gradient(
-                        x[i], out=p_logpdf_x_new[i], propto=propto, jacobian=jacobian
-                    )
-                except Exception:
-                    p_logpdf_x_new[i] = np.full(self.dim, -np.inf)
-
-            return np.array(p_logpdf_x_new)
+        if x.ndim == 1:
+            return log_pdfs[0], grads[0]
+        return log_pdfs, grads
 
     def constrain(self, x, include_tparams=True, include_gqs=True):
         """

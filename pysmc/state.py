@@ -89,15 +89,25 @@ class SMCState:
         """Effective Sample Size (ESS) computed from normalised weights."""
         return 1 / self.executor.reduce(np.sum(np.square(self.normalised_weights)))
 
-    def update_samples(self, positions, momenta):
+    def update_samples(self, positions, momenta, log_pdfs=None, log_pdf_grads=None):
+        """Move the particles to ``positions``, keeping the current values as the old ones.
+
+        A proposal that has already evaluated the target at ``positions`` (at ``phi``) can pass
+        the log densities and gradients, so they aren't evaluated again. Gradients are ignored
+        if the state keeps none.
+        """
         self.positions_old = self.positions
         self.positions = positions
         self.momenta_old = self.momenta
         self.momenta = momenta
         self.log_pdfs_old = self.log_pdfs
-        self.log_pdfs = self.target.logpdf(positions, phi=self.phi)
+        if log_pdfs is None:
+            log_pdfs = self.target.logpdf(positions, phi=self.phi)
+        self.log_pdfs = log_pdfs
         self.log_pdf_grads_old = self.log_pdf_grads
-        self.log_pdf_grads = self.log_pdf_grads_at(positions)
+        if log_pdf_grads is None or not self.gradients:
+            log_pdf_grads = self.log_pdf_grads_at(positions)
+        self.log_pdf_grads = log_pdf_grads
 
     def log_pdf_grads_at(self, positions):
         """Gradients of the log density at ``positions``, or NaN if the state keeps none."""

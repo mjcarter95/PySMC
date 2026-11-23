@@ -1,19 +1,145 @@
 import autograd.numpy as np
 
 from pysmc.proposal.base import ProposalBase, require_gradients
-from pysmc.proposal.utils import check_inv_metric, draw_rows, gaussian_momentum
+from pysmc.proposal.utils import check_inv_metric, draw_rows, gaussian_momentum, logpdf_and_grad
 
+#: Default maximum tree depth, as in Stan: the trajectory doubles at most this many times, so it
+#: has at most ``2 ** MAX_TREE_DEPTH - 1`` leapfrog steps.
 MAX_TREE_DEPTH = 10
 
 
-# NUTS moves each particle in turn, in Python; vectorising it is #110.
+class SliceSelection:
+    """Slice-sampling point selection of Hoffman & Gelman (2014), Algorithm 3.
+
+    A selection rule gives every trajectory point a log-weight and decides when the trajectory
+    diverges. Each subtree's point is drawn in proportion to the weights (by reservoir sampling).
+    The start point has log-weight 0, so a rule measures weights relative to it.
+
+    The tree building calls a rule's methods on a batch of particles:
+
+    - :meth:`reference`, once per move, from the joint log density at the start;
+    - :meth:`leaf`, at every new trajectory point;
+    - :meth:`take_subtree`, after each doubling, to choose between the point selected so far and
+      the new subtree's. By default this is biased progressive sampling.
+
+    Here the weight is 1 for a point inside the slice, {joint > log u} with
+    log u = joint0 - Exp(1), and 0 outside it.
+
+    Args:
+        divergence_threshold: A point diverges if its joint log density is this far or more
+            below the slice level. Defaults to 100.
+    """
+
+    def __init__(self, divergence_threshold=100.0):
+        self.divergence_threshold = _check_threshold(divergence_threshold)
+
+    def reference(self, joint0, rng):
+        """The log slice level, log u = joint0 - Exp(1), one value per particle."""
+        return joint0 - rng.exponential(1.0, size=joint0.shape)
+
+    def leaf(self, joint, reference):
+        """Return (log_weight, diverged): 0 inside the slice and -inf outside it, and whether the
+        joint log density is ``divergence_threshold`` or more below the slice level."""
+        log_weight = np.where(reference < joint, 0.0, -np.inf)
+        diverged = (reference - self.divergence_threshold) >= joint
+        return log_weight, diverged
+
+    def take_subtree(self, log_w_subtree, log_w_tree, rng):
+        """Biased progressive sampling: take the new subtree's point with probability
+        min(1, W_subtree / W_tree), where W are the summed weights."""
+        return _take(rng, log_w_subtree, log_w_tree)
+
+
+class MultinomialSelection(SliceSelection):
+    """Multinomial point selection (Betancourt 2017), as in Stan's NUTS.
+
+    Every point is weighted by its joint density relative to the start,
+    w = exp(joint - joint0), with no slice variable. A point diverges if its energy error,
+    joint0 - joint, exceeds ``divergence_threshold``, or if its joint density is NaN.
+
+    Args:
+        divergence_threshold: Largest energy error before a point diverges, Stan's
+            ``max_deltaH``. Defaults to 1000, as in Stan.
+    """
+
+    def __init__(self, divergence_threshold=1000.0):
+        super().__init__(divergence_threshold)
+
+    def reference(self, joint0, rng):
+        """The joint log density at the start, joint0."""
+        return joint0
+
+    def leaf(self, joint, reference):
+        """Return (log_weight, diverged): joint - joint0, or -inf where joint is NaN."""
+        log_weight = np.where(np.isnan(joint), -np.inf, joint - reference)
+        diverged = np.isnan(joint) | (reference - joint > self.divergence_threshold)
+        return log_weight, diverged
+
+
+SELECTIONS = {"slice": SliceSelection, "multinomial": MultinomialSelection}
+
+
+def _check_threshold(threshold):
+    threshold = float(threshold)
+    if not threshold > 0:
+        raise ValueError(f"divergence_threshold must be positive, got {threshold}.")
+    return threshold
+
+
+def _check_max_tree_depth(max_tree_depth):
+    if (
+        isinstance(max_tree_depth, bool)
+        or not isinstance(max_tree_depth, (int, np.integer))
+        or max_tree_depth < 1
+    ):
+        raise ValueError(f"max_tree_depth must be a positive integer, got {max_tree_depth!r}.")
+    return int(max_tree_depth)
+
+
+def _no_u_turn(p_sharp_a, p_sharp_b, rho):
+    """Stan's generalised no-U-turn criterion for a stretch of trajectory with momentum sum rho
+    and ends with velocities M^-1 p: true while both ends still move along rho."""
+    return (np.sum(p_sharp_a * rho, axis=1) > 0) & (np.sum(p_sharp_b * rho, axis=1) > 0)
+
+
+def _make_selection(selection):
+    if selection is None:
+        return SliceSelection()
+    if isinstance(selection, str):
+        if selection not in SELECTIONS:
+            raise ValueError(
+                f"Unknown selection {selection!r}; choose from {', '.join(SELECTIONS)}, or pass "
+                "a selection rule object."
+            )
+        return SELECTIONS[selection]()
+    return selection
+
+
+def _take(rng, log_weight, log_total):
+    """Draw, per particle, whether to take a point with probability
+    min(1, exp(log_weight - log_total)); never when log_weight is -inf."""
+    with np.errstate(invalid="ignore"):
+        prob = np.exp(np.minimum(0.0, log_weight - log_total))
+    return (log_weight > -np.inf) & (rng.uniform(size=log_weight.shape) < prob)
 
 
 class UnadjustedNUTSProposal(ProposalBase):
     """No-U-Turn Sampler (NUTS) proposal
 
-    Propagate samples with NUTS (Hoffman & Gelman, Algorithm 3), which builds a leapfrog
-    trajectory until it makes a U-turn and selects a point from it by slice sampling.
+    Propagate samples with NUTS (Hoffman & Gelman 2014), which builds a leapfrog trajectory by
+    repeated doubling until it makes a U-turn, and selects a point from it by slice sampling (the
+    default) or by multinomial sampling.
+
+    The tree building follows Stan's NUTS (``base_nuts``): the generalised no-U-turn criterion
+    on sums of momenta (Betancourt 2017), checked on every subtree and also across each merge of
+    two subtrees; at most ``max_tree_depth`` doublings (``2 ** max_tree_depth - 1`` leapfrog
+    steps); and the acceptance statistic averaged over every leapfrog step of the trajectory.
+    With ``selection="multinomial"`` the move is Stan's.
+
+    All particles are moved together, in lockstep: every leapfrog step evaluates the target on
+    the batch of particles whose trajectories are still growing, and the others wait. Each
+    particle's trajectory, and the distribution of the returned point, are those of the
+    one-particle algorithm.
 
     The metric M is diagonal. The leapfrog dynamics, the kinetic energy (1/2) r^T M^-1 r and the
     momentum distribution N(0, M) all use it.
@@ -22,14 +148,22 @@ class UnadjustedNUTSProposal(ProposalBase):
 
     Args:
         target: Target distribution of interest.
-        step_size: Step size for the leapfrog integrator.
+        step_size: Step size for the leapfrog integrator, a scalar or one value per particle.
         inv_metric: Diagonal of the inverse metric M^-1, one value per dimension. Defaults to
             the identity.
+        selection: Point-selection rule: ``"slice"`` (the default, :class:`SliceSelection`),
+            ``"multinomial"`` (:class:`MultinomialSelection`), or an object with the same
+            methods. Pass an object to change its divergence threshold, e.g.
+            ``MultinomialSelection(divergence_threshold=500)``.
+        max_tree_depth: Maximum number of doublings of the trajectory, Stan's
+            ``max_treedepth``. Defaults to 10.
         rng: Random number generator.
 
     Attributes:
         inv_metric: Diagonal of M^-1. Change it with :meth:`set_metric`.
         momentum_proposal: Momentum distribution N(0, M), set from ``inv_metric``.
+        selection: Point-selection rule.
+        max_tree_depth: Maximum number of doublings of the trajectory.
     """
 
     uses_gradients = True
@@ -40,6 +174,8 @@ class UnadjustedNUTSProposal(ProposalBase):
         step_size: float = 1.0,
         *,
         inv_metric=None,
+        selection=None,
+        max_tree_depth: int = MAX_TREE_DEPTH,
         rng=None,
     ):
         require_gradients(target, type(self).__name__)
@@ -47,245 +183,269 @@ class UnadjustedNUTSProposal(ProposalBase):
             rng = np.random.default_rng()
         self.target = target
         self.step_size = step_size
+        self.selection = _make_selection(selection)
+        self.max_tree_depth = _check_max_tree_depth(max_tree_depth)
         self.rng = rng
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
 
     def propose(self, smc_state):
-        x_prime = np.zeros((smc_state.num_particles_local, self.target.dim))
-        smc_state.momenta = draw_rows(
-            self.momentum_proposal, smc_state.num_particles_local, self.target.dim, self.rng
+        num = smc_state.num_particles_local
+        smc_state.momenta = draw_rows(self.momentum_proposal, num, self.target.dim, self.rng)
+
+        # Log densities and gradients at the current temperature (the state may hold them at an
+        # earlier one)
+        log_pdfs, smc_state.log_pdf_grads = logpdf_and_grad(
+            self.target, smc_state.positions, smc_state.phi
         )
-        acceptance_rate = np.zeros(smc_state.num_particles_local)
-        depths = np.zeros(smc_state.num_particles_local)
-        r_prime = np.zeros((smc_state.num_particles_local, self.target.dim))
 
-        # Temporary fix for tempering, update logpdfgrad based on latest temperature
-        smc_state.log_pdf_grads = self.target.logpdfgrad(smc_state.positions, phi=smc_state.phi)
+        x_prime, r_prime, acceptance_rate, _, log_pdfs, grads = self.sample_trajectories(
+            smc_state.positions,
+            smc_state.momenta,
+            smc_state.log_pdf_grads,
+            smc_state.phi,
+            log_pdf0=log_pdfs,
+        )
 
-        for i in range(smc_state.num_particles_local):
-            step_size = self.step_size if isinstance(self.step_size, float) else self.step_size[i]
-            x_prime[i], r_prime[i], acceptance_rate[i], depths[i] = self.generate_nuts_samples(
-                smc_state.positions[i],
-                smc_state.momenta[i],
-                smc_state.log_pdf_grads[i],
-                step_size,
-                phi=smc_state.phi,
-            )
-
-        smc_state.update_samples(x_prime, r_prime)
+        smc_state.update_samples(x_prime, r_prime, log_pdfs=log_pdfs, log_pdf_grads=grads)
         smc_state.acceptance_rate = acceptance_rate
 
         return smc_state
 
-    def generate_nuts_samples(self, x0, r0, grad_x, step_size, phi: float = 1.0):
+    def sample_trajectories(self, x0, r0, grad0, phi=1.0, log_pdf0=None):
+        """Run one NUTS move for every particle, in lockstep.
+
+        Args:
+            x0: Start positions, shape (N, dim).
+            r0: Start momenta, shape (N, dim).
+            grad0: Gradients of the log density at ``x0``, shape (N, dim).
+            phi: Temperature.
+            log_pdf0: Log densities at ``x0``, shape (N,). Evaluated if not given.
+
+        Returns:
+            (x, r, acceptance, depth, log_pdf, grad): the selected positions and momenta; the
+            HMC acceptance probability min(1, exp(joint - joint0)) averaged over every leapfrog
+            step of the trajectory (Stan's ``accept_stat__``, used for step-size adaptation); the
+            tree depth, i.e. the number of doublings whose subtree was valid (Stan's
+            ``treedepth__``); and the log densities and gradients at the selected positions.
         """
-        Description
-        -----------
-        Generates samples using the NUTS proposal, Based off Alg. 3 in [1]
-        """
+        x0 = np.asarray(x0, dtype=float)
+        r0 = np.asarray(r0, dtype=float)
+        num = len(x0)
+        step = np.broadcast_to(np.asarray(self.step_size, dtype=float), (num,))
+        inv = self.inv_metric
 
-        logp = self.target.logpdf(x0, phi=phi)
-        # self.H0 = logp - 0.5 * np.dot(r0, r0.T)
+        if log_pdf0 is None:
+            log_pdf0 = self._logpdf(x0, phi)
+        joint0 = log_pdf0 - self._kinetic(r0)
+        reference = self.selection.reference(joint0, self.rng)
 
-        self.H0 = logp - 0.5 * np.dot(r0, np.multiply(self.inv_metric, r0).T)
+        # Both ends of every trajectory, and the point selected so far
+        x_minus, r_minus, g_minus = x0.copy(), r0.copy(), np.array(grad0, dtype=float)
+        x_plus, r_plus, g_plus = x0.copy(), r0.copy(), g_minus.copy()
+        x_sel, r_sel = x0.copy(), r0.copy()
+        lp_sel, g_sel = np.array(log_pdf0, dtype=float), g_minus.copy()
 
-        logu = float(self.H0 - self.rng.exponential(1))
+        rho = r0.copy()  # sum of the momenta over the trajectory
+        log_w = np.zeros(num)  # log of the summed weights of the trajectory
+        depth = np.zeros(num, dtype=int)
+        sum_accept = np.zeros(num)
+        num_steps = np.zeros(num, dtype=int)
+        running = np.ones(num, dtype=bool)
 
-        # initialize the NUTS tree
-        x = x0
-        xminus = x0
-        xplus = x0
-        rminus = r0
-        rplus = r0
-        r = r0
-        gradminus = grad_x
-        gradplus = grad_x
-
-        depth = 0
-        n = 1
-        stop = 0
-
-        while stop == 0:
-            # Using a Bernoulli trial choose a direction. -1 (backwards) or +1 (forwards)
-            direction = int(2 * (self.rng.uniform(0, 1) < 0.5) - 1)
-
-            if direction == -1:
-                (
-                    xminus,
-                    rminus,
-                    gradminus,
-                    _,
-                    _,
-                    _,
-                    xprime,
-                    rprime,
-                    nprime,
-                    stopprime,
-                    alpha,
-                    nalpha,
-                ) = self.build_tree(
-                    xminus, rminus, gradminus, logu, direction, depth, step_size, phi
-                )
-            else:
-                (
-                    _,
-                    _,
-                    _,
-                    xplus,
-                    rplus,
-                    gradplus,
-                    xprime,
-                    rprime,
-                    nprime,
-                    stopprime,
-                    alpha,
-                    nalpha,
-                ) = self.build_tree(xplus, rplus, gradplus, logu, direction, depth, step_size, phi)
-
-            if stopprime == 0 and self.rng.uniform() < min(1.0, float(nprime) / float(n)):
-                x = xprime
-                r = rprime
-
-            n += nprime
-
-            stop = stopprime or self.stop_criterion(xminus, xplus, rminus, rplus)
-
-            depth += 1
-
-            if depth > MAX_TREE_DEPTH:
+        for tree_depth in range(self.max_tree_depth):
+            idx = np.flatnonzero(running)
+            if idx.size == 0:
                 break
 
-        acceptance = alpha / nalpha
-        return x, r, acceptance, depth
-
-    def build_tree(self, x, r, grad_x, logu, direction, depth, step_size, temperature=1.0):
-        """
-        Description
-        -----------
-        Generates samples using the recursive NUTS tree-building procedure [1]
-        """
-        if depth == 0:
-            xprime, rprime, gradprime = self.NUTSLeapfrog(
-                x, r, grad_x, direction, step_size, temperature
+            # Extend each trajectory backwards (-1) or forwards (+1) by 2 ** tree_depth steps
+            direction = np.where(self.rng.uniform(size=idx.size) < 0.5, 1, -1)
+            back = direction == -1
+            col = back[:, None]
+            sub = self._build_subtree(
+                np.where(col, x_minus[idx], x_plus[idx]),
+                np.where(col, r_minus[idx], r_plus[idx]),
+                np.where(col, g_minus[idx], g_plus[idx]),
+                direction * step[idx],
+                tree_depth,
+                reference[idx],
+                joint0[idx],
+                phi,
             )
-            logpprime = self.target.logpdf(xprime, phi=temperature)
-            # joint = logpprime - 0.5 * np.dot(rprime, rprime.T)
-            joint = logpprime - 0.5 * np.dot(rprime, np.multiply(self.inv_metric, rprime).T)
+            sum_accept[idx] += sub["sum_accept"]
+            num_steps[idx] += sub["num_steps"]
+            valid = ~sub["stopped"]
 
-            nprime = int(logu < joint)
-            stopprime = int((logu - 100.0) >= joint)
-            xminus = xprime
-            xplus = xprime
-            rminus = rprime
-            rplus = rprime
-            gradminus = gradprime
-            gradplus = gradprime
+            # Ends and momentum sums of the two halves of the extended trajectory, in time
+            # order: the backward half is the new subtree if it was built backwards, and the
+            # trajectory so far otherwise.
+            p_first, p_last = sub["p_first"], sub["r"]
+            p_bck_bck = np.where(col, p_last, r_minus[idx])
+            p_bck_fwd = np.where(col, p_first, r_plus[idx])
+            p_fwd_bck = np.where(col, r_minus[idx], p_first)
+            p_fwd_fwd = np.where(col, r_plus[idx], p_last)
+            rho_bck = np.where(col, sub["rho"], rho[idx])
+            rho_fwd = np.where(col, rho[idx], sub["rho"])
 
-            alphaprime = float(np.exp(joint - self.H0))
+            for end, key in ((x_minus, "x"), (r_minus, "r"), (g_minus, "g")):
+                end[idx[back]] = sub[key][back]
+            for end, key in ((x_plus, "x"), (r_plus, "r"), (g_plus, "g")):
+                end[idx[~back]] = sub[key][~back]
 
-            if np.isnan(alphaprime):
-                alphaprime = 0.0
+            # Biased progressive sampling between the trajectory so far and a valid subtree
+            take = valid & self.selection.take_subtree(sub["log_w"], log_w[idx], self.rng)
+            for sel, key in (
+                (x_sel, "x_sel"),
+                (r_sel, "r_sel"),
+                (lp_sel, "lp_sel"),
+                (g_sel, "g_sel"),
+            ):
+                sel[idx[take]] = sub[key][take]
+            log_w[idx] = np.where(valid, np.logaddexp(log_w[idx], sub["log_w"]), log_w[idx])
+            depth[idx] += valid
+
+            # No U-turn over the whole trajectory, nor across the join of its two halves
+            rho_new = rho_bck + rho_fwd
+            rho[idx] = np.where(valid[:, None], rho_new, rho[idx])
+            keep_going = (
+                _no_u_turn(inv * p_bck_bck, inv * p_fwd_fwd, rho_new)
+                & _no_u_turn(inv * p_bck_bck, inv * p_fwd_bck, rho_bck + p_fwd_bck)
+                & _no_u_turn(inv * p_bck_fwd, inv * p_fwd_fwd, rho_fwd + p_bck_fwd)
+            )
+            running[idx] = valid & keep_going
+
+        acceptance = sum_accept / np.maximum(num_steps, 1)
+        return x_sel, r_sel, acceptance, depth, lp_sel, g_sel
+
+    def _build_subtree(self, x, r, g, signed_step, tree_depth, reference, joint0, phi):
+        """Take 2 ** tree_depth leapfrog steps from (x, r, g) for a batch of particles.
+
+        This is Stan's recursive ``build_tree`` unrolled into a loop over the leaves. A subtree
+        is invalid, and a particle stops, as soon as a point diverges or a block of 2, 4, ...
+        consecutive steps (aligned as in the recursion) fails the no-U-turn criterion: over the
+        whole block, or across the join of its two halves (each half extended by the nearest
+        point of the other). The point is drawn in proportion to the selection rule's weights by
+        reservoir sampling, which has the distribution of the recursion's merges.
+
+        Returns:
+            A dict with the last point reached (``x``, ``r``, ``g``), the momentum at the first
+            (``p_first``), the selected point (``x_sel``, ``r_sel``, ``lp_sel``, ``g_sel``),
+            the momentum sum ``rho``, the log of the summed weights ``log_w``, whether the
+            subtree is invalid (``stopped``), and the sum and number of the HMC acceptance
+            probabilities (``sum_accept``, ``num_steps``).
+        """
+        num, dim = x.shape
+        x, r, g = x.copy(), r.copy(), g.copy()
+        x_sel, r_sel, g_sel = x.copy(), r.copy(), g.copy()
+        lp_sel = np.zeros(num)
+        log_w = np.full(num, -np.inf)
+        stopped = np.zeros(num, dtype=bool)
+        sum_accept = np.zeros(num)
+        num_steps = np.zeros(num, dtype=int)
+        p_first = np.zeros((num, dim))
+        rho_sub = np.zeros((num, dim))
+
+        # Per level 1..tree_depth (index 0 unused), for the current block of 2 ** level steps:
+        # the velocity at its first point; the momentum sum of its first half and the momentum
+        # and velocity at that half's last point; and the momentum and velocity at the first
+        # point of its second half.
+        shape = (tree_depth + 1, num, dim)
+        first_ps = np.empty(shape)
+        init_rho, init_end_p, init_end_ps = np.empty(shape), np.empty(shape), np.empty(shape)
+        final_first_p, final_first_ps = np.empty(shape), np.empty(shape)
+
+        for leaf in range(2**tree_depth):
+            a = np.flatnonzero(~stopped)
+            if a.size == 0:
+                break
+
+            x_a, r_a, g_a, lp_a = self._leapfrog(x[a], r[a], g[a], signed_step[a], phi)
+            x[a], r[a], g[a] = x_a, r_a, g_a
+            joint = lp_a - self._kinetic(r_a)
+            if leaf == 0:
+                p_first[a] = r_a
+
+            log_w_leaf, stop = self.selection.leaf(joint, reference[a])
+            with np.errstate(over="ignore", invalid="ignore"):
+                accept_prob = np.exp(joint - joint0[a])
+            sum_accept[a] += np.where(np.isnan(accept_prob), 0.0, np.minimum(1.0, accept_prob))
+            num_steps[a] += 1
+
+            # Reservoir sampling: replace with probability w_leaf / (weights so far)
+            log_w[a] = np.logaddexp(log_w[a], log_w_leaf)
+            if leaf == 0:
+                replace = np.ones(a.size, dtype=bool)
             else:
-                alphaprime = np.min([1.0, alphaprime])
+                replace = _take(self.rng, log_w_leaf, log_w[a])
+            for sel, new in ((x_sel, x_a), (r_sel, r_a), (lp_sel, lp_a), (g_sel, g_a)):
+                sel[a[replace]] = new[replace]
 
-            nalphaprime = 1
-
-        else:
-            (
-                xminus,
-                rminus,
-                gradminus,
-                xplus,
-                rplus,
-                gradplus,
-                xprime,
-                rprime,
-                nprime,
-                stopprime,
-                alphaprime,
-                nalphaprime,
-            ) = self.build_tree(x, r, grad_x, logu, direction, depth - 1, step_size, temperature)
-
-            if stopprime == 0:
-                if direction == -1:
-                    (
-                        xminus,
-                        rminus,
-                        gradminus,
-                        _,
-                        _,
-                        _,
-                        xprime2,
-                        rprime2,
-                        nprime2,
-                        stopprime2,
-                        alphaprime2,
-                        nalphaprime2,
-                    ) = self.build_tree(
-                        xminus,
-                        rminus,
-                        gradminus,
-                        logu,
-                        direction,
-                        depth - 1,
-                        step_size,
-                        temperature,
-                    )
+            # Merge the blocks that end at this leaf, from the smallest up, summing momenta in
+            # the recursion's order (first half + second half) and checking each merge
+            ps_a = self.inv_metric * r_a
+            total = r_a  # momentum sum of the block (of 1, 2, 4, ... steps) ending here
+            merging = True
+            for level in range(1, tree_depth + 1):
+                block, half = 2**level, 2 ** (level - 1)
+                pos = leaf % block
+                if pos == 0:
+                    first_ps[level, a] = ps_a
+                if pos == half:
+                    final_first_p[level, a], final_first_ps[level, a] = r_a, ps_a
+                if not merging:
+                    continue
+                if pos == half - 1:
+                    # This leaf ends the first half of the level's block
+                    init_rho[level, a] = total
+                    init_end_p[level, a], init_end_ps[level, a] = r_a, ps_a
+                    merging = False
                 else:
-                    (
-                        _,
-                        _,
-                        _,
-                        xplus,
-                        rplus,
-                        gradplus,
-                        xprime2,
-                        rprime2,
-                        nprime2,
-                        stopprime2,
-                        alphaprime2,
-                        nalphaprime2,
-                    ) = self.build_tree(
-                        xplus, rplus, gradplus, logu, direction, depth - 1, step_size, temperature
+                    # This leaf ends the level's block: merge its two halves
+                    rho_init, rho_final = init_rho[level, a], total
+                    total = rho_init + rho_final
+                    stop |= ~(
+                        _no_u_turn(first_ps[level, a], ps_a, total)
+                        & _no_u_turn(
+                            first_ps[level, a],
+                            final_first_ps[level, a],
+                            rho_init + final_first_p[level, a],
+                        )
+                        & _no_u_turn(init_end_ps[level, a], ps_a, rho_final + init_end_p[level, a])
                     )
+            if merging:
+                rho_sub[a] = total  # this leaf ends the whole subtree
+            stopped[a] = stop
 
-                if self.rng.uniform() < (
-                    float(nprime2) / max(float(int(nprime) + int(nprime2)), 1.0)
-                ):
-                    xprime = xprime2
-                    rprime = rprime2
+        return {
+            "x": x,
+            "r": r,
+            "g": g,
+            "p_first": p_first,
+            "x_sel": x_sel,
+            "r_sel": r_sel,
+            "lp_sel": lp_sel,
+            "g_sel": g_sel,
+            "rho": rho_sub,
+            "log_w": log_w,
+            "stopped": stopped,
+            "sum_accept": sum_accept,
+            "num_steps": num_steps,
+        }
 
-                nprime = int(nprime) + int(nprime2)
-                stopprime = int(
-                    stopprime or stopprime2 or self.stop_criterion(xminus, xplus, rminus, rplus)
-                )
-                alphaprime = alphaprime + alphaprime2
-                nalphaprime = nalphaprime + nalphaprime2
+    def _leapfrog(self, x, r, g, signed_step, phi):
+        """One leapfrog step; also returns the log density at the new position."""
+        half = (signed_step / 2)[:, None]
+        r = r + half * g
+        x = x + signed_step[:, None] * (self.inv_metric * r)
+        log_pdf, g = logpdf_and_grad(self.target, x, phi)
+        r = r + half * g
+        return x, r, g, log_pdf
 
-        return (
-            xminus,
-            rminus,
-            gradminus,
-            xplus,
-            rplus,
-            gradplus,
-            xprime,
-            rprime,
-            nprime,
-            stopprime,
-            alphaprime,
-            nalphaprime,
-        )
+    def _kinetic(self, r):
+        return 0.5 * np.sum(r * (self.inv_metric * r), axis=1)
 
-    def stop_criterion(self, xminus, xplus, rminus, rplus):
-        """
-        Description
-        -----------
-        Checks if a U-turn is present in the furthest nodes in the NUTS
-        tree
-        """
-        dx = xplus - xminus
-        return (np.dot(dx, rminus.T) < 0) or (np.dot(dx, rplus.T) < 0)
+    def _logpdf(self, x, phi):
+        # Some targets (e.g. SciPy frozen distributions) return a scalar for a single row
+        return np.reshape(self.target.logpdf(x, phi=phi), (len(x),))
 
     def NUTSLeapfrog(self, x, r, grad_x, direction, step_size, temperature=1.0):
         """
@@ -340,7 +500,8 @@ class NUTSProposal(UnadjustedNUTSProposal):
     """NUTS used as a pi-invariant MCMC kernel.
 
     NUTS already leaves the target invariant: it chooses among the trajectory points by slice
-    sampling (Hoffman & Gelman, Algorithm 3). An extra HMC-style accept/reject step on the
+    or multinomial sampling, which accounts for the energy change. An extra HMC-style
+    accept/reject step on the
     returned point is not a valid Metropolis-Hastings correction for NUTS and breaks that
     invariance, so this class applies the plain NUTS move. It is kept so that samplers can
     select NUTS as an accept/reject (MCMC) kernel, paired with the asymptotic L-kernel.
