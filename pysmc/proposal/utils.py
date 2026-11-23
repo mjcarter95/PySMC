@@ -13,6 +13,21 @@ def draw_rows(distribution, num, dim, rng=None):
     return np.reshape(distribution.rvs(num, **kwargs), (num, dim))
 
 
+def logpdf_and_grad(target, x, phi=1.0):
+    """Log densities and gradients of ``target`` at a batch ``x``, as ``(N,)`` and ``(N, dim)``.
+
+    Uses the target's ``logpdf_and_grad`` if it has one (one evaluation for both), and its
+    ``logpdf`` and ``logpdfgrad`` otherwise. Some targets (e.g. SciPy frozen distributions)
+    return a scalar log density for a single row, so the results are reshaped.
+    """
+    combined = getattr(target, "logpdf_and_grad", None)
+    if callable(combined):
+        log_pdfs, grads = combined(x, phi=phi)
+    else:
+        log_pdfs, grads = target.logpdf(x, phi=phi), target.logpdfgrad(x, phi=phi)
+    return np.reshape(log_pdfs, (len(x),)), np.reshape(grads, np.shape(x))
+
+
 def check_inv_metric(inv_metric, dim):
     """Validate a diagonal inverse metric M^-1 and return it as a float array.
 

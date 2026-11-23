@@ -13,6 +13,11 @@ class TargetBase:
     adaptive sampler). The random walk never evaluates it, so a target used only with the
     random walk can leave it out.
 
+    A target may also define ``logpdf_and_grad(x, phi)``, returning both at once as
+    ``(logpdf, logpdfgrad)``. NUTS uses it at every leapfrog step when it exists. It is worth
+    defining when both come from one computation, as with Stan's autodiff
+    (:class:`~pysmc.model.bridgestan.StanModel` defines it).
+
     **Tempering.** The tempered sampler moves through a sequence of targets pi_phi from phi = 0
     to phi = 1. The standard form, which :class:`~pysmc.tempering.AdaptiveTempering` assumes, is
 

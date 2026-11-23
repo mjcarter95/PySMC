@@ -80,7 +80,7 @@ class UnadjustedHMCProposal(ProposalBase):
                 positions, momenta, grad_x, phi=smc_state.phi
             )
 
-        smc_state.update_samples(positions, momenta)
+        smc_state.update_samples(positions, momenta, log_pdf_grads=grad_x)
         # With no accept/reject step, every move is taken.
         smc_state.acceptance_rate = np.ones(smc_state.num_particles_local)
 
