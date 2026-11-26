@@ -10,7 +10,7 @@ from typing import Any
 import autograd.numpy as np
 from numpy.random import Generator
 
-from pysmc.adaption import ParallelWindowedAdaption, PreTuning, TemperingAdaptation
+from pysmc.adaption import FTTuning, ParallelWindowedAdaption, PreTuning, TemperingAdaptation
 from pysmc.adaption.pretuning import proposal_kind
 from pysmc.adaption.tempering import DEFAULT_MAX_MOVES
 from pysmc.executor.sequential import SequentialExecutor
@@ -170,7 +170,7 @@ def create_tempering(tempering_scheme: str, executor=None) -> TemperingBase:
 Statistics = SMCStatistics | TemperedSMCStatistics
 
 #: Values of ``TemperedSMCSampler``'s ``adaptation`` argument.
-TEMPERING_ADAPTATIONS = (None, "metric", "pretuning")
+TEMPERING_ADAPTATIONS = (None, "metric", "pretuning", "ft")
 
 
 def check_num_iters(num_iters) -> None:
@@ -508,8 +508,12 @@ class TemperedSMCSampler(SamplerBase):
 
             ``"pretuning"`` also adapts the metric, then chooses each particle's step size (and
             HMC number of steps, or RW scale) before every move from one trial move per particle
-            (Algorithm 6; see :class:`pysmc.adaption.PreTuning`). The ``step_size``,
-            ``num_steps`` and ``scale`` in ``proposal_args`` are then not used.
+            (Algorithm 6; see :class:`pysmc.adaption.PreTuning`). ``"ft"`` also adapts the
+            metric, and gives each particle its own step size (and HMC number of steps, or RW
+            scale), resampled at every temperature in proportion to how far the previous
+            temperature's first move went per unit cost, then perturbed (Algorithm 5; see
+            :class:`pysmc.adaption.FTTuning`). With either, the ``step_size``, ``num_steps`` and
+            ``scale`` in ``proposal_args`` are not used.
         moves: Moves per temperature: a positive integer (default 1), or ``"adaptive"`` to
             repeat the move until the particles have decorrelated from their positions before
             the first move (Algorithm 3 of Buchholz, Chopin & Jacob).
@@ -519,8 +523,11 @@ class TemperedSMCSampler(SamplerBase):
             product of correlations (default 0.1).
         decorrelation_fraction: With adaptive moves, the fraction of the dimensions allowed to
             stay above the threshold when the moves stop (default 0.1).
-        adaptation_args: Options of the step-size scheme, for ``adaptation="pretuning"``: the
-            keyword arguments of :class:`pysmc.adaption.PreTuning` (``target_acceptance``,
+        adaptation_args: Options of the step-size scheme. For ``adaptation="ft"``, the keyword
+            arguments of :class:`pysmc.adaption.FTTuning` (``initial_max``,
+            ``initial_num_steps``, ``step_size_sd``, ``min_num_steps``, ``max_num_steps``). For
+            ``adaptation="pretuning"``, those of :class:`pysmc.adaption.PreTuning`
+            (``target_acceptance``,
             ``initial_trial_max``, ``max_num_steps``, ``num_steps_change``, ``raise_fraction``,
             ``lower_fraction``, ``log_ratio_clip``, and for NUTS ``trial_max_tree_depth``).
 
@@ -557,7 +564,7 @@ class TemperedSMCSampler(SamplerBase):
                 f"Invalid adaptation {adaptation!r}; available: "
                 f"{', '.join(repr(a) for a in TEMPERING_ADAPTATIONS)}."
             )
-        if adaptation_args and adaptation != "pretuning":
+        if adaptation_args and adaptation not in ("pretuning", "ft"):
             raise ValueError(
                 f"adaptation_args are options of a step-size scheme, which adaptation "
                 f"{adaptation!r} doesn't have."
@@ -578,8 +585,9 @@ class TemperedSMCSampler(SamplerBase):
         self.forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
         self.adaptation = None
         step_size_tuning = None
-        if adaptation == "pretuning":
-            step_size_tuning = PreTuning(
+        if adaptation in ("pretuning", "ft"):
+            tuning_cls = PreTuning if adaptation == "pretuning" else FTTuning
+            step_size_tuning = tuning_cls(
                 proposal_kind(self.forward_kernel),
                 target.dim,
                 self.executor,

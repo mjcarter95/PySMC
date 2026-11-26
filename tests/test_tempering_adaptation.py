@@ -517,5 +517,5 @@ def test_sampler_is_reproducible_with_adaptation():
 
 
 def test_sampler_rejects_unknown_adaptation():
-    with pytest.raises(ValueError, match="Invalid adaptation 'ft'"):
-        TemperedSMCSampler(TemperedGaussian(), "hmc", adaptation="ft")
+    with pytest.raises(ValueError, match="Invalid adaptation 'dual-averaging'"):
+        TemperedSMCSampler(TemperedGaussian(), "hmc", adaptation="dual-averaging")
