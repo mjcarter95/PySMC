@@ -150,7 +150,9 @@ class TemperingAdaptation:
         floor: Value the metric is regularised towards.
         step_size_tuning: An object with ``tune(smc_state, forward_kernel)`` that sets the
             kernel's per-particle step sizes (or RW scales) after the metric, such as
-            :class:`pysmc.adaption.PreTuning`; or None to keep the kernel's own.
+            :class:`pysmc.adaption.PreTuning` or :class:`pysmc.adaption.FTTuning`; or None to
+            keep the kernel's own. If it has ``observe(smc_state, forward_kernel)``, that is
+            called after the first move at each temperature.
 
     Attributes:
         metric: The latest adapted variance, or None before the first adaptation.
@@ -253,6 +255,11 @@ class TemperingAdaptation:
         smc_state = self.forward_kernel.propose(smc_state)
         self.num_moves += 1
         self.num_evaluations += move_cost(self.forward_kernel, self.executor)
+        # A tuning scheme that learns from past moves (FT) scores the first move of each
+        # temperature, the first after the particles have been resampled
+        observe = getattr(self.step_size_tuning, "observe", None)
+        if self.num_moves == 1 and observe is not None:
+            observe(smc_state, self.forward_kernel)
         return smc_state
 
 

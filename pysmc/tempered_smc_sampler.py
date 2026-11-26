@@ -33,8 +33,10 @@ class TemperedSMCStatistics:
     ``step_size_sd[k]`` the weighted mean and SD of the chosen step sizes (or RW scales),
     ``num_steps_mean[k]`` the weighted mean of the chosen HMC numbers of steps,
     ``num_trial_evaluations[k]`` the target (gradient) evaluations of the trial moves, over all
-    processes, and ``tuning_fallback[k]`` whether a fallback was used. They are NaN (0, False)
-    without step-size tuning.
+    processes, and ``tuning_fallback[k]`` whether a fallback was used. With FT tuning,
+    ``mean_score[k]`` is the weighted mean score of the moves iteration k's values were drawn
+    from, and the trial and fit statistics stay NaN (FT makes no trial moves). They are NaN (0,
+    False) without step-size tuning.
     """
 
     def __init__(self, N, K, dim, executor):
@@ -64,6 +66,7 @@ class TemperedSMCStatistics:
         self.num_steps_mean = np.full(K, np.nan)
         self.num_trial_evaluations = np.zeros(K, dtype=int)
         self.tuning_fallback = np.zeros(K, dtype=bool)
+        self.mean_score = np.full(K, np.nan)
         self.states = None
         self.run_time = None
 
@@ -94,6 +97,7 @@ class TemperedSMCStatistics:
         self.num_steps_mean[k] = tuning["num_steps_mean"]
         self.num_trial_evaluations[k] = tuning["num_trial_evaluations"]
         self.tuning_fallback[k] = tuning["fallback"]
+        self.mean_score[k] = tuning.get("mean_score", np.nan)
 
 
 class TemperedSMCSampler:

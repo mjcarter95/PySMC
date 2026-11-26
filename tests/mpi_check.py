@@ -188,6 +188,22 @@ CASES = [
         log_z_tol=0.41,
     ),
     Case(
+        "tempered-rw-ft",
+        tempered(proposal="rw", tempering_scheme="adaptive", adaptation="ft"),
+        10,
+        mean_tol=0.31,
+        var_tol=0.65,
+        log_z_tol=0.48,
+    ),
+    Case(
+        "tempered-hmc-ft",
+        tempered(proposal="hmc", tempering_scheme="adaptive", adaptation="ft"),
+        10,
+        mean_tol=0.31,
+        var_tol=0.76,
+        log_z_tol=0.48,
+    ),
+    Case(
         "tempered-hmc-adaptive",
         tempered(proposal="hmc", tempering_scheme="adaptive"),
         10,
@@ -224,6 +240,7 @@ TEMPERED_STATISTICS = [
     "num_steps_mean",
     "num_trial_evaluations",
     "tuning_fallback",
+    "mean_score",
 ]
 
 
@@ -332,6 +349,37 @@ def check_pretuning_draws(executor, failures):
         failures.append(f"pretuning: rank {executor.rank} drew only its own trials")
 
 
+def check_ft_draws(executor, failures):
+    """FT draws each particle's values from the scored pool of all ranks, not only its own."""
+    from pysmc.adaption import FTTuning, TemperingAdaptation
+    from pysmc.proposal import HMCProposal
+    from pysmc.state import SMCState
+
+    if executor.num_procs == 1:
+        return
+    rng = np.random.default_rng(400 + executor.rank)
+    target = Target()
+    num_local = NUM_SAMPLES // executor.num_procs
+    state = SMCState(target, NUM_SAMPLES, executor)
+    state.positions = POST_MEAN + np.sqrt(POST_VAR) * rng.standard_normal((num_local, DIM))
+    state.log_pdfs = target.logpdf(state.positions)
+    state.log_pdf_grads = target.logpdfgrad(state.positions)
+    state.momenta = np.zeros_like(state.positions)
+    state.normalised_weights = np.full(num_local, 1 / NUM_SAMPLES)
+    state.log_weights = np.log(state.normalised_weights)
+    kernel = HMCProposal(target, 0.1, 3, rng=rng)
+    tuning = FTTuning("hmc", DIM, executor, rng, initial_max=0.5)
+    adaptation = TemperingAdaptation(kernel, executor, step_size_tuning=tuning)
+    for _ in range(2):  # the first temperature scores, the second draws from the pool
+        adaptation.adapt(state)
+        adaptation.move(state)
+    if tuning.pool["score"].size != NUM_SAMPLES:
+        failures.append("ft: the pool doesn't hold every rank's scored values")
+    own = (tuning.last_index // num_local) == executor.rank
+    if own.all():
+        failures.append(f"ft: rank {executor.rank} drew only its own values")
+
+
 def check(executor):
     from mpi4py import MPI
 
@@ -340,6 +388,7 @@ def check(executor):
     check_resampling(executor, failures)
     check_weighted_mean_covar(executor, failures)
     check_pretuning_draws(executor, failures)
+    check_ft_draws(executor, failures)
     for case in CASES:
         state, stats, (mean_err, var_err, log_z_err) = errors(case, executor, seed=1)
 

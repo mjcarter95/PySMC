@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 from scipy.stats import multivariate_normal
 
+from pysmc.adaption.ft import FTTuning
 from pysmc.adaption.pretuning import PreTuning, proposal_kind
 from pysmc.adaption.tempering import DEFAULT_MAX_MOVES, TemperingAdaptation
 from pysmc.initialise.gaussian import GaussianInitialiser
@@ -134,8 +135,9 @@ class Case:
     # per_particle_hmc_args).
     steps: str = "scalar"
     # Tempered runs: "none"; "metric" to set the metric (RW step variance) from the particles at
-    # every temperature; or "pretuning" to also choose the step sizes (RW scales, HMC numbers of
-    # steps) from trial moves. And the moves per temperature, an integer or "adaptive".
+    # every temperature; "pretuning" to also choose the step sizes (RW scales, HMC numbers of
+    # steps) from trial moves; or "ft" to tune them from past moves instead. And the moves per
+    # temperature, an integer or "adaptive".
     adaptation: str = "none"
     moves: int | str = 1
 
@@ -235,9 +237,16 @@ def run_once(case, seed):
                 # uncapped default is exercised in tests/test_pretuning.py and tests/mpi_check.py.
                 cap = {"trial_max_tree_depth": 6} if case.proposal == "nuts" else {}
                 tuning = PreTuning(proposal_kind(proposal), DIM, rng=rng, **cap)
+            elif case.adaptation == "ft":
+                # FT's step sizes climb slowly from their start (perturbations of 0.015), and NUTS
+                # moves with step sizes near zero build deep trees, so start NUTS from U(0, 0.5)
+                # to keep the cases fast. The default start (U(0, 0.1)) is exercised in
+                # tests/test_ft.py and tests/mpi_check.py.
+                start = {"initial_max": 0.5} if case.proposal == "nuts" else {}
+                tuning = FTTuning(proposal_kind(proposal), DIM, rng=rng, **start)
             adaptation = TemperingAdaptation(
                 proposal,
-                adapt_metric=case.adaptation in ("metric", "pretuning"),
+                adapt_metric=case.adaptation in ("metric", "pretuning", "ft"),
                 moves=case.moves,
                 max_moves=DEFAULT_MAX_MOVES[case.proposal],
                 step_size_tuning=tuning,
@@ -360,6 +369,14 @@ TEMPERED_CASES = [
     Case("hmc", True, True, 2000, 10, 40, adaptation="pretuning", moves="adaptive"),
     Case("nuts", True, True, 300, 8, 32, adaptation="pretuning"),
     Case("nuts", True, True, 300, 8, 32, adaptation="pretuning", moves="adaptive"),
+    # Step sizes (RW scales, HMC numbers of steps) tuned by FT, with one move and with adaptive
+    # moves per temperature
+    Case("rw", True, True, 4000, 20, 40, adaptation="ft"),
+    Case("rw", True, True, 2000, 10, 40, adaptation="ft", moves="adaptive"),
+    Case("hmc", True, True, 4000, 20, 40, adaptation="ft"),
+    Case("hmc", True, True, 2000, 10, 40, adaptation="ft", moves="adaptive"),
+    Case("nuts", True, True, 300, 8, 32, adaptation="ft"),
+    Case("nuts", True, True, 300, 8, 32, adaptation="ft", moves="adaptive"),
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
 
