@@ -166,9 +166,10 @@ def test_hmc_accept_reject_uses_the_metric():
 def test_hmc_proposal_passes_its_metric_to_accept_reject(monkeypatch):
     seen = {}
 
-    def spy(smc_state, inv_metric=None, rng=None):
+    def spy(smc_state, inv_metric=None, rng=None, return_probability=False):
         seen["inv_metric"] = inv_metric
-        return np.ones(smc_state.num_particles_local, dtype=bool)
+        accepted = np.ones(smc_state.num_particles_local, dtype=bool)
+        return (accepted, accepted.astype(float)) if return_probability else accepted
 
     monkeypatch.setattr("pysmc.proposal.hmc.hmc_accept_reject", spy)
     proposal = HMCProposal(Gaussian(), 0.2, 5, inv_metric=SCALES**2)

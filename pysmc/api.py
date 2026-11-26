@@ -10,7 +10,8 @@ from typing import Any
 import autograd.numpy as np
 from numpy.random import Generator
 
-from pysmc.adaption import ParallelWindowedAdaption
+from pysmc.adaption import ParallelWindowedAdaption, TemperingAdaptation
+from pysmc.adaption.tempering import DEFAULT_MAX_MOVES
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.initialise import GaussianInitialiser, TemperedInitialiser, UniformInitialiser
 from pysmc.lkernel import AsymptoticLKernel, ForwardLKernel, GaussianApproxLKernel, LKernelBase
@@ -167,6 +168,9 @@ def create_tempering(tempering_scheme: str, executor=None) -> TemperingBase:
 
 Statistics = SMCStatistics | TemperedSMCStatistics
 
+#: Values of ``TemperedSMCSampler``'s ``adaptation`` argument.
+TEMPERING_ADAPTATIONS = (None, "metric")
+
 
 def check_num_iters(num_iters) -> None:
     """Raise a ValueError unless ``num_iters`` is a positive integer."""
@@ -253,7 +257,8 @@ class MCMCSampler(SamplerBase):
         proposal: ``"rw"``, ``"hmc"`` or ``"nuts"``, each with accept/reject.
         proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``:
 
-            - ``"rw"``: ``cov``, the variance of the Gaussian step in every dimension.
+            - ``"rw"``: ``cov``, the variance of the Gaussian step in every dimension, and
+              ``scale``, a factor on the step's standard deviation (default 1).
             - ``"hmc"``: ``step_size`` and ``num_steps`` (each a scalar, or one value per
               particle on this process), ``inv_metric`` (diagonal of M^-1), and
               ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
@@ -310,7 +315,8 @@ class SMCSampler(SamplerBase):
         proposal: ``"rw"``, ``"hmc"`` or ``"nuts"``, without accept/reject.
         proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``:
 
-            - ``"rw"``: ``cov``, the variance of the Gaussian step in every dimension.
+            - ``"rw"``: ``cov``, the variance of the Gaussian step in every dimension, and
+              ``scale``, a factor on the step's standard deviation (default 1).
             - ``"hmc"``: ``step_size`` and ``num_steps`` (each a scalar, or one value per
               particle on this process), ``inv_metric`` (diagonal of M^-1), and
               ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
@@ -469,7 +475,8 @@ class TemperedSMCSampler(SamplerBase):
         proposal: ``"rw"``, ``"hmc"`` or ``"nuts"``, each with accept/reject.
         proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``:
 
-            - ``"rw"``: ``cov``, the variance of the Gaussian step in every dimension.
+            - ``"rw"``: ``cov``, the variance of the Gaussian step in every dimension, and
+              ``scale``, a factor on the step's standard deviation (default 1).
             - ``"hmc"``: ``step_size`` and ``num_steps`` (each a scalar, or one value per
               particle on this process), ``inv_metric`` (diagonal of M^-1), and
               ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
@@ -489,9 +496,31 @@ class TemperedSMCSampler(SamplerBase):
             when it is much wider than N(0, I), or the initial weights degenerate.
         resampling_threshold: Resample when the ESS falls below this fraction of
             ``num_samples``.
+        adaptation: None (the default) to move with the proposal as given, or ``"metric"``
+            to set its metric from the particles at every temperature, before the move: the
+            HMC/NUTS inverse metric, or the RW step variance, becomes the weighted variance of
+            the particles, regularised towards a small constant (see
+            :class:`pysmc.adaption.TemperingAdaptation`). The ``inv_metric`` or ``cov`` in
+            ``proposal_args`` is then not used. For RW the step is N(0, s^2 Sigma), with
+            ``scale`` s defaulting to 2.38 / sqrt(dim), the standard random-walk scaling for
+            Gaussian targets (Roberts, Gelman & Gilks, 1997).
+        moves: Moves per temperature: a positive integer (default 1), or ``"adaptive"`` to
+            repeat the move until the particles have decorrelated from their positions before
+            the first move (Algorithm 3 of Buchholz, Chopin & Jacob).
+        max_moves: Cap on the number of adaptive moves per temperature. Defaults to 1000 for
+            RW and 100 for HMC and NUTS, the values of the authors' code.
+        decorrelation_threshold: With adaptive moves, the threshold on each dimension's
+            product of correlations (default 0.1).
+        decorrelation_fraction: With adaptive moves, the fraction of the dimensions allowed to
+            stay above the threshold when the moves stop (default 0.1).
+
+    The adaptation follows Buchholz, A., Chopin, N. and Jacob, P. E., "Adaptive tuning of
+    Hamiltonian Monte Carlo within sequential Monte Carlo", arXiv:1808.07730 (v2, 2020).
 
     Attributes:
         tempering: Tempering scheme, in addition to the :class:`SamplerBase` attributes.
+        adaptation: The :class:`pysmc.adaption.TemperingAdaptation` that sets the metric and
+            runs the moves, or None for one move with the proposal as given.
     """
 
     def __init__(
@@ -506,7 +535,17 @@ class TemperedSMCSampler(SamplerBase):
         *,
         initial_distribution=None,
         resampling_threshold: float = 0.5,
+        adaptation: str | None = None,
+        moves: int | str = 1,
+        max_moves: int | None = None,
+        decorrelation_threshold: float = 0.1,
+        decorrelation_fraction: float = 0.1,
     ) -> None:
+        if adaptation not in TEMPERING_ADAPTATIONS:
+            raise ValueError(
+                f"Invalid adaptation {adaptation!r}; available: "
+                f"{', '.join(repr(a) for a in TEMPERING_ADAPTATIONS)}."
+            )
         # BNC estimates each iteration's constant from the density of the move, which the
         # tempered sampler's accept/reject kernels do not have.
         if recycling_scheme == "bnc":
@@ -515,9 +554,23 @@ class TemperedSMCSampler(SamplerBase):
                 "moves have no proposal density. Use 'nc', 'ess' or 'cess' instead."
             )
         super().__init__(target, executor, seed)
-        proposal_args = {**(proposal_args or {}), "rng": self.rng}
+        user_args = proposal_args or {}
+        proposal_args = {**user_args, "rng": self.rng}
+        if adaptation is not None and proposal == "rw" and "scale" not in user_args:
+            proposal_args["scale"] = 2.38 / np.sqrt(target.dim)
 
         self.forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
+        self.adaptation = None
+        if adaptation is not None or moves != 1:
+            self.adaptation = TemperingAdaptation(
+                self.forward_kernel,
+                self.executor,
+                adapt_metric=adaptation is not None,
+                moves=moves,
+                max_moves=DEFAULT_MAX_MOVES.get(proposal, 100) if max_moves is None else max_moves,
+                decorrelation_threshold=decorrelation_threshold,
+                decorrelation_fraction=decorrelation_fraction,
+            )
         self.tempering = create_tempering(tempering_scheme, self.executor)
         self.recycling = create_recycling(recycling_scheme, self.executor)
         self.initialiser = TemperedInitialiser(
@@ -536,6 +589,7 @@ class TemperedSMCSampler(SamplerBase):
             executor=self.executor,
             rng=self.rng,
             resampling_threshold=resampling_threshold,
+            adaptation=self.adaptation,
         )
         self.lkernel = self.engine.lkernel
 

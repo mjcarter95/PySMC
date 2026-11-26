@@ -182,6 +182,15 @@ class UnadjustedNUTSProposal(ProposalBase):
         max_tree_depth: Maximum number of doublings of the trajectory.
         step_size_jitter: Fraction by which the step size is jittered at every move.
         last_step_size: Step size of each particle in the latest move, after jitter.
+        last_proposed_positions: Point each particle's latest trajectory selected (NUTS has
+            no separate accept/reject step, so this is where the particle moved).
+        last_acceptance_probability: NUTS's acceptance statistic for each particle's latest
+            move: the HMC acceptance probability averaged over its trajectory (Stan's
+            ``accept_stat__``).
+        last_cost: Gradient evaluations of each particle's latest move: its number of leapfrog
+            steps.
+        last_trajectory_steps: Number of leapfrog steps of each trajectory in the latest call
+            to :meth:`sample_trajectories`.
     """
 
     uses_gradients = True
@@ -206,6 +215,10 @@ class UnadjustedNUTSProposal(ProposalBase):
         self.max_tree_depth = _check_max_tree_depth(max_tree_depth)
         self.step_size_jitter = check_jitter(step_size_jitter, "step_size_jitter")
         self.last_step_size = None
+        self.last_proposed_positions = None
+        self.last_acceptance_probability = None
+        self.last_cost = None
+        self.last_trajectory_steps = None
         self.rng = rng
         self.integrator = LeapfrogIntegrator(target)
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
@@ -232,6 +245,9 @@ class UnadjustedNUTSProposal(ProposalBase):
 
         smc_state.update_samples(x_prime, r_prime, log_pdfs=log_pdfs, log_pdf_grads=grads)
         smc_state.acceptance_rate = acceptance_rate
+        self.last_proposed_positions = np.array(x_prime, dtype=float)
+        self.last_acceptance_probability = np.array(acceptance_rate, dtype=float)
+        self.last_cost = self.last_trajectory_steps.copy()
 
         return smc_state
 
@@ -342,6 +358,7 @@ class UnadjustedNUTSProposal(ProposalBase):
             running[idx] = valid & keep_going
 
         acceptance = sum_accept / np.maximum(num_steps, 1)
+        self.last_trajectory_steps = num_steps
         return x_sel, r_sel, acceptance, depth, lp_sel, g_sel
 
     def _build_subtree(self, x, r, g, signed_step, tree_depth, reference, joint0, phi):

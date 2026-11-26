@@ -50,6 +50,34 @@ def check_inv_metric(inv_metric, dim):
     return inv_metric
 
 
+def check_positive(value, name):
+    """Validate a step size or scale: a positive finite scalar, or a 1-D array of them.
+
+    Returns:
+        A float for a scalar, or a copy of the array.
+
+    Raises:
+        ValueError: Naming ``name``, if the value is invalid.
+    """
+    values = np.asarray(value, dtype=float)
+    if values.ndim > 1 or values.size == 0 or not np.all(np.isfinite(values) & (values > 0)):
+        raise ValueError(
+            f"{name} must be a positive finite scalar or a 1-D array of them, one per "
+            f"particle, got {value!r}."
+        )
+    return float(values) if values.ndim == 0 else values.copy()
+
+
+def per_particle(value, num, name):
+    """Broadcast a scalar to ``num`` particles, or check that an array has one value each."""
+    values = np.asarray(value)
+    if values.ndim == 1 and values.shape != (num,):
+        raise ValueError(
+            f"{name} has {values.size} values, but there are {num} particles on this process."
+        )
+    return np.broadcast_to(values, (num,))
+
+
 def check_jitter(jitter, name):
     """Validate a jitter fraction: a number in [0, 1)."""
     if isinstance(jitter, bool) or not np.isscalar(jitter) or not 0 <= jitter < 1:
@@ -120,7 +148,7 @@ def gaussian_momentum(inv_metric):
     return DiagonalGaussian.from_precision(inv_metric)
 
 
-def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None):
+def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None, return_probability=False):
     """Metropolis-Hastings accept/reject for a move x -> x'.
 
     x is ``positions_old`` and x' is ``positions``.
@@ -140,9 +168,11 @@ def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None):
         log_q_forward: log q(x' | x), the density of the move that was made.
         log_q_reverse: log q(x | x'), the density of the reverse move.
         rng: Random number generator.
+        return_probability: Whether to also return the acceptance probabilities.
 
     Returns:
-        Boolean array, True where the move is accepted.
+        Boolean array, True where the move is accepted; with ``return_probability``, the tuple
+        ``(accepted, probability)``, with probability min(1, exp(log acceptance ratio)).
     """
     if rng is None:
         rng = np.random.default_rng()
@@ -153,10 +183,14 @@ def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None):
     # Accept or reject the proposed samples
     accepted = np.log(rng.uniform(size=smc_state.num_particles_local)) < log_acceptance_ratio
 
+    if return_probability:
+        with np.errstate(over="ignore"):
+            probability = np.minimum(1.0, np.exp(log_acceptance_ratio))
+        return accepted, np.where(np.isnan(probability), 0.0, probability)
     return accepted
 
 
-def hmc_accept_reject(smc_state, inv_metric=None, rng=None):
+def hmc_accept_reject(smc_state, inv_metric=None, rng=None, return_probability=False):
     """Metropolis accept/reject for an HMC trajectory (x, r) -> (x', r').
 
     x and r are ``positions_old`` and ``momenta_old``; x' and r' are ``positions`` and
@@ -170,9 +204,11 @@ def hmc_accept_reject(smc_state, inv_metric=None, rng=None):
             and ``log_pdfs``.
         inv_metric: Diagonal of M^-1, one value per dimension. Defaults to the identity.
         rng: Random number generator.
+        return_probability: Whether to also return the acceptance probabilities.
 
     Returns:
-        Boolean array, True where the move is accepted.
+        Boolean array, True where the move is accepted; with ``return_probability``, the tuple
+        ``(accepted, probability)``, with probability min(1, exp(H1 - H0)).
     """
     if rng is None:
         rng = np.random.default_rng()
@@ -193,4 +229,6 @@ def hmc_accept_reject(smc_state, inv_metric=None, rng=None):
     # Accept or reject the proposed samples
     accepted = rng.uniform(size=smc_state.num_particles_local) < acceptance_probability
 
+    if return_probability:
+        return accepted, np.where(np.isnan(acceptance_probability), 0.0, acceptance_probability)
     return accepted

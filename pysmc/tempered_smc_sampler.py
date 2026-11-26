@@ -3,6 +3,7 @@ from time import time
 import autograd.numpy as np
 from tqdm import tqdm
 
+from pysmc.adaption.tempering import move_cost
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.importance_sampling import estimate_moments_tempered
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
@@ -17,7 +18,14 @@ class TemperedSMCStatistics:
     """Per-iteration estimates and diagnostics of a tempered SMC run.
 
     ``acceptance_rate``, ``resampled`` and ``states`` follow the same conventions as in
-    :class:`pysmc.smc_sampler.SMCStatistics`.
+    :class:`pysmc.smc_sampler.SMCStatistics`; ``acceptance_rate[k]`` is that of the last move of
+    iteration k.
+
+    ``num_moves[k]`` is the number of moves at iteration k, ``max_moves_hit[k]`` whether
+    adaptive moves stopped at their cap, and ``num_evaluations[k]`` the target evaluations
+    (gradient evaluations for HMC and NUTS) the moves used, over all processes. ``metric`` is
+    the adapted metric (the HMC/NUTS inverse metric, or the RW step variance) at each iteration,
+    shape (K, dim) in the target's unconstrained dimension, or None if the run adapts none.
     """
 
     def __init__(self, N, K, dim, executor):
@@ -35,6 +43,10 @@ class TemperedSMCStatistics:
         self.phi = np.zeros(K)
         self.recycling_constants = np.zeros(K)
         self.acceptance_rate = np.zeros(K)
+        self.num_moves = np.zeros(K, dtype=int)
+        self.max_moves_hit = np.zeros(K, dtype=bool)
+        self.num_evaluations = np.zeros(K, dtype=int)
+        self.metric = None
         self.states = None
         self.run_time = None
 
@@ -44,6 +56,16 @@ class TemperedSMCStatistics:
         self.log_normalising_constant[k] = smc_state.log_normalising_constant
         self.acceptance_rate[k] = mean_acceptance(smc_state, self.executor)
         self.resampled[k] = smc_state.resampled
+
+    def update_moves(self, k, num_moves, num_evaluations, max_moves_hit=False, metric=None):
+        """Record iteration k's moves, and its adapted metric if there is one."""
+        self.num_moves[k] = num_moves
+        self.num_evaluations[k] = num_evaluations
+        self.max_moves_hit[k] = max_moves_hit
+        if metric is not None:
+            if self.metric is None:
+                self.metric = np.full((self.K, np.size(metric)), np.nan)
+            self.metric[k] = metric
 
 
 class TemperedSMCSampler:
@@ -56,7 +78,14 @@ class TemperedSMCSampler:
         executor=None,
         rng=None,
         resampling_threshold=0.5,
+        adaptation=None,
     ):
+        """
+        Args:
+            adaptation: A :class:`pysmc.adaption.TemperingAdaptation` that sets the metric and
+                runs the moves at each iteration, or None (the default) for one move with the
+                kernel as given.
+        """
         if tempering is None:
             tempering = LinearTempering()
         if recycling is None:
@@ -71,6 +100,7 @@ class TemperedSMCSampler:
         self.recycling = recycling  # Recycling scheme
         self.executor = executor  # Executor (Sequential, MPI)
         self.rng = rng
+        self.adaptation = adaptation  # Metric and number of moves, or None
 
         self.resample_method = MultinomialResampling(
             resampling_threshold=resampling_threshold, executor=self.executor, rng=self.rng
@@ -130,10 +160,19 @@ class TemperedSMCSampler:
         # Resample if needed
         smc_state, _ = self.resample_method.resample_if_required(smc_state)
 
-        # Move the particles with a pi_{phi_k}-invariant kernel
-        smc_state = self.forward_kernel.propose(smc_state)
+        # Move the particles with a pi_{phi_k}-invariant kernel: once, or as the adaptation
+        # decides, after it has set the metric from the particles
+        if self.adaptation is None:
+            smc_state = self.forward_kernel.propose(smc_state)
+            moves = (1, move_cost(self.forward_kernel, self.executor), False, None)
+        else:
+            smc_state = self.adaptation.adapt(smc_state)
+            smc_state = self.adaptation.move(smc_state)
+            a = self.adaptation
+            moves = (a.num_moves, a.num_evaluations, a.max_moves_hit, a.metric)
 
         # Estimate moments and diagnostics
         smc_statistics.update(k, smc_state)
+        smc_statistics.update_moves(k, *moves)
 
         return smc_state, smc_statistics

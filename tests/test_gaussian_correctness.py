@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 from scipy.stats import multivariate_normal
 
+from pysmc.adaption.tempering import DEFAULT_MAX_MOVES, TemperingAdaptation
 from pysmc.initialise.gaussian import GaussianInitialiser
 from pysmc.initialise.tempered import TemperedInitialiser
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
@@ -131,6 +132,10 @@ class Case:
     # "per-particle" (HMC only: a different step size and number of steps for each particle,
     # per_particle_hmc_args).
     steps: str = "scalar"
+    # Tempered runs: "none", or "metric" to set the metric (RW step variance) from the
+    # particles at every temperature; and the moves per temperature, an integer or "adaptive".
+    adaptation: str = "none"
+    moves: int | str = 1
 
     @property
     def id(self):
@@ -145,6 +150,10 @@ class Case:
             suffix += f"-{self.selection}"
         if self.steps != "scalar":
             suffix += f"-{self.steps}"
+        if self.adaptation != "none":
+            suffix += f"-{self.adaptation}"
+        if self.moves != 1:
+            suffix += f"-{self.moves}-moves"
         return f"{kind}-{self.proposal}-{ar}{suffix}"
 
 
@@ -213,8 +222,23 @@ def run_once(case, seed):
     n, k = case.num_particles, case.num_iters
 
     if case.tempered:
+        adaptation = None
+        if case.adaptation != "none" or case.moves != 1:
+            if case.adaptation == "metric" and case.proposal == "rw":
+                proposal.set_scale(2.38 / np.sqrt(DIM))  # TemperedSMCSampler's default
+            adaptation = TemperingAdaptation(
+                proposal,
+                adapt_metric=case.adaptation == "metric",
+                moves=case.moves,
+                max_moves=DEFAULT_MAX_MOVES[case.proposal],
+            )
         sampler = TemperedSMCSampler(
-            target, proposal, tempering=LinearTempering(), recycling=recycling, rng=rng
+            target,
+            proposal,
+            tempering=LinearTempering(),
+            recycling=recycling,
+            rng=rng,
+            adaptation=adaptation,
         )
         state = TemperedInitialiser(target, rng=rng, tempering=sampler.tempering).init(n, k)
         _, stats = sampler.sample(state, TemperedSMCStatistics(n, k, DIM, sampler.executor), k)
@@ -310,6 +334,14 @@ TEMPERED_CASES = [
     Case("nuts", True, True, num_particles=300, num_iters=8, num_replicates=24),
     Case("nuts", True, True, 300, 8, 24, selection="multinomial"),
     Case("nuts", True, True, 300, 8, 24, steps="jitter"),
+    # Metric (RW step variance) adapted from the particles, with one move and with adaptive
+    # moves per temperature
+    Case("rw", True, True, 4000, 20, 40, adaptation="metric"),
+    Case("rw", True, True, 2000, 10, 40, adaptation="metric", moves="adaptive"),
+    Case("hmc", True, True, 4000, 20, 40, adaptation="metric"),
+    Case("hmc", True, True, 2000, 10, 40, adaptation="metric", moves="adaptive"),
+    Case("nuts", True, True, 300, 8, 24, adaptation="metric"),
+    Case("nuts", True, True, 300, 8, 32, adaptation="metric", moves="adaptive"),
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
 

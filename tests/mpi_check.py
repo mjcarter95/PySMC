@@ -154,6 +154,24 @@ CASES = [
         recycled=True,
     ),
     Case(
+        "tempered-rw-metric-moves",
+        tempered(proposal="rw", tempering_scheme="adaptive", adaptation="metric", moves="adaptive"),
+        10,
+        mean_tol=0.38,
+        var_tol=0.56,
+        log_z_tol=0.35,
+    ),
+    Case(
+        "tempered-hmc-metric-moves",
+        tempered(
+            proposal="hmc", tempering_scheme="adaptive", adaptation="metric", moves="adaptive"
+        ),
+        10,
+        mean_tol=0.38,
+        var_tol=0.7,
+        log_z_tol=0.48,
+    ),
+    Case(
         "tempered-hmc-adaptive",
         tempered(proposal="hmc", tempering_scheme="adaptive"),
         10,
@@ -174,6 +192,10 @@ STATISTICS = [
     "resampled",
     "recycling_constants",
 ]
+
+# Tempered samplers only: the moves and the adapted metric must be the same on every rank, since
+# they represent the whole sample set.
+TEMPERED_STATISTICS = ["num_moves", "num_evaluations", "max_moves_hit", "metric"]
 
 
 def errors(case, executor, seed):
@@ -266,7 +288,10 @@ def check(executor):
         state, stats, (mean_err, var_err, log_z_err) = errors(case, executor, seed=1)
 
         # Every rank must have the same statistics.
-        for name in STATISTICS:
+        names = STATISTICS + [n for n in TEMPERED_STATISTICS if hasattr(stats, n)]
+        for name in names:
+            if getattr(stats, name) is None:  # e.g. no adapted metric
+                continue
             mine = np.asarray(getattr(stats, name))
             if not all(
                 np.array_equal(mine, other, equal_nan=True) for other in comm.allgather(mine)
