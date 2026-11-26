@@ -51,6 +51,23 @@ def check_inv_metric(inv_metric, dim):
     return inv_metric
 
 
+def check_jitter(jitter, name):
+    """Validate a jitter fraction: a number in [0, 1)."""
+    if isinstance(jitter, bool) or not np.isscalar(jitter) or not 0 <= jitter < 1:
+        raise ValueError(f"{name} must be a number in [0, 1), got {jitter!r}.")
+    return float(jitter)
+
+
+def jitter_step_size(step_size, jitter, rng):
+    """Step sizes ``step_size * U(1 - jitter, 1 + jitter)``, one draw per entry.
+
+    Draws nothing from ``rng`` and returns ``step_size`` unchanged when ``jitter`` is 0.
+    """
+    if jitter == 0:
+        return step_size
+    return step_size * rng.uniform(1 - jitter, 1 + jitter, size=np.shape(step_size))
+
+
 def gaussian_momentum(inv_metric):
     """Momentum distribution N(0, M) for the diagonal inverse metric M^-1 = ``inv_metric``."""
     inv_metric = np.asarray(inv_metric, dtype=float)

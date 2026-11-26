@@ -1,7 +1,15 @@
 import autograd.numpy as np
 
 from pysmc.proposal.base import ProposalBase, require_gradients
-from pysmc.proposal.utils import check_inv_metric, draw_rows, gaussian_momentum, logpdf_and_grad
+from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
+from pysmc.proposal.utils import (
+    check_inv_metric,
+    check_jitter,
+    draw_rows,
+    gaussian_momentum,
+    jitter_step_size,
+    logpdf_and_grad,
+)
 
 #: Default maximum tree depth, as in Stan: the trajectory doubles at most this many times, so it
 #: has at most ``2 ** MAX_TREE_DEPTH - 1`` leapfrog steps.
@@ -157,13 +165,24 @@ class UnadjustedNUTSProposal(ProposalBase):
             ``MultinomialSelection(divergence_threshold=500)``.
         max_tree_depth: Maximum number of doublings of the trajectory, Stan's
             ``max_treedepth``. Defaults to 10.
+        step_size_jitter: Fraction j in [0, 1) by which to jitter the step size at every move:
+            each particle's step size is multiplied by U(1 - j, 1 + j), drawn independently of
+            its state (Stan's ``stepsize_jitter``). Defaults to 0 (no jitter). The jittered move
+            is a mixture of pi-invariant NUTS moves, so it is valid wherever NUTS is used as a
+            pi-invariant kernel: use it with :class:`~pysmc.api.TemperedSMCSampler` or
+            :class:`~pysmc.api.MCMCSampler`. With a fixed-target ``SMCSampler`` the forward
+            L-kernel weight of a NUTS move is already biased (it counts the energy change
+            twice), and jitter there is untested.
         rng: Random number generator.
 
     Attributes:
         inv_metric: Diagonal of M^-1. Change it with :meth:`set_metric`.
         momentum_proposal: Momentum distribution N(0, M), set from ``inv_metric``.
+        integrator: Leapfrog integrator using M^-1.
         selection: Point-selection rule.
         max_tree_depth: Maximum number of doublings of the trajectory.
+        step_size_jitter: Fraction by which the step size is jittered at every move.
+        last_step_size: Step size of each particle in the latest move, after jitter.
     """
 
     uses_gradients = True
@@ -176,6 +195,7 @@ class UnadjustedNUTSProposal(ProposalBase):
         inv_metric=None,
         selection=None,
         max_tree_depth: int = MAX_TREE_DEPTH,
+        step_size_jitter: float = 0.0,
         rng=None,
     ):
         require_gradients(target, type(self).__name__)
@@ -185,12 +205,18 @@ class UnadjustedNUTSProposal(ProposalBase):
         self.step_size = step_size
         self.selection = _make_selection(selection)
         self.max_tree_depth = _check_max_tree_depth(max_tree_depth)
+        self.step_size_jitter = check_jitter(step_size_jitter, "step_size_jitter")
+        self.last_step_size = None
         self.rng = rng
+        self.integrator = LeapfrogIntegrator(target)
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
 
     def propose(self, smc_state):
         num = smc_state.num_particles_local
         smc_state.momenta = draw_rows(self.momentum_proposal, num, self.target.dim, self.rng)
+        step_size = np.broadcast_to(np.asarray(self.step_size, dtype=float), (num,))
+        step_size = jitter_step_size(step_size, self.step_size_jitter, self.rng)
+        self.last_step_size = step_size
 
         # Log densities and gradients at the current temperature (the state may hold them at an
         # earlier one)
@@ -204,6 +230,7 @@ class UnadjustedNUTSProposal(ProposalBase):
             smc_state.log_pdf_grads,
             smc_state.phi,
             log_pdf0=log_pdfs,
+            step_size=step_size,
         )
 
         smc_state.update_samples(x_prime, r_prime, log_pdfs=log_pdfs, log_pdf_grads=grads)
@@ -211,7 +238,7 @@ class UnadjustedNUTSProposal(ProposalBase):
 
         return smc_state
 
-    def sample_trajectories(self, x0, r0, grad0, phi=1.0, log_pdf0=None):
+    def sample_trajectories(self, x0, r0, grad0, phi=1.0, log_pdf0=None, step_size=None):
         """Run one NUTS move for every particle, in lockstep.
 
         Args:
@@ -220,6 +247,8 @@ class UnadjustedNUTSProposal(ProposalBase):
             grad0: Gradients of the log density at ``x0``, shape (N, dim).
             phi: Temperature.
             log_pdf0: Log densities at ``x0``, shape (N,). Evaluated if not given.
+            step_size: Step size of each particle, shape (N,), or a scalar. Defaults to the
+                proposal's ``step_size`` (without jitter).
 
         Returns:
             (x, r, acceptance, depth, log_pdf, grad): the selected positions and momenta; the
@@ -231,7 +260,9 @@ class UnadjustedNUTSProposal(ProposalBase):
         x0 = np.asarray(x0, dtype=float)
         r0 = np.asarray(r0, dtype=float)
         num = len(x0)
-        step = np.broadcast_to(np.asarray(self.step_size, dtype=float), (num,))
+        if step_size is None:
+            step_size = self.step_size
+        step = np.broadcast_to(np.asarray(step_size, dtype=float), (num,))
         inv = self.inv_metric
 
         if log_pdf0 is None:
@@ -358,7 +389,7 @@ class UnadjustedNUTSProposal(ProposalBase):
             if a.size == 0:
                 break
 
-            x_a, r_a, g_a, lp_a = self._leapfrog(x[a], r[a], g[a], signed_step[a], phi)
+            x_a, r_a, g_a, lp_a = self.integrator.step(x[a], r[a], g[a], signed_step[a], phi)
             x[a], r[a], g[a] = x_a, r_a, g_a
             joint = lp_a - self._kinetic(r_a)
             if leaf == 0:
@@ -431,37 +462,12 @@ class UnadjustedNUTSProposal(ProposalBase):
             "num_steps": num_steps,
         }
 
-    def _leapfrog(self, x, r, g, signed_step, phi):
-        """One leapfrog step; also returns the log density at the new position."""
-        half = (signed_step / 2)[:, None]
-        r = r + half * g
-        x = x + signed_step[:, None] * (self.inv_metric * r)
-        log_pdf, g = logpdf_and_grad(self.target, x, phi)
-        r = r + half * g
-        return x, r, g, log_pdf
-
     def _kinetic(self, r):
         return 0.5 * np.sum(r * (self.inv_metric * r), axis=1)
 
     def _logpdf(self, x, phi):
         # Some targets (e.g. SciPy frozen distributions) return a scalar for a single row
         return np.reshape(self.target.logpdf(x, phi=phi), (len(x),))
-
-    def NUTSLeapfrog(self, x, r, grad_x, direction, step_size, temperature=1.0):
-        """
-        Description
-        -----------
-        Performs a single Leapfrog step returning the final position, momentum and gradient.
-        """
-
-        r = np.add(r, (direction * step_size / 2) * grad_x)
-        x = np.add(x, direction * step_size * np.multiply(self.inv_metric, r))
-
-        grad_x = self.target.logpdfgrad(x, phi=temperature)
-
-        r = np.add(r, (direction * step_size / 2) * grad_x)
-
-        return x, r, grad_x
 
     def logpdf(self, smc_state):
         """Log density of the forward kernel for the latest move: log N(r0; 0, M).
@@ -483,13 +489,14 @@ class UnadjustedNUTSProposal(ProposalBase):
     def set_metric(self, inv_metric):
         """Set the diagonal inverse metric M^-1 and the matching momentum distribution N(0, M).
 
-        The kinetic energy (1/2) r^T M^-1 r and the momentum distribution must use the same M,
-        so they are always updated together.
+        The leapfrog dynamics, the kinetic energy (1/2) r^T M^-1 r and the momentum distribution
+        must use the same M, so they are always updated together.
 
         Args:
             inv_metric: Diagonal of M^-1, one value per dimension.
         """
         self.inv_metric = check_inv_metric(inv_metric, self.target.dim)
+        self.integrator.set_metric(self.inv_metric)
         self.momentum_proposal = gaussian_momentum(self.inv_metric)
 
     def set_step_size(self, step_size):

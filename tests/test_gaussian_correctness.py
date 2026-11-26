@@ -126,6 +126,11 @@ class Case:
     recycling: str = "none"
     # NUTS point selection: "slice" or "multinomial".
     selection: str = "slice"
+    # HMC/NUTS steps: "scalar" (PROPOSAL_ARGS), "jitter" (jittered at every move: the HMC step
+    # size and number of steps, HMC_JITTER, or the NUTS step size, NUTS_JITTER), or
+    # "per-particle" (HMC only: a different step size and number of steps for each particle,
+    # per_particle_hmc_args).
+    steps: str = "scalar"
 
     @property
     def id(self):
@@ -138,6 +143,8 @@ class Case:
             suffix += f"-{self.recycling}-recycling"
         if self.selection != "slice":
             suffix += f"-{self.selection}"
+        if self.steps != "scalar":
+            suffix += f"-{self.steps}"
         return f"{kind}-{self.proposal}-{ar}{suffix}"
 
 
@@ -151,8 +158,26 @@ PROPOSAL_ARGS = {
 }
 
 
-def make_proposal(case, target, rng):
+# Jitter fractions for the "jitter" cases: HMC step sizes 0.15-0.45 and 3-5 steps; NUTS step
+# sizes 0.25-0.75.
+HMC_JITTER = {"step_size_jitter": 0.5, "num_steps_jitter": 0.5}
+NUTS_JITTER = {"step_size_jitter": 0.5}
+
+
+def per_particle_hmc_args(num_particles):
+    """Step sizes 0.15-0.45 and 1-7 steps, spread over the particles."""
+    return {
+        "step_size": np.linspace(0.15, 0.45, num_particles),
+        "num_steps": np.arange(num_particles) % 7 + 1,
+    }
+
+
+def make_proposal(case, target, rng, num_particles=None):
     args = {**PROPOSAL_ARGS[case.proposal], "rng": rng}
+    if case.steps == "jitter":
+        args.update(HMC_JITTER if case.proposal == "hmc" else NUTS_JITTER)
+    elif case.steps == "per-particle":
+        args.update(per_particle_hmc_args(num_particles))
     if case.proposal == "rw":
         cls = RWProposal if case.accept_reject else UnadjustedRWProposal
         return cls(target, **args)
@@ -183,7 +208,7 @@ def run_once(case, seed):
     """
     rng = np.random.default_rng(seed)
     target = GaussianPosterior()
-    proposal = make_proposal(case, target, rng)
+    proposal = make_proposal(case, target, rng, case.num_particles)
     recycling = make_recycling(case, proposal)
     n, k = case.num_particles, case.num_iters
 
@@ -263,10 +288,17 @@ FIXED_CASES = [
     Case("rw", False, False, 1000, 20, 40, lkernel="gaussian", recycling="nc"),
     Case("rw", False, False, 1000, 20, 40, lkernel="gaussian", recycling="bnc"),
     Case("hmc", False, False, 1000, 20, 40, recycling="nc"),
+    # HMC with jittered, and with per-particle, step sizes and numbers of steps.
+    Case("hmc", False, False, 1000, 20, 40, steps="jitter"),
+    Case("hmc", True, False, 1000, 20, 40, steps="jitter"),
+    Case("hmc", False, False, 1000, 20, 40, steps="per-particle"),
+    Case("hmc", True, False, 1000, 20, 40, steps="per-particle"),
     Case("nuts", False, False, num_particles=400, num_iters=8, num_replicates=20),
     Case("nuts", True, False, num_particles=400, num_iters=8, num_replicates=20),
     Case("nuts", False, False, 400, 8, 20, selection="multinomial"),
     Case("nuts", True, False, 400, 8, 20, selection="multinomial"),
+    # NUTS step-size jitter, where NUTS is a pi-invariant kernel
+    Case("nuts", True, False, 400, 8, 20, steps="jitter"),
     Case("nuts", False, False, 400, 8, 20, lkernel="gaussian"),
     Case("nuts", False, False, 400, 8, 20, lkernel="gaussian", selection="multinomial"),
 ]
@@ -274,8 +306,10 @@ TEMPERED_CASES = [
     Case("rw", True, True, num_particles=4000, num_iters=20, num_replicates=40),
     Case("hmc", True, True, num_particles=4000, num_iters=20, num_replicates=40),
     Case("hmc", True, True, 4000, 20, 40, recycling="nc"),
+    Case("hmc", True, True, 4000, 20, 40, steps="jitter"),
     Case("nuts", True, True, num_particles=300, num_iters=8, num_replicates=24),
     Case("nuts", True, True, 300, 8, 24, selection="multinomial"),
+    Case("nuts", True, True, 300, 8, 24, steps="jitter"),
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
 

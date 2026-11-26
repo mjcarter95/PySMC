@@ -2,7 +2,51 @@ import autograd.numpy as np
 
 from pysmc.proposal.base import ProposalBase, require_gradients
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
-from pysmc.proposal.utils import check_inv_metric, draw_rows, gaussian_momentum, hmc_accept_reject
+from pysmc.proposal.utils import (
+    check_inv_metric,
+    check_jitter,
+    draw_rows,
+    gaussian_momentum,
+    hmc_accept_reject,
+    jitter_step_size,
+)
+
+
+def _check_step_size(step_size):
+    """Validate a step size: a positive finite scalar, or a 1-D array of them."""
+    values = np.asarray(step_size, dtype=float)
+    if values.ndim > 1 or values.size == 0 or not np.all(np.isfinite(values) & (values > 0)):
+        raise ValueError(
+            "step_size must be a positive finite scalar or a 1-D array of them, one per "
+            f"particle, got {step_size!r}."
+        )
+    return float(values) if values.ndim == 0 else values.copy()
+
+
+def _check_num_steps(num_steps):
+    """Validate a number of steps: an integer of at least 1, or a 1-D array of them."""
+    values = np.asarray(num_steps)
+    if (
+        values.dtype.kind not in "iu"  # integers only (not bool, not float)
+        or values.ndim > 1
+        or values.size == 0
+        or np.any(values < 1)
+    ):
+        raise ValueError(
+            "num_steps must be an integer of at least 1 or a 1-D array of them, one per "
+            f"particle, got {num_steps!r}."
+        )
+    return int(values) if values.ndim == 0 else values.astype(int)
+
+
+def _per_particle(value, num, name):
+    """Broadcast a scalar to ``num`` particles, or check that an array has one value each."""
+    values = np.asarray(value)
+    if values.ndim == 1 and values.shape != (num,):
+        raise ValueError(
+            f"{name} has {values.size} values, but there are {num} particles on this process."
+        )
+    return np.broadcast_to(values, (num,))
 
 
 class UnadjustedHMCProposal(ProposalBase):
@@ -18,18 +62,43 @@ class UnadjustedHMCProposal(ProposalBase):
     The metric M is diagonal. The leapfrog dynamics, the momentum distribution N(0, M) and, in
     :class:`HMCProposal`, the accept/reject kinetic energy (1/2) r^T M^-1 r all use it.
 
+    Each particle can have its own step size and number of leapfrog steps, and both can be
+    jittered at every move. With jitter j, a particle with step size e and L steps moves with
+    step size e * U(1 - j, 1 + j) and a number of steps drawn uniformly from the integers in
+    [ceil((1 - j) L), L] (at least 1). The jitter is drawn independently of the particles' state,
+    so with an accept/reject step each move still leaves the target invariant, and without one
+    the forward L-kernel weight is unchanged: the jittered values are auxiliary variables with
+    the same distribution in the forward and reverse moves, and their density cancels.
+
     Args:
         target: Target distribution of interest.
-        step_size: Step size for the leapfrog integrator.
-        num_steps: Number of leapfrog steps to take.
+        step_size: Step size for the leapfrog integrator: a scalar, or one value per particle
+            on this process.
+        num_steps: Number of leapfrog steps: an integer, or one value per particle on this
+            process.
         inv_metric: Diagonal of the inverse metric M^-1, one value per dimension. Defaults to
             the identity.
+        step_size_jitter: Fraction j in [0, 1) by which to jitter the step size at every move.
+            Defaults to 0 (no jitter).
+        num_steps_jitter: Fraction j in [0, 1) by which to jitter the number of steps at every
+            move. Defaults to 0 (no jitter).
         rng: Random number generator.
 
     Attributes:
+        step_size: Step size, a scalar or one value per particle. Change it with
+            :meth:`set_step_size` (or by assigning it; both validate).
+        num_steps: Number of leapfrog steps, an integer or one value per particle. Change it
+            with :meth:`set_num_steps` (or by assigning it).
         inv_metric: Diagonal of M^-1. Change it with :meth:`set_metric`.
         momentum_proposal: Momentum distribution N(0, M), set from ``inv_metric``.
         integrator: Leapfrog integrator using M^-1.
+        last_step_size: Step size of each particle in the latest move, after jitter.
+        last_num_steps: Number of leapfrog steps of each particle in the latest move, after
+            jitter.
+
+    Per-particle values are indexed by the particles on this process. A sampler or adaptation
+    scheme that sets them is responsible for moving them with their particles when the
+    particles are resampled (see ``ResamplingBase.resample_if_required(state, *arrays)``).
     """
 
     uses_gradients = True
@@ -37,20 +106,51 @@ class UnadjustedHMCProposal(ProposalBase):
     def __init__(
         self,
         target,
-        step_size: float,
-        num_steps: int,
+        step_size,
+        num_steps,
         *,
         inv_metric=None,
+        step_size_jitter: float = 0.0,
+        num_steps_jitter: float = 0.0,
         rng=None,
     ):
         require_gradients(target, type(self).__name__)
         if rng is None:
             rng = np.random.default_rng()
         self.target = target
+        self.step_size = step_size
         self.num_steps = num_steps
-        self.integrator = LeapfrogIntegrator(target, step_size)
+        self.step_size_jitter = check_jitter(step_size_jitter, "step_size_jitter")
+        self.num_steps_jitter = check_jitter(num_steps_jitter, "num_steps_jitter")
+        self.integrator = LeapfrogIntegrator(target)
         self.rng = rng
+        self.last_step_size = None
+        self.last_num_steps = None
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
+
+    @property
+    def step_size(self):
+        return self._step_size
+
+    @step_size.setter
+    def step_size(self, step_size):
+        self._step_size = _check_step_size(step_size)
+
+    @property
+    def num_steps(self):
+        return self._num_steps
+
+    @num_steps.setter
+    def num_steps(self, num_steps):
+        self._num_steps = _check_num_steps(num_steps)
+
+    def set_step_size(self, step_size):
+        """Set the step size: a positive scalar, or one value per particle on this process."""
+        self.step_size = step_size
+
+    def set_num_steps(self, num_steps):
+        """Set the number of leapfrog steps: an integer of at least 1, or one per particle."""
+        self.num_steps = num_steps
 
     def set_metric(self, inv_metric):
         """Set the diagonal inverse metric M^-1 and the matching momentum distribution N(0, M).
@@ -62,27 +162,65 @@ class UnadjustedHMCProposal(ProposalBase):
             inv_metric: Diagonal of M^-1, one value per dimension.
         """
         self.inv_metric = check_inv_metric(inv_metric, self.target.dim)
-        self.integrator.inverse_mass_matrix = np.diag(self.inv_metric)
+        self.integrator.set_metric(self.inv_metric)
         self.momentum_proposal = gaussian_momentum(self.inv_metric)
 
+    def draw_moves(self, num):
+        """Step size and number of steps of each of ``num`` particles for one move, with jitter.
+
+        Draws nothing from the random number generator when both jitters are 0.
+        """
+        step_size = _per_particle(self.step_size, num, "step_size").astype(float)
+        num_steps = _per_particle(self.num_steps, num, "num_steps").astype(int)
+        step_size = jitter_step_size(step_size, self.step_size_jitter, self.rng)
+        if self.num_steps_jitter > 0:
+            low = np.maximum(1, np.ceil((1 - self.num_steps_jitter) * num_steps)).astype(int)
+            num_steps = self.rng.integers(low, num_steps + 1)
+        return step_size, num_steps
+
     def propose(self, smc_state):
+        num = smc_state.num_particles_local
         positions = smc_state.positions.copy()
-        momenta = draw_rows(
-            self.momentum_proposal, smc_state.num_particles_local, self.target.dim, self.rng
-        )
+        momenta = draw_rows(self.momentum_proposal, num, self.target.dim, self.rng)
         smc_state.momenta = momenta.copy()
+        step_size, num_steps = self.draw_moves(num)
+        self.last_step_size, self.last_num_steps = step_size, num_steps
+
         # Every leapfrog step uses the gradient at the current temperature, so the trajectory is
         # reversible for pi_phi.
-        grad_x = self.target.logpdfgrad(positions, phi=smc_state.phi)
+        grad_x = np.array(
+            np.reshape(self.target.logpdfgrad(positions, phi=smc_state.phi), positions.shape),
+            dtype=float,
+        )
+        log_pdfs = np.full(num, np.nan)
 
-        for _ in range(0, self.num_steps):
-            positions, momenta, grad_x = self.integrator.step(
-                positions, momenta, grad_x, phi=smc_state.phi
-            )
+        # Run the longest trajectory; each particle stops after its own number of steps, and
+        # only the particles still moving are evaluated. The log density is evaluated with the
+        # gradient on each particle's last step.
+        for t in range(int(num_steps.max())):
+            moving = num_steps > t
+            last = num_steps == t + 1
+            if moving.all():
+                positions, momenta, grad_x, lp = self.integrator.step(
+                    positions, momenta, grad_x, step_size, phi=smc_state.phi, log_pdf=last
+                )
+                log_pdfs[last] = lp[last]
+            else:
+                a = np.flatnonzero(moving)
+                x_a, r_a, g_a, lp_a = self.integrator.step(
+                    positions[a],
+                    momenta[a],
+                    grad_x[a],
+                    step_size[a],
+                    phi=smc_state.phi,
+                    log_pdf=last[a],
+                )
+                positions[a], momenta[a], grad_x[a] = x_a, r_a, g_a
+                log_pdfs[a[last[a]]] = lp_a[last[a]]
 
-        smc_state.update_samples(positions, momenta, log_pdf_grads=grad_x)
+        smc_state.update_samples(positions, momenta, log_pdfs=log_pdfs, log_pdf_grads=grad_x)
         # With no accept/reject step, every move is taken.
-        smc_state.acceptance_rate = np.ones(smc_state.num_particles_local)
+        smc_state.acceptance_rate = np.ones(num)
 
         return smc_state
 

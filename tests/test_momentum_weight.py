@@ -178,10 +178,9 @@ def assert_momentum_is_paired(proposal, inv_metric):
     momentum_cov = proposal.momentum_proposal.cov_object.covariance
     np.testing.assert_allclose(proposal.inv_metric, inv_metric)
     np.testing.assert_allclose(momentum_cov, np.diag(1 / inv_metric))
-    if hasattr(proposal, "integrator"):
-        np.testing.assert_allclose(
-            momentum_cov, np.linalg.inv(proposal.integrator.inverse_mass_matrix)
-        )
+    # The leapfrog integrator's M^-1 is the same as the proposal's
+    np.testing.assert_array_equal(proposal.integrator.inv_metric, proposal.inv_metric)
+    np.testing.assert_allclose(momentum_cov, np.diag(1 / proposal.integrator.inv_metric))
 
 
 @pytest.mark.parametrize("cls", [UnadjustedHMCProposal, HMCProposal])

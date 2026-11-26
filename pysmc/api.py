@@ -251,7 +251,18 @@ class MCMCSampler(SamplerBase):
     Args:
         target: Target distribution.
         proposal: ``"rw"``, ``"hmc"`` or ``"nuts"``, each with accept/reject.
-        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``.
+        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``:
+
+            - ``"rw"``: ``cov``, the variance of the Gaussian step in every dimension.
+            - ``"hmc"``: ``step_size`` and ``num_steps`` (each a scalar, or one value per
+              particle on this process), ``inv_metric`` (diagonal of M^-1), and
+              ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
+              jitter them at every move; default 0).
+            - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"`` or
+              ``"multinomial"``), ``max_tree_depth`` and ``step_size_jitter``.
+
+            See :class:`~pysmc.proposal.UnadjustedHMCProposal` and
+            :class:`~pysmc.proposal.UnadjustedNUTSProposal` for the details.
         executor: Executor to run on. Defaults to a single process.
         seed: Seed for the run (see :func:`set_seed`).
         initial_distribution: Where the chains start: any object with ``rvs(size,
@@ -297,7 +308,21 @@ class SMCSampler(SamplerBase):
     Args:
         target: Target distribution.
         proposal: ``"rw"``, ``"hmc"`` or ``"nuts"``, without accept/reject.
-        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``.
+        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``:
+
+            - ``"rw"``: ``cov``, the variance of the Gaussian step in every dimension.
+            - ``"hmc"``: ``step_size`` and ``num_steps`` (each a scalar, or one value per
+              particle on this process), ``inv_metric`` (diagonal of M^-1), and
+              ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
+              jitter them at every move; default 0).
+            - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"`` or
+              ``"multinomial"``), ``max_tree_depth`` and ``step_size_jitter``. NUTS jitter is
+              not recommended here: the forward L-kernel weight of a NUTS move is already
+              biased, and jitter with it is untested. Use it with ``TemperedSMCSampler`` or
+              ``MCMCSampler``.
+
+            See :class:`~pysmc.proposal.UnadjustedHMCProposal` and
+            :class:`~pysmc.proposal.UnadjustedNUTSProposal` for the details.
         lkernel: ``"reverse_proposal"`` or ``"gaussian_approximation"`` (see
             :func:`create_lkernel`).
         recycling_scheme: ``"none"``, ``"ess"``, ``"cess"``, ``"nc"`` or ``"bnc"``
@@ -442,7 +467,18 @@ class TemperedSMCSampler(SamplerBase):
     Args:
         target: Target distribution.
         proposal: ``"rw"``, ``"hmc"`` or ``"nuts"``, each with accept/reject.
-        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``.
+        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``:
+
+            - ``"rw"``: ``cov``, the variance of the Gaussian step in every dimension.
+            - ``"hmc"``: ``step_size`` and ``num_steps`` (each a scalar, or one value per
+              particle on this process), ``inv_metric`` (diagonal of M^-1), and
+              ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
+              jitter them at every move; default 0).
+            - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"`` or
+              ``"multinomial"``), ``max_tree_depth`` and ``step_size_jitter``.
+
+            See :class:`~pysmc.proposal.UnadjustedHMCProposal` and
+            :class:`~pysmc.proposal.UnadjustedNUTSProposal` for the details.
         tempering_scheme: ``"linear"`` or ``"adaptive"``.
         recycling_scheme: ``"none"``, ``"ess"``, ``"cess"`` or ``"nc"``.
         executor: Executor to run on. Defaults to a single process.

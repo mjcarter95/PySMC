@@ -65,16 +65,21 @@ class StepSizeAdaption:
         # samples a new momentum
         r = self.forward_kernel.momentum_proposal.rvs(1, random_state=self.rng)
 
-        # Take a leapfrog step with momentum r, using the proposal's metric
-        x_prime, r_prime, _ = self.forward_kernel.NUTSLeapfrog(x, r, grad_x, 1, epsilon)
+        # Take a leapfrog step with momentum r, using the proposal's integrator and metric
+        _, r_prime, _, log_pdf_prime = self.forward_kernel.integrator.step(
+            np.reshape(x, (1, -1)),
+            np.reshape(r, (1, -1)),
+            np.reshape(grad_x, (1, -1)),
+            epsilon,
+            phi=1.0,
+        )
+        r_prime = np.reshape(r_prime, np.shape(r))
 
         # Calculate the (log) Hamiltonians at the end and start of the proposal, with kinetic
         # energy (1/2) r^T M^-1 r
         inv_metric = self.forward_kernel.inv_metric
         H0 = self.target.logpdf(x, phi=1.0) - 0.5 * np.dot(r, np.multiply(inv_metric, r))
-        H1 = self.target.logpdf(x_prime, phi=1.0) - 0.5 * np.dot(
-            r_prime, np.multiply(inv_metric, r_prime)
-        )
+        H1 = log_pdf_prime[0] - 0.5 * np.dot(r_prime, np.multiply(inv_metric, r_prime))
 
         # calculate the difference in the Hamiltonian
         delta_H = H1 - H0

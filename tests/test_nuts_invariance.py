@@ -49,6 +49,26 @@ def test_one_nuts_move_preserves_exact_draws_from_the_target(cls, selection):
     assert np.all(np.abs(variance_z) < Z_THRESHOLD), variance_z
 
 
+@pytest.mark.parametrize("selection", ["slice", "multinomial"])
+def test_jittered_nuts_preserves_exact_draws_from_the_target(selection):
+    """Each move's step size is drawn independently of the state, so the jittered move is a
+    mixture of pi-invariant NUTS moves and is pi-invariant too."""
+    rng = np.random.default_rng(0)
+    target = Gaussian()
+    state = exact_state(target, rng)
+    proposal = NUTSProposal(
+        target, step_size=0.7, selection=selection, step_size_jitter=0.9, rng=rng
+    )
+    moved = proposal.propose(state).positions
+
+    variance = np.diag(COV)
+    mean_z = (moved.mean(axis=0) - MEAN) / np.sqrt(variance / NUM_PARTICLES)
+    variance_z = (moved.var(axis=0) - variance) / (variance * np.sqrt(2 / NUM_PARTICLES))
+    assert np.all(np.abs(mean_z) < Z_THRESHOLD), mean_z
+    assert np.all(np.abs(variance_z) < Z_THRESHOLD), variance_z
+    assert proposal.last_step_size.min() < 0.1 and proposal.last_step_size.max() > 1.3
+
+
 def test_multinomial_moves_as_far_as_slice():
     """Staying put is invariant too, so also check that multinomial selection moves the
     particles: its mean squared jump must not be significantly smaller than slice selection's.
