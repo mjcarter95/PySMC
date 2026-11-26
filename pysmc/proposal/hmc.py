@@ -9,6 +9,7 @@ from pysmc.proposal.utils import (
     draw_rows,
     gaussian_momentum,
     hmc_accept_reject,
+    hmc_log_acceptance_ratio,
     jitter_step_size,
     per_particle,
 )
@@ -87,6 +88,8 @@ class UnadjustedHMCProposal(ProposalBase):
             without an accept/reject step).
         last_cost: Gradient evaluations of each particle's latest move: its number of leapfrog
             steps.
+        last_log_acceptance_ratio: Log acceptance ratio H(x, r) - H(x', r') of each particle's
+            latest trajectory, whether or not it was then accepted.
 
     Per-particle values are indexed by the particles on this process. A sampler or adaptation
     scheme that sets them is responsible for moving them with their particles when the
@@ -121,6 +124,7 @@ class UnadjustedHMCProposal(ProposalBase):
         self.last_proposed_positions = None
         self.last_acceptance_probability = None
         self.last_cost = None
+        self.last_log_acceptance_ratio = None
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
 
     @property
@@ -216,6 +220,7 @@ class UnadjustedHMCProposal(ProposalBase):
         self.last_proposed_positions = positions.copy()
         self.last_acceptance_probability = np.ones(num)
         self.last_cost = np.array(num_steps, dtype=int)
+        self.last_log_acceptance_ratio = hmc_log_acceptance_ratio(smc_state, self.inv_metric)
 
         return smc_state
 

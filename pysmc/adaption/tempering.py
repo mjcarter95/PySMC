@@ -148,6 +148,9 @@ class TemperingAdaptation:
         decorrelation_fraction: Fraction of the dimensions allowed to stay above the threshold.
         shrinkage: Pseudo-sample size of the metric's regularisation.
         floor: Value the metric is regularised towards.
+        step_size_tuning: An object with ``tune(smc_state, forward_kernel)`` that sets the
+            kernel's per-particle step sizes (or RW scales) after the metric, such as
+            :class:`pysmc.adaption.PreTuning`; or None to keep the kernel's own.
 
     Attributes:
         metric: The latest adapted variance, or None before the first adaptation.
@@ -169,6 +172,7 @@ class TemperingAdaptation:
         decorrelation_fraction=0.1,
         shrinkage=5.0,
         floor=1e-3,
+        step_size_tuning=None,
     ):
         if executor is None:
             executor = SequentialExecutor()
@@ -189,13 +193,21 @@ class TemperingAdaptation:
             raise ValueError("shrinkage and floor must be positive.")
         self.shrinkage = float(shrinkage)
         self.floor = float(floor)
+        self.step_size_tuning = step_size_tuning
         self.metric = None
         self.num_moves = 0
         self.max_moves_hit = False
         self.num_evaluations = 0
 
     def adapt(self, smc_state):
-        """Set the forward kernel's metric from the weighted particles (if ``adapt_metric``)."""
+        """Set the forward kernel's metric from the weighted particles (if ``adapt_metric``),
+        then its step sizes (if there is a ``step_size_tuning``)."""
+        smc_state = self._adapt_metric(smc_state)
+        if self.step_size_tuning is not None:
+            smc_state = self.step_size_tuning.tune(smc_state, self.forward_kernel)
+        return smc_state
+
+    def _adapt_metric(self, smc_state):
         if not self.adapt_metric:
             return smc_state
         variance = weighted_variance(

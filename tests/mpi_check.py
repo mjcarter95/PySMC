@@ -172,6 +172,22 @@ CASES = [
         log_z_tol=0.48,
     ),
     Case(
+        "tempered-rw-pretuning",
+        tempered(proposal="rw", tempering_scheme="adaptive", adaptation="pretuning"),
+        10,
+        mean_tol=0.42,
+        var_tol=0.56,
+        log_z_tol=0.44,
+    ),
+    Case(
+        "tempered-hmc-pretuning",
+        tempered(proposal="hmc", tempering_scheme="adaptive", adaptation="pretuning"),
+        10,
+        mean_tol=0.4,
+        var_tol=0.72,
+        log_z_tol=0.41,
+    ),
+    Case(
         "tempered-hmc-adaptive",
         tempered(proposal="hmc", tempering_scheme="adaptive"),
         10,
@@ -195,7 +211,20 @@ STATISTICS = [
 
 # Tempered samplers only: the moves and the adapted metric must be the same on every rank, since
 # they represent the whole sample set.
-TEMPERED_STATISTICS = ["num_moves", "num_evaluations", "max_moves_hit", "metric"]
+TEMPERED_STATISTICS = [
+    "num_moves",
+    "num_evaluations",
+    "max_moves_hit",
+    "metric",
+    "trial_max",
+    "fitted_step_size",
+    "max_num_steps",
+    "step_size_mean",
+    "step_size_sd",
+    "num_steps_mean",
+    "num_trial_evaluations",
+    "tuning_fallback",
+]
 
 
 def errors(case, executor, seed):
@@ -277,6 +306,32 @@ def check_weighted_mean_covar(executor, failures):
         failures.append("weighted_mean_covar: the covariance differs from np.cov")
 
 
+def check_pretuning_draws(executor, failures):
+    """Pre-tuning draws each particle's values from all ranks' trials, not only its own."""
+    from pysmc.adaption import PreTuning
+    from pysmc.proposal import HMCProposal
+    from pysmc.state import SMCState
+
+    if executor.num_procs == 1:
+        return
+    rng = np.random.default_rng(300 + executor.rank)
+    target = Target()
+    num_local = NUM_SAMPLES // executor.num_procs
+    state = SMCState(target, NUM_SAMPLES, executor)
+    state.positions = POST_MEAN + np.sqrt(POST_VAR) * rng.standard_normal((num_local, DIM))
+    state.log_pdfs = target.logpdf(state.positions)
+    state.log_pdf_grads = target.logpdfgrad(state.positions)
+    state.momenta = np.zeros_like(state.positions)
+    state.normalised_weights = np.full(num_local, 1 / NUM_SAMPLES)
+    state.log_weights = np.log(state.normalised_weights)
+    kernel = HMCProposal(target, 0.1, 3, rng=rng)
+    tuning = PreTuning("hmc", DIM, executor, rng)
+    tuning.tune(state, kernel)
+    own = (tuning.last_trial["index"] // num_local) == executor.rank
+    if own.all():
+        failures.append(f"pretuning: rank {executor.rank} drew only its own trials")
+
+
 def check(executor):
     from mpi4py import MPI
 
@@ -284,6 +339,7 @@ def check(executor):
     failures = []
     check_resampling(executor, failures)
     check_weighted_mean_covar(executor, failures)
+    check_pretuning_draws(executor, failures)
     for case in CASES:
         state, stats, (mean_err, var_err, log_z_err) = errors(case, executor, seed=1)
 

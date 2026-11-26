@@ -26,6 +26,15 @@ class TemperedSMCStatistics:
     (gradient evaluations for HMC and NUTS) the moves used, over all processes. ``metric`` is
     the adapted metric (the HMC/NUTS inverse metric, or the RW step variance) at each iteration,
     shape (K, dim) in the target's unconstrained dimension, or None if the run adapts none.
+
+    With step-size tuning (pre-tuning), at each iteration k: ``trial_max[k]`` is the upper end of
+    the trial range, ``fitted_step_size[k]`` the fitted eps* (or RW s*; NaN if the fit failed),
+    ``max_num_steps[k]`` the HMC L_max after the update, ``step_size_mean[k]`` and
+    ``step_size_sd[k]`` the weighted mean and SD of the chosen step sizes (or RW scales),
+    ``num_steps_mean[k]`` the weighted mean of the chosen HMC numbers of steps,
+    ``num_trial_evaluations[k]`` the target (gradient) evaluations of the trial moves, over all
+    processes, and ``tuning_fallback[k]`` whether a fallback was used. They are NaN (0, False)
+    without step-size tuning.
     """
 
     def __init__(self, N, K, dim, executor):
@@ -47,6 +56,14 @@ class TemperedSMCStatistics:
         self.max_moves_hit = np.zeros(K, dtype=bool)
         self.num_evaluations = np.zeros(K, dtype=int)
         self.metric = None
+        self.trial_max = np.full(K, np.nan)
+        self.fitted_step_size = np.full(K, np.nan)
+        self.max_num_steps = np.full(K, np.nan)
+        self.step_size_mean = np.full(K, np.nan)
+        self.step_size_sd = np.full(K, np.nan)
+        self.num_steps_mean = np.full(K, np.nan)
+        self.num_trial_evaluations = np.zeros(K, dtype=int)
+        self.tuning_fallback = np.zeros(K, dtype=bool)
         self.states = None
         self.run_time = None
 
@@ -66,6 +83,17 @@ class TemperedSMCStatistics:
             if self.metric is None:
                 self.metric = np.full((self.K, np.size(metric)), np.nan)
             self.metric[k] = metric
+
+    def update_tuning(self, k, tuning):
+        """Record iteration k's step-size tuning summary (see :class:`pysmc.adaption.PreTuning`)."""
+        self.trial_max[k] = tuning["trial_max"]
+        self.fitted_step_size[k] = tuning["fitted"]
+        self.max_num_steps[k] = tuning["max_num_steps"]
+        self.step_size_mean[k] = tuning["step_size_mean"]
+        self.step_size_sd[k] = tuning["step_size_sd"]
+        self.num_steps_mean[k] = tuning["num_steps_mean"]
+        self.num_trial_evaluations[k] = tuning["num_trial_evaluations"]
+        self.tuning_fallback[k] = tuning["fallback"]
 
 
 class TemperedSMCSampler:
@@ -174,5 +202,8 @@ class TemperedSMCSampler:
         # Estimate moments and diagnostics
         smc_statistics.update(k, smc_state)
         smc_statistics.update_moves(k, *moves)
+        tuning = getattr(self.adaptation, "step_size_tuning", None)
+        if tuning is not None and tuning.last is not None:
+            smc_statistics.update_tuning(k, tuning.last)
 
         return smc_state, smc_statistics
