@@ -26,6 +26,23 @@ class ProposalBase(ABC):
         pass
 
 
+def stored_gradients(smc_state, proposal_name):
+    """The state's gradients at its positions, as a float array of shape (N, dim).
+
+    Gradient-based proposals start each move from the log densities and gradients the state
+    already holds, which are at the current temperature: the initialisers evaluate them,
+    ``update_samples`` and resampling keep them with their particles, and the tempered sampler
+    re-evaluates them when the temperature changes. A state that keeps no gradients
+    (``gradients=False``) has none to start from.
+    """
+    if not smc_state.gradients:
+        raise ValueError(
+            f"{proposal_name} needs the gradients of the log density at the particles, but the "
+            "state keeps none (it was created with gradients=False)."
+        )
+    return np.array(smc_state.log_pdf_grads, dtype=float).reshape(smc_state.positions.shape)
+
+
 def require_gradients(target, proposal_name):
     """Raise a TypeError unless ``target`` has a callable ``logpdfgrad``."""
     if not callable(getattr(target, "logpdfgrad", None)):

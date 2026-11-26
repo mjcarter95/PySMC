@@ -147,6 +147,9 @@ def test_hmc_accept_reject_uses_the_metric():
     state.momenta_old = rng.normal(size=state.positions.shape) / SCALES
     state.positions = state.positions_old + 0.1 * rng.normal(size=state.positions.shape)
     state.momenta = state.momenta_old + 0.5 * rng.normal(size=state.positions.shape)
+    # The accept/reject step uses the stored log densities at both ends
+    state.log_pdfs_old = target.logpdf(state.positions_old)
+    state.log_pdfs = target.logpdf(state.positions)
 
     inv_metric = SCALES**2
     log_ratio = hamiltonian(target, state.positions_old, state.momenta_old, inv_metric) - (
@@ -174,14 +177,12 @@ def test_hmc_proposal_passes_its_metric_to_accept_reject(monkeypatch):
 
 
 def assert_momentum_is_paired(proposal, inv_metric):
-    # cov_object.covariance, not .cov: frozen multivariate_normal has no .cov before SciPy 1.11.
-    momentum_cov = proposal.momentum_proposal.cov_object.covariance
+    momentum = proposal.momentum_proposal
     np.testing.assert_allclose(proposal.inv_metric, inv_metric)
-    np.testing.assert_allclose(momentum_cov, np.diag(1 / inv_metric))
-    if hasattr(proposal, "integrator"):
-        np.testing.assert_allclose(
-            momentum_cov, np.linalg.inv(proposal.integrator.inverse_mass_matrix)
-        )
+    np.testing.assert_allclose(momentum.variance, 1 / inv_metric)
+    # The momentum precision and the leapfrog integrator's M^-1 are the proposal's M^-1
+    np.testing.assert_array_equal(momentum.precision, proposal.inv_metric)
+    np.testing.assert_array_equal(proposal.integrator.inv_metric, proposal.inv_metric)
 
 
 @pytest.mark.parametrize("cls", [UnadjustedHMCProposal, HMCProposal])

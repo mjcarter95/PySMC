@@ -78,6 +78,9 @@ def tempered(**kwargs):
     )
 
 
+# HMC with its default step size and number of steps, both jittered at every move.
+HMC_JITTER = {"step_size_jitter": 0.5, "num_steps_jitter": 0.5}
+
 # Each tolerance is about 1.5 times the largest error over 100 single-process seeds (see
 # --calibrate). The checks skip quantities with known, accepted biases in the Gaussian harness (the
 # variance and log Z of RW with the reverse-proposal L-kernel, the log Z of the Gaussian L-kernel,
@@ -100,6 +103,15 @@ CASES = [
         10,
         mean_tol=0.05,
         log_z_tol=1.5,
+        recycled=True,
+    ),
+    Case(
+        "smc-hmc-jitter-nc",
+        smc(proposal="hmc", proposal_args=HMC_JITTER, recycling_scheme="nc"),
+        10,
+        mean_tol=0.08,
+        var_tol=0.35,
+        log_z_tol=1.8,
         recycled=True,
     ),
     Case(

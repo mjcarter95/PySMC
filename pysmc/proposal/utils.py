@@ -1,5 +1,4 @@
 import autograd.numpy as np
-from scipy.stats import multivariate_normal
 
 
 def draw_rows(distribution, num, dim, rng=None):
@@ -51,10 +50,74 @@ def check_inv_metric(inv_metric, dim):
     return inv_metric
 
 
+def check_jitter(jitter, name):
+    """Validate a jitter fraction: a number in [0, 1)."""
+    if isinstance(jitter, bool) or not np.isscalar(jitter) or not 0 <= jitter < 1:
+        raise ValueError(f"{name} must be a number in [0, 1), got {jitter!r}.")
+    return float(jitter)
+
+
+def jitter_step_size(step_size, jitter, rng):
+    """Step sizes ``step_size * U(1 - jitter, 1 + jitter)``, one draw per entry.
+
+    Draws nothing from ``rng`` and returns ``step_size`` unchanged when ``jitter`` is 0.
+    """
+    if jitter == 0:
+        return step_size
+    return step_size * rng.uniform(1 - jitter, 1 + jitter, size=np.shape(step_size))
+
+
+class DiagonalGaussian:
+    """Zero-mean Gaussian with a diagonal covariance: the HMC/NUTS momenta and the RW steps.
+
+    Draws are ``z * sqrt(variance)`` with z standard normal, and the log density is evaluated
+    elementwise, so both cost O(dim) per draw, with no matrix factorisation. (SciPy's
+    ``multivariate_normal`` with a dense covariance factorises it with an SVD on every draw.)
+
+    Args:
+        variance: Variance of each component, one positive value per dimension.
+        precision: Its reciprocal, if known exactly (e.g. the inverse metric M^-1, for the
+            momenta N(0, M)). Defaults to ``1 / variance``.
+
+    Attributes:
+        variance: Variance of each component.
+        precision: Reciprocal of the variance of each component.
+        dim: Dimension.
+    """
+
+    def __init__(self, variance, precision=None):
+        self.variance = np.asarray(variance, dtype=float)
+        self.precision = 1 / self.variance if precision is None else np.asarray(precision, float)
+        self.dim = self.variance.size
+        self._scale = np.sqrt(self.variance)
+        self._log_norm = -0.5 * (self.dim * np.log(2 * np.pi) - np.sum(np.log(self.precision)))
+
+    @classmethod
+    def from_precision(cls, precision):
+        """The Gaussian with the given precision (reciprocal variance) of each component."""
+        precision = np.asarray(precision, dtype=float)
+        return cls(1 / precision, precision=precision)
+
+    def rvs(self, size=1, random_state=None):
+        """Draw ``size`` samples, as an array of shape (size, dim).
+
+        Args:
+            size: Number of draws.
+            random_state: NumPy Generator, or a seed for one. Defaults to fresh OS entropy.
+        """
+        if not isinstance(random_state, np.random.Generator):
+            random_state = np.random.default_rng(random_state)
+        return random_state.standard_normal((size, self.dim)) * self._scale
+
+    def logpdf(self, x):
+        """Log density at ``x``: shape (dim,) gives a scalar, (N, dim) gives (N,)."""
+        x = np.asarray(x, dtype=float)
+        return self._log_norm - 0.5 * np.sum(x * x * self.precision, axis=-1)
+
+
 def gaussian_momentum(inv_metric):
     """Momentum distribution N(0, M) for the diagonal inverse metric M^-1 = ``inv_metric``."""
-    inv_metric = np.asarray(inv_metric, dtype=float)
-    return multivariate_normal(mean=np.zeros(inv_metric.size), cov=np.diag(1 / inv_metric))
+    return DiagonalGaussian.from_precision(inv_metric)
 
 
 def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None):
@@ -67,10 +130,13 @@ def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None):
         log pi_phi(x') - log pi_phi(x) + log q(x | x') - log q(x' | x),
 
     with both target terms at the current temperature, so the kernel is invariant for pi_phi.
+    The target terms are the state's stored ``log_pdfs`` and ``log_pdfs_old``, which must both
+    be at ``smc_state.phi``: ``update_samples`` keeps the start's value as the old one, and the
+    samplers keep the stored log densities at the temperature of the move.
 
     Args:
         smc_state: State after the proposal, holding x in ``positions_old`` and x' in
-            ``positions``.
+            ``positions``, and log pi_phi at them in ``log_pdfs_old`` and ``log_pdfs``.
         log_q_forward: log q(x' | x), the density of the move that was made.
         log_q_reverse: log q(x | x'), the density of the reverse move.
         rng: Random number generator.
@@ -81,10 +147,7 @@ def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None):
     if rng is None:
         rng = np.random.default_rng()
     log_acceptance_ratio = (
-        smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
-        - smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi)
-        + log_q_reverse
-        - log_q_forward
+        smc_state.log_pdfs - smc_state.log_pdfs_old + log_q_reverse - log_q_forward
     )
 
     # Accept or reject the proposed samples
@@ -98,10 +161,13 @@ def hmc_accept_reject(smc_state, inv_metric=None, rng=None):
 
     x and r are ``positions_old`` and ``momenta_old``; x' and r' are ``positions`` and
     ``momenta``. The log acceptance ratio is the change in log pi_phi(x) - (1/2) r^T M^-1 r, with
-    the same M^-1 as the dynamics and the momentum distribution N(0, M).
+    the same M^-1 as the dynamics and the momentum distribution N(0, M). The log densities are
+    the state's stored ``log_pdfs`` and ``log_pdfs_old``, which must both be at
+    ``smc_state.phi`` (see :func:`rw_accept_reject`).
 
     Args:
-        smc_state: State after the trajectory.
+        smc_state: State after the trajectory, with log pi_phi at x and x' in ``log_pdfs_old``
+            and ``log_pdfs``.
         inv_metric: Diagonal of M^-1, one value per dimension. Defaults to the identity.
         rng: Random number generator.
 
@@ -116,13 +182,9 @@ def hmc_accept_reject(smc_state, inv_metric=None, rng=None):
     def kinetic_energy(r):
         return 0.5 * np.einsum("ij,j,ij->i", r, inv_metric, r)
 
-    # Calculate the Hamiltonian at both ends, at the current temperature
-    H1 = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi) - kinetic_energy(
-        smc_state.momenta
-    )
-    H0 = smc_state.target.logpdf(smc_state.positions_old, phi=smc_state.phi) - kinetic_energy(
-        smc_state.momenta_old
-    )
+    # The (negative) Hamiltonian at both ends, at the current temperature
+    H1 = smc_state.log_pdfs - kinetic_energy(smc_state.momenta)
+    H0 = smc_state.log_pdfs_old - kinetic_energy(smc_state.momenta_old)
 
     # Calculate the acceptanace rate and probability
     acceptance_ratio = np.exp(H1 - H0)
