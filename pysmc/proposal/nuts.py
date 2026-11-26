@@ -1,6 +1,6 @@
 import autograd.numpy as np
 
-from pysmc.proposal.base import ProposalBase, require_gradients
+from pysmc.proposal.base import ProposalBase, require_gradients, stored_gradients
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import (
     check_inv_metric,
@@ -8,7 +8,6 @@ from pysmc.proposal.utils import (
     draw_rows,
     gaussian_momentum,
     jitter_step_size,
-    logpdf_and_grad,
 )
 
 #: Default maximum tree depth, as in Stan: the trajectory doubles at most this many times, so it
@@ -218,18 +217,16 @@ class UnadjustedNUTSProposal(ProposalBase):
         step_size = jitter_step_size(step_size, self.step_size_jitter, self.rng)
         self.last_step_size = step_size
 
-        # Log densities and gradients at the current temperature (the state may hold them at an
-        # earlier one)
-        log_pdfs, smc_state.log_pdf_grads = logpdf_and_grad(
-            self.target, smc_state.positions, smc_state.phi
-        )
+        # The state holds the log densities and gradients at the current temperature (see
+        # stored_gradients)
+        grads = stored_gradients(smc_state, type(self).__name__)
 
         x_prime, r_prime, acceptance_rate, _, log_pdfs, grads = self.sample_trajectories(
             smc_state.positions,
             smc_state.momenta,
-            smc_state.log_pdf_grads,
+            grads,
             smc_state.phi,
-            log_pdf0=log_pdfs,
+            log_pdf0=np.asarray(smc_state.log_pdfs, dtype=float),
             step_size=step_size,
         )
 

@@ -1,6 +1,6 @@
 import autograd.numpy as np
 
-from pysmc.proposal.base import ProposalBase, require_gradients
+from pysmc.proposal.base import ProposalBase, require_gradients, stored_gradients
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import (
     check_inv_metric,
@@ -187,11 +187,8 @@ class UnadjustedHMCProposal(ProposalBase):
         self.last_step_size, self.last_num_steps = step_size, num_steps
 
         # Every leapfrog step uses the gradient at the current temperature, so the trajectory is
-        # reversible for pi_phi.
-        grad_x = np.array(
-            np.reshape(self.target.logpdfgrad(positions, phi=smc_state.phi), positions.shape),
-            dtype=float,
-        )
+        # reversible for pi_phi. The state holds it at the start (see stored_gradients).
+        grad_x = stored_gradients(smc_state, type(self).__name__)
         log_pdfs = np.full(num, np.nan)
 
         # Run the longest trajectory; each particle stops after its own number of steps, and

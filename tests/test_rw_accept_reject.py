@@ -25,6 +25,9 @@ def moved_state(num_particles=256, seed=0, drift=0.0):
     state = SMCState(StandardNormal(), num_particles)
     state.positions_old = rng.normal(size=(num_particles, DIM))
     state.positions = state.positions_old + drift + 0.5 * rng.normal(size=(num_particles, DIM))
+    # The accept/reject step uses the stored log densities at both ends
+    state.log_pdfs_old = state.target.logpdf(state.positions_old)
+    state.log_pdfs = state.target.logpdf(state.positions)
     return state
 
 

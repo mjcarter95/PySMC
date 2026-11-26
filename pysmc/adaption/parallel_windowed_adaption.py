@@ -63,7 +63,9 @@ class StepSizeAdaption:
 
     def CheckEpsilon(self, x, grad_x, epsilon):
         # samples a new momentum
-        r = self.forward_kernel.momentum_proposal.rvs(1, random_state=self.rng)
+        r = np.reshape(
+            self.forward_kernel.momentum_proposal.rvs(1, random_state=self.rng), np.shape(x)
+        )
 
         # Take a leapfrog step with momentum r, using the proposal's integrator and metric
         _, r_prime, _, log_pdf_prime = self.forward_kernel.integrator.step(

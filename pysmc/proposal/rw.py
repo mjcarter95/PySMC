@@ -1,8 +1,7 @@
 import autograd.numpy as np
-from scipy.stats import multivariate_normal
 
 from pysmc.proposal.base import ProposalBase
-from pysmc.proposal.utils import draw_rows, rw_accept_reject
+from pysmc.proposal.utils import DiagonalGaussian, draw_rows, rw_accept_reject
 from pysmc.state import SMCState
 
 
@@ -25,9 +24,9 @@ class UnadjustedRWProposal(ProposalBase):
         self.cov = cov  # Covariance of the Gaussian noise
         self.rng = rng  # Random number generator
 
-        _cov_matrix = np.multiply(np.eye(self.target.dim), self.cov)
-
-        self._dist = multivariate_normal(np.zeros(self.target.dim), _cov_matrix, seed=self.rng)
+        # Gaussian steps with covariance np.eye(dim) * cov: variance cov in every dimension (or
+        # cov[i] in dimension i, for a vector cov)
+        self._dist = DiagonalGaussian(np.diag(np.multiply(np.eye(self.target.dim), self.cov)))
 
     def propose(self, smc_state: SMCState) -> SMCState:
         """
@@ -52,7 +51,7 @@ class UnadjustedRWProposal(ProposalBase):
         return smc_state
 
     def rvs(self, N, x_cond):
-        return x_cond + draw_rows(self._dist, N, self.target.dim)
+        return x_cond + draw_rows(self._dist, N, self.target.dim, self.rng)
 
     def logpdf(self, smc_state):
         """
