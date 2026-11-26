@@ -7,6 +7,7 @@ from pysmc.proposal.utils import (
     check_jitter,
     draw_rows,
     gaussian_momentum,
+    hmc_log_acceptance_ratio,
     jitter_step_size,
 )
 
@@ -191,6 +192,8 @@ class UnadjustedNUTSProposal(ProposalBase):
             steps.
         last_trajectory_steps: Number of leapfrog steps of each trajectory in the latest call
             to :meth:`sample_trajectories`.
+        last_log_acceptance_ratio: Energy change H(x, r) - H(x', r') from the start of each
+            particle's latest trajectory to its selected point.
     """
 
     uses_gradients = True
@@ -219,6 +222,7 @@ class UnadjustedNUTSProposal(ProposalBase):
         self.last_acceptance_probability = None
         self.last_cost = None
         self.last_trajectory_steps = None
+        self.last_log_acceptance_ratio = None
         self.rng = rng
         self.integrator = LeapfrogIntegrator(target)
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
@@ -248,6 +252,7 @@ class UnadjustedNUTSProposal(ProposalBase):
         self.last_proposed_positions = np.array(x_prime, dtype=float)
         self.last_acceptance_probability = np.array(acceptance_rate, dtype=float)
         self.last_cost = self.last_trajectory_steps.copy()
+        self.last_log_acceptance_ratio = hmc_log_acceptance_ratio(smc_state, self.inv_metric)
 
         return smc_state
 

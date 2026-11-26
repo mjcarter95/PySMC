@@ -7,6 +7,7 @@ from pysmc.proposal.utils import (
     draw_rows,
     per_particle,
     rw_accept_reject,
+    rw_log_acceptance_ratio,
 )
 from pysmc.state import SMCState
 
@@ -52,6 +53,8 @@ class UnadjustedRWProposal(ProposalBase):
         last_acceptance_probability: Acceptance probability of each particle's latest move (1
             without an accept/reject step).
         last_cost: Target evaluations of each particle's latest move (1).
+        last_log_acceptance_ratio: Metropolis-Hastings log acceptance ratio of each particle's
+            latest proposed move, whether or not it was then accepted.
     """
 
     def __init__(self, target, cov: float = 1.0, rng=None, *, scale=1.0):
@@ -64,6 +67,7 @@ class UnadjustedRWProposal(ProposalBase):
         self.last_proposed_positions = None
         self.last_acceptance_probability = None
         self.last_cost = None
+        self.last_log_acceptance_ratio = None
 
         # Gaussian steps with covariance np.eye(dim) * cov: variance cov in every dimension (or
         # cov[i] in dimension i, for a vector cov)
@@ -106,6 +110,9 @@ class UnadjustedRWProposal(ProposalBase):
         smc_state.acceptance_rate = np.ones(num)
         self.last_acceptance_probability = np.ones(num)
         self.last_cost = np.ones(num, dtype=int)
+        self.last_log_acceptance_ratio = rw_log_acceptance_ratio(
+            smc_state, self.logpdf(smc_state), self.reverse_logpdf(smc_state)
+        )
 
         return smc_state
 

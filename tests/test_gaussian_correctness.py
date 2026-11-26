@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 from scipy.stats import multivariate_normal
 
+from pysmc.adaption.pretuning import PreTuning, proposal_kind
 from pysmc.adaption.tempering import DEFAULT_MAX_MOVES, TemperingAdaptation
 from pysmc.initialise.gaussian import GaussianInitialiser
 from pysmc.initialise.tempered import TemperedInitialiser
@@ -132,8 +133,9 @@ class Case:
     # "per-particle" (HMC only: a different step size and number of steps for each particle,
     # per_particle_hmc_args).
     steps: str = "scalar"
-    # Tempered runs: "none", or "metric" to set the metric (RW step variance) from the
-    # particles at every temperature; and the moves per temperature, an integer or "adaptive".
+    # Tempered runs: "none"; "metric" to set the metric (RW step variance) from the particles at
+    # every temperature; or "pretuning" to also choose the step sizes (RW scales, HMC numbers of
+    # steps) from trial moves. And the moves per temperature, an integer or "adaptive".
     adaptation: str = "none"
     moves: int | str = 1
 
@@ -226,11 +228,19 @@ def run_once(case, seed):
         if case.adaptation != "none" or case.moves != 1:
             if case.adaptation == "metric" and case.proposal == "rw":
                 proposal.set_scale(2.38 / np.sqrt(DIM))  # TemperedSMCSampler's default
+            tuning = None
+            if case.adaptation == "pretuning":
+                # NUTS trial moves with step sizes near zero build deep trees, so cap their depth
+                # to keep the cases fast (this target's moves stay well within depth 6). The
+                # uncapped default is exercised in tests/test_pretuning.py and tests/mpi_check.py.
+                cap = {"trial_max_tree_depth": 6} if case.proposal == "nuts" else {}
+                tuning = PreTuning(proposal_kind(proposal), DIM, rng=rng, **cap)
             adaptation = TemperingAdaptation(
                 proposal,
-                adapt_metric=case.adaptation == "metric",
+                adapt_metric=case.adaptation in ("metric", "pretuning"),
                 moves=case.moves,
                 max_moves=DEFAULT_MAX_MOVES[case.proposal],
+                step_size_tuning=tuning,
             )
         sampler = TemperedSMCSampler(
             target,
@@ -342,6 +352,14 @@ TEMPERED_CASES = [
     Case("hmc", True, True, 2000, 10, 40, adaptation="metric", moves="adaptive"),
     Case("nuts", True, True, 300, 8, 24, adaptation="metric"),
     Case("nuts", True, True, 300, 8, 32, adaptation="metric", moves="adaptive"),
+    # Step sizes (RW scales, HMC numbers of steps) chosen by pre-tuning, with one move and with
+    # adaptive moves per temperature
+    Case("rw", True, True, 4000, 20, 40, adaptation="pretuning"),
+    Case("rw", True, True, 2000, 10, 40, adaptation="pretuning", moves="adaptive"),
+    Case("hmc", True, True, 4000, 20, 40, adaptation="pretuning"),
+    Case("hmc", True, True, 2000, 10, 40, adaptation="pretuning", moves="adaptive"),
+    Case("nuts", True, True, 300, 8, 32, adaptation="pretuning"),
+    Case("nuts", True, True, 300, 8, 32, adaptation="pretuning", moves="adaptive"),
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
 

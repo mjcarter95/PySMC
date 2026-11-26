@@ -148,6 +148,33 @@ def gaussian_momentum(inv_metric):
     return DiagonalGaussian.from_precision(inv_metric)
 
 
+def rw_log_acceptance_ratio(smc_state, log_q_forward, log_q_reverse):
+    """Metropolis-Hastings log acceptance ratio of a move x -> x' (see :func:`rw_accept_reject`).
+
+    log pi_phi(x') - log pi_phi(x) + log q(x | x') - log q(x' | x), from the state's stored log
+    densities at ``positions`` (x') and ``positions_old`` (x).
+    """
+    return smc_state.log_pdfs - smc_state.log_pdfs_old + log_q_reverse - log_q_forward
+
+
+def hmc_log_acceptance_ratio(smc_state, inv_metric=None):
+    """Log acceptance ratio of an HMC trajectory (x, r) -> (x', r') (see :func:`hmc_accept_reject`).
+
+    The change in log pi_phi(x) - (1/2) r^T M^-1 r, that is H(x, r) - H(x', r') with H the
+    Hamiltonian, from the state's stored log densities and momenta.
+    """
+    if inv_metric is None:
+        inv_metric = np.ones(smc_state.target.dim)
+
+    def kinetic_energy(r):
+        return 0.5 * np.einsum("ij,j,ij->i", r, inv_metric, r)
+
+    # The (negative) Hamiltonian at both ends, at the current temperature
+    H1 = smc_state.log_pdfs - kinetic_energy(smc_state.momenta)
+    H0 = smc_state.log_pdfs_old - kinetic_energy(smc_state.momenta_old)
+    return H1 - H0
+
+
 def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None, return_probability=False):
     """Metropolis-Hastings accept/reject for a move x -> x'.
 
@@ -176,9 +203,7 @@ def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None, return_p
     """
     if rng is None:
         rng = np.random.default_rng()
-    log_acceptance_ratio = (
-        smc_state.log_pdfs - smc_state.log_pdfs_old + log_q_reverse - log_q_forward
-    )
+    log_acceptance_ratio = rw_log_acceptance_ratio(smc_state, log_q_forward, log_q_reverse)
 
     # Accept or reject the proposed samples
     accepted = np.log(rng.uniform(size=smc_state.num_particles_local)) < log_acceptance_ratio
@@ -212,18 +237,8 @@ def hmc_accept_reject(smc_state, inv_metric=None, rng=None, return_probability=F
     """
     if rng is None:
         rng = np.random.default_rng()
-    if inv_metric is None:
-        inv_metric = np.ones(smc_state.target.dim)
-
-    def kinetic_energy(r):
-        return 0.5 * np.einsum("ij,j,ij->i", r, inv_metric, r)
-
-    # The (negative) Hamiltonian at both ends, at the current temperature
-    H1 = smc_state.log_pdfs - kinetic_energy(smc_state.momenta)
-    H0 = smc_state.log_pdfs_old - kinetic_energy(smc_state.momenta_old)
-
-    # Calculate the acceptanace rate and probability
-    acceptance_ratio = np.exp(H1 - H0)
+    # Calculate the acceptance ratio and probability, at the current temperature
+    acceptance_ratio = np.exp(hmc_log_acceptance_ratio(smc_state, inv_metric))
     acceptance_probability = np.minimum(1.0, acceptance_ratio)
 
     # Accept or reject the proposed samples

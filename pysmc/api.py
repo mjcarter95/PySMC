@@ -10,7 +10,8 @@ from typing import Any
 import autograd.numpy as np
 from numpy.random import Generator
 
-from pysmc.adaption import ParallelWindowedAdaption, TemperingAdaptation
+from pysmc.adaption import ParallelWindowedAdaption, PreTuning, TemperingAdaptation
+from pysmc.adaption.pretuning import proposal_kind
 from pysmc.adaption.tempering import DEFAULT_MAX_MOVES
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.initialise import GaussianInitialiser, TemperedInitialiser, UniformInitialiser
@@ -169,7 +170,7 @@ def create_tempering(tempering_scheme: str, executor=None) -> TemperingBase:
 Statistics = SMCStatistics | TemperedSMCStatistics
 
 #: Values of ``TemperedSMCSampler``'s ``adaptation`` argument.
-TEMPERING_ADAPTATIONS = (None, "metric")
+TEMPERING_ADAPTATIONS = (None, "metric", "pretuning")
 
 
 def check_num_iters(num_iters) -> None:
@@ -504,6 +505,11 @@ class TemperedSMCSampler(SamplerBase):
             ``proposal_args`` is then not used. For RW the step is N(0, s^2 Sigma), with
             ``scale`` s defaulting to 2.38 / sqrt(dim), the standard random-walk scaling for
             Gaussian targets (Roberts, Gelman & Gilks, 1997).
+
+            ``"pretuning"`` also adapts the metric, then chooses each particle's step size (and
+            HMC number of steps, or RW scale) before every move from one trial move per particle
+            (Algorithm 6; see :class:`pysmc.adaption.PreTuning`). The ``step_size``,
+            ``num_steps`` and ``scale`` in ``proposal_args`` are then not used.
         moves: Moves per temperature: a positive integer (default 1), or ``"adaptive"`` to
             repeat the move until the particles have decorrelated from their positions before
             the first move (Algorithm 3 of Buchholz, Chopin & Jacob).
@@ -513,6 +519,10 @@ class TemperedSMCSampler(SamplerBase):
             product of correlations (default 0.1).
         decorrelation_fraction: With adaptive moves, the fraction of the dimensions allowed to
             stay above the threshold when the moves stop (default 0.1).
+        adaptation_args: Options of the step-size scheme, for ``adaptation="pretuning"``: the
+            keyword arguments of :class:`pysmc.adaption.PreTuning` (``target_acceptance``,
+            ``initial_trial_max``, ``max_num_steps``, ``num_steps_change``, ``raise_fraction``,
+            ``lower_fraction``, ``log_ratio_clip``, and for NUTS ``trial_max_tree_depth``).
 
     The adaptation follows Buchholz, A., Chopin, N. and Jacob, P. E., "Adaptive tuning of
     Hamiltonian Monte Carlo within sequential Monte Carlo", arXiv:1808.07730 (v2, 2020).
@@ -540,11 +550,17 @@ class TemperedSMCSampler(SamplerBase):
         max_moves: int | None = None,
         decorrelation_threshold: float = 0.1,
         decorrelation_fraction: float = 0.1,
+        adaptation_args: dict[str, Any] | None = None,
     ) -> None:
         if adaptation not in TEMPERING_ADAPTATIONS:
             raise ValueError(
                 f"Invalid adaptation {adaptation!r}; available: "
                 f"{', '.join(repr(a) for a in TEMPERING_ADAPTATIONS)}."
+            )
+        if adaptation_args and adaptation != "pretuning":
+            raise ValueError(
+                f"adaptation_args are options of a step-size scheme, which adaptation "
+                f"{adaptation!r} doesn't have."
             )
         # BNC estimates each iteration's constant from the density of the move, which the
         # tempered sampler's accept/reject kernels do not have.
@@ -561,6 +577,15 @@ class TemperedSMCSampler(SamplerBase):
 
         self.forward_kernel = create_proposal(proposal, target, proposal_args, accept_reject=True)
         self.adaptation = None
+        step_size_tuning = None
+        if adaptation == "pretuning":
+            step_size_tuning = PreTuning(
+                proposal_kind(self.forward_kernel),
+                target.dim,
+                self.executor,
+                self.rng,
+                **(adaptation_args or {}),
+            )
         if adaptation is not None or moves != 1:
             self.adaptation = TemperingAdaptation(
                 self.forward_kernel,
@@ -570,6 +595,7 @@ class TemperedSMCSampler(SamplerBase):
                 max_moves=DEFAULT_MAX_MOVES.get(proposal, 100) if max_moves is None else max_moves,
                 decorrelation_threshold=decorrelation_threshold,
                 decorrelation_fraction=decorrelation_fraction,
+                step_size_tuning=step_size_tuning,
             )
         self.tempering = create_tempering(tempering_scheme, self.executor)
         self.recycling = create_recycling(recycling_scheme, self.executor)
