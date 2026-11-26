@@ -5,22 +5,18 @@ from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import (
     check_inv_metric,
     check_jitter,
+    check_positive,
     draw_rows,
     gaussian_momentum,
     hmc_accept_reject,
     jitter_step_size,
+    per_particle,
 )
 
 
 def _check_step_size(step_size):
     """Validate a step size: a positive finite scalar, or a 1-D array of them."""
-    values = np.asarray(step_size, dtype=float)
-    if values.ndim > 1 or values.size == 0 or not np.all(np.isfinite(values) & (values > 0)):
-        raise ValueError(
-            "step_size must be a positive finite scalar or a 1-D array of them, one per "
-            f"particle, got {step_size!r}."
-        )
-    return float(values) if values.ndim == 0 else values.copy()
+    return check_positive(step_size, "step_size")
 
 
 def _check_num_steps(num_steps):
@@ -37,16 +33,6 @@ def _check_num_steps(num_steps):
             f"particle, got {num_steps!r}."
         )
     return int(values) if values.ndim == 0 else values.astype(int)
-
-
-def _per_particle(value, num, name):
-    """Broadcast a scalar to ``num`` particles, or check that an array has one value each."""
-    values = np.asarray(value)
-    if values.ndim == 1 and values.shape != (num,):
-        raise ValueError(
-            f"{name} has {values.size} values, but there are {num} particles on this process."
-        )
-    return np.broadcast_to(values, (num,))
 
 
 class UnadjustedHMCProposal(ProposalBase):
@@ -95,6 +81,12 @@ class UnadjustedHMCProposal(ProposalBase):
         last_step_size: Step size of each particle in the latest move, after jitter.
         last_num_steps: Number of leapfrog steps of each particle in the latest move, after
             jitter.
+        last_proposed_positions: End of each particle's latest trajectory, before any
+            accept/reject step.
+        last_acceptance_probability: Acceptance probability of each particle's latest move (1
+            without an accept/reject step).
+        last_cost: Gradient evaluations of each particle's latest move: its number of leapfrog
+            steps.
 
     Per-particle values are indexed by the particles on this process. A sampler or adaptation
     scheme that sets them is responsible for moving them with their particles when the
@@ -126,6 +118,9 @@ class UnadjustedHMCProposal(ProposalBase):
         self.rng = rng
         self.last_step_size = None
         self.last_num_steps = None
+        self.last_proposed_positions = None
+        self.last_acceptance_probability = None
+        self.last_cost = None
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
 
     @property
@@ -170,8 +165,8 @@ class UnadjustedHMCProposal(ProposalBase):
 
         Draws nothing from the random number generator when both jitters are 0.
         """
-        step_size = _per_particle(self.step_size, num, "step_size").astype(float)
-        num_steps = _per_particle(self.num_steps, num, "num_steps").astype(int)
+        step_size = per_particle(self.step_size, num, "step_size").astype(float)
+        num_steps = per_particle(self.num_steps, num, "num_steps").astype(int)
         step_size = jitter_step_size(step_size, self.step_size_jitter, self.rng)
         if self.num_steps_jitter > 0:
             low = np.maximum(1, np.ceil((1 - self.num_steps_jitter) * num_steps)).astype(int)
@@ -218,6 +213,9 @@ class UnadjustedHMCProposal(ProposalBase):
         smc_state.update_samples(positions, momenta, log_pdfs=log_pdfs, log_pdf_grads=grad_x)
         # With no accept/reject step, every move is taken.
         smc_state.acceptance_rate = np.ones(num)
+        self.last_proposed_positions = positions.copy()
+        self.last_acceptance_probability = np.ones(num)
+        self.last_cost = np.array(num_steps, dtype=int)
 
         return smc_state
 
@@ -249,7 +247,10 @@ class HMCProposal(UnadjustedHMCProposal):
     def propose(self, smc_state):
         smc_state = super().propose(smc_state)
 
-        accepted = hmc_accept_reject(smc_state, inv_metric=self.inv_metric, rng=self.rng)
+        accepted, probability = hmc_accept_reject(
+            smc_state, inv_metric=self.inv_metric, rng=self.rng, return_probability=True
+        )
+        self.last_acceptance_probability = probability
 
         smc_state.positions = np.where(
             accepted[:, np.newaxis], smc_state.positions, smc_state.positions_old
