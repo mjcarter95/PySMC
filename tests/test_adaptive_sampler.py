@@ -193,3 +193,17 @@ def test_metric_adaptation_defaults_to_iteration():
     assert sampler.adaption.metric_adaptation == "iteration"
     assert sampler.adaption.iteration_metric is not None
     assert not sampler.adaption.iteration_metric.accumulate
+
+
+def test_iteration_metric_ignores_diverged_particles():
+    """A diverged particle (infinite position, weight 0) doesn't make the metric NaN."""
+    from pysmc.adaption.fixed_target import IterationMetricAdaptation
+
+    sampler = pysmc.AdaptiveSMCSampler(Gaussian(1), seed=0)
+    kernel = sampler.forward_kernel
+    metric = IterationMetricAdaptation(kernel, accumulate=False, shrinkage=0.0)
+    state = sampler.initialiser.init(4, 1)
+    state.positions = np.array([[0.0], [2.0], [np.inf], [np.nan]])
+    state.normalised_weights = np.array([0.5, 0.5, 0.0, 0.0])
+    metric.adapt(state)
+    np.testing.assert_allclose(kernel.inv_metric, [1.0])

@@ -179,10 +179,22 @@ class IterationMetricAdaptation:
 
     def adapt(self, smc_state):
         dim = smc_state.target.dim
-        w = smc_state.normalised_weights
-        mean_k = self.executor.weighted_sum(smc_state.positions, w)[:dim]
-        var_k = self.executor.weighted_sum(np.square(smc_state.positions - mean_k), w)[:dim]
-        ess = float(smc_state.ess)
+        # Only particles with positive weight and a finite position count: a diverged particle
+        # has weight 0 but an infinite position, and 0 * inf would make the moments NaN.
+        positions = np.asarray(smc_state.positions, dtype=float)
+        w = np.asarray(smc_state.normalised_weights, dtype=float)
+        usable = (w > 0) & np.all(np.isfinite(positions), axis=1)
+        w = np.where(usable, w, 0.0)
+        total = self.executor.sum(np.sum(w))
+        if not total > 0:
+            return
+        w = w / total
+        positions = np.where(usable[:, np.newaxis], positions, 0.0)
+        mean_k = self.executor.weighted_sum(positions, w)[:dim]
+        var_k = self.executor.weighted_sum(np.square(positions - mean_k), w)[:dim]
+        ess = float(1.0 / self.executor.sum(np.sum(np.square(w))))
+        if not (np.all(np.isfinite(mean_k)) and np.all(np.isfinite(var_k))):
+            return
 
         if not self.accumulate or self.mean is None:
             self.n, self.mean, self.m2 = ess, mean_k, ess * var_k
