@@ -56,10 +56,14 @@ class LeapfrogIntegrator:
         """
         signed_step = np.broadcast_to(np.asarray(signed_step, dtype=float), (len(x),))
         half = (signed_step / 2)[:, None]
-        r = r + half * grad_x
-        x = x + signed_step[:, None] * (self.inv_metric * r)
+        # A divergent trajectory overflows to inf and then NaN here. The proposals detect and
+        # handle it, so the updates are silenced; the target's own evaluation is not.
+        with np.errstate(over="ignore", invalid="ignore"):
+            r = r + half * grad_x
+            x = x + signed_step[:, None] * (self.inv_metric * r)
         log_pdf_x, grad_x = self._evaluate(x, phi, log_pdf)
-        r = r + half * grad_x
+        with np.errstate(over="ignore", invalid="ignore"):
+            r = r + half * grad_x
         return x, r, grad_x, log_pdf_x
 
     def _evaluate(self, x, phi, log_pdf):

@@ -317,7 +317,8 @@ class MCMCSampler(SamplerBase):
             - ``"hmc"``: ``step_size`` and ``num_steps`` (each a scalar, or one value per
               particle on this process), ``inv_metric`` (diagonal of M^-1), and
               ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
-              jitter them at every move; default 0).
+              jitter them at every move; default 0), and ``divergence_threshold``, the energy
+              error above which a move counts as divergent (default 1000).
             - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"``, the
               default, or ``"multinomial"``: the pi-invariant NUTS moves), ``max_tree_depth``
               and ``step_size_jitter``.
@@ -377,7 +378,8 @@ class SMCSampler(SamplerBase):
             - ``"hmc"``: ``step_size`` and ``num_steps`` (each a scalar, or one value per
               particle on this process), ``inv_metric`` (diagonal of M^-1), and
               ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
-              jitter them at every move; default 0).
+              jitter them at every move; default 0), and ``divergence_threshold``, the energy
+              error above which a move counts as divergent (default 1000).
             - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection``, ``max_tree_depth``
               and ``step_size_jitter``. ``selection`` is ``"uniform"`` by default: unadjusted
               NUTS, which returns a point uniformly from the trajectory, so the L-kernel
@@ -556,7 +558,8 @@ class TemperedSMCSampler(SamplerBase):
             - ``"hmc"``: ``step_size`` and ``num_steps`` (each a scalar, or one value per
               particle on this process), ``inv_metric`` (diagonal of M^-1), and
               ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
-              jitter them at every move; default 0).
+              jitter them at every move; default 0), and ``divergence_threshold``, the energy
+              error above which a move counts as divergent (default 1000).
             - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"``, the
               default, or ``"multinomial"``: the pi-invariant NUTS moves), ``max_tree_depth``
               and ``step_size_jitter``.

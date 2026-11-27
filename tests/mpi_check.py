@@ -16,7 +16,9 @@ Checks, for each case:
 - the final estimates of the quantities the case estimates reliably are within a tolerance of
   the exact posterior mean, variance and log normalising constant.
 
-It also checks that the MPI weighted mean and covariance match NumPy's, and that resampling
+It also checks that the number of divergent moves is summed over the ranks, that huge log
+weights still normalise to weights that sum to 1, that the MPI
+weighted mean and covariance match NumPy's, and that resampling
 moves extra per-particle arrays and the log densities with their particles, keeps the particle
 count, and doesn't evaluate the target.
 
@@ -38,23 +40,29 @@ PRIOR_VAR = 4.0
 MU = np.array([1.0, -2.0])
 POST_VAR = 1 / (1 / PRIOR_VAR + 1)
 POST_MEAN = POST_VAR * MU
-LOG_Z = float(np.sum(-0.5 * np.log(2 * np.pi * (PRIOR_VAR + 1)) - 0.5 * MU**2 / (PRIOR_VAR + 1)))
+LOG_Z_PER_DIM = -0.5 * np.log(2 * np.pi * (PRIOR_VAR + 1)) - 0.5 * MU**2 / (PRIOR_VAR + 1)
+LOG_Z = float(np.sum(LOG_Z_PER_DIM))
 NUM_SAMPLES = 256
 PRIOR = multivariate_normal(np.zeros(DIM), PRIOR_VAR * np.eye(DIM))
 
 
 class Target:
-    dim = DIM
+    """The target in its first ``dim`` dimensions (all of them by default)."""
+
+    def __init__(self, dim=DIM):
+        self.dim = dim
+        self.mu = MU[:dim]
 
     def logpdf(self, x, phi=1.0):
         x = np.asarray(x)
-        log_prior = -0.5 * np.sum(x**2, -1) / PRIOR_VAR - 0.5 * DIM * np.log(2 * np.pi * PRIOR_VAR)
-        log_lik = -0.5 * np.sum((x - MU) ** 2, -1) - 0.5 * DIM * np.log(2 * np.pi)
+        d = self.dim
+        log_prior = -0.5 * np.sum(x**2, -1) / PRIOR_VAR - 0.5 * d * np.log(2 * np.pi * PRIOR_VAR)
+        log_lik = -0.5 * np.sum((x - self.mu) ** 2, -1) - 0.5 * d * np.log(2 * np.pi)
         return log_prior + phi * log_lik
 
     def logpdfgrad(self, x, phi=1.0):
         x = np.asarray(x)
-        return -x / PRIOR_VAR - phi * (x - MU)
+        return -x / PRIOR_VAR - phi * (x - self.mu)
 
 
 @dataclass
@@ -66,6 +74,7 @@ class Case:
     var_tol: float | None = None  # on var / true var - 1; None: not checked
     log_z_tol: float | None = None  # None: not checked
     recycled: bool = False
+    dim: int = DIM  # the case's sampler targets Target(dim)
 
 
 def smc(**kwargs):
@@ -134,6 +143,15 @@ CASES = [
         lambda executor, seed: pysmc.AdaptiveSMCSampler(Target(), executor=executor, seed=seed),
         5,
         mean_tol=0.25,
+    ),
+    # A 1-D target, whose single momentum draws SciPy returns as a scalar (#114)
+    Case(
+        "adaptive-nuts-1d",
+        lambda executor, seed: pysmc.AdaptiveSMCSampler(Target(1), executor=executor, seed=seed),
+        5,
+        mean_tol=0.25,
+        var_tol=0.45,
+        dim=1,
     ),
     Case(
         "tempered-rw-linear-ess",
@@ -236,6 +254,7 @@ STATISTICS = [
     "acceptance_rate",
     "resampled",
     "recycling_constants",
+    "num_divergent",
 ]
 
 # Tempered samplers only: the moves and the adapted metric must be the same on every rank, since
@@ -267,9 +286,9 @@ def errors(case, executor, seed):
         state,
         stats,
         (
-            np.max(np.abs(mean - POST_MEAN)),
+            np.max(np.abs(mean - POST_MEAN[: case.dim])),
             np.max(np.abs(var / POST_VAR - 1)),
-            abs(stats.log_normalising_constant[-1] - LOG_Z),
+            abs(stats.log_normalising_constant[-1] - np.sum(LOG_Z_PER_DIM[: case.dim])),
         ),
     )
 
@@ -439,6 +458,68 @@ def check_experimental_lkernels(executor, failures):
         failures.append("pareto k-hat differs from one process")
 
 
+def check_huge_log_weights(executor, failures):
+    """Huge log weights, at which log N is lost to rounding in log Z, still normalise to weights
+    that sum to 1 over the ranks, also when one rank has no finite log weight."""
+    from mpi4py import MPI
+
+    from pysmc.importance_sampling import normalise_weights
+
+    n_local = NUM_SAMPLES // executor.num_procs
+    weights, _ = normalise_weights(np.full(n_local, -4e110), executor)
+    if not np.allclose(weights, 1 / NUM_SAMPLES, rtol=1e-12):
+        failures.append("huge log weights: equal log weights don't normalise to 1/N")
+
+    log_weights = np.full(n_local, -4e110 if executor.rank > 0 else -np.inf)
+    weights, _ = normalise_weights(log_weights, executor)
+    total = MPI.COMM_WORLD.allreduce(np.sum(weights))
+    rank_0_zero = executor.rank > 0 or np.all(weights == 0)
+    if executor.num_procs > 1 and not (np.isclose(total, 1.0) and rank_0_zero):
+        failures.append("huge log weights: the weights don't sum to 1 when a rank has none")
+
+
+def check_divergences(executor, failures):
+    """``num_divergent`` is the sum over the ranks of each rank's divergent moves, on a target
+    where some HMC and NUTS trajectories diverge."""
+    from mpi4py import MPI
+
+    class Steep:
+        dim = DIM
+
+        def logpdf(self, x, phi=1.0):
+            with np.errstate(all="ignore"):
+                x = np.asarray(x)
+                return -0.5 * np.sum(x**2, -1) - phi * np.sum(np.cosh(3 * x), -1)
+
+        def logpdfgrad(self, x, phi=1.0):
+            with np.errstate(all="ignore"):
+                x = np.asarray(x)
+                return -x - phi * 3 * np.sinh(3 * x)
+
+    for name, proposal, args in (
+        ("hmc", "hmc", {"step_size": 0.5, "num_steps": 5}),
+        ("nuts", "nuts", {"step_size": 0.8}),
+    ):
+        sampler = pysmc.SMCSampler(
+            Steep(), proposal=proposal, proposal_args=args, executor=executor, seed=3
+        )
+        kernel, local = sampler.forward_kernel, []
+        propose = kernel.propose
+
+        def recording(smc_state, kernel=kernel, propose=propose, local=local):
+            smc_state = propose(smc_state)
+            local.append(int(np.sum(kernel.last_divergent)))
+            return smc_state
+
+        kernel.propose = recording
+        _, stats = sampler.run(NUM_SAMPLES, 5)
+        total = np.sum(MPI.COMM_WORLD.allgather(local), axis=0)
+        if not np.array_equal(stats.num_divergent, total):
+            failures.append(f"divergences-{name}: num_divergent is not the sum over the ranks")
+        if not total.sum() > 0:
+            failures.append(f"divergences-{name}: no divergent moves to count")
+
+
 def check(executor):
     from mpi4py import MPI
 
@@ -449,6 +530,8 @@ def check(executor):
     check_pretuning_draws(executor, failures)
     check_ft_draws(executor, failures)
     check_experimental_lkernels(executor, failures)
+    check_divergences(executor, failures)
+    check_huge_log_weights(executor, failures)
     for case in CASES:
         state, stats, (mean_err, var_err, log_z_err) = errors(case, executor, seed=1)
 

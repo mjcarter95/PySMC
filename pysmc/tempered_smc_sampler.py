@@ -9,6 +9,7 @@ from pysmc.executor.sequential import SequentialExecutor
 from pysmc.importance_sampling import estimate_moments_tempered
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.postprocessing.pareto import pareto_khat_of_state
+from pysmc.proposal.utils import count_divergent
 from pysmc.recycling import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.smc_sampler import mean_acceptance
@@ -28,6 +29,9 @@ class TemperedSMCStatistics:
     (gradient evaluations for HMC and NUTS) the moves used, over all processes. ``metric`` is
     the adapted metric (the HMC/NUTS inverse metric, or the RW step variance) at each iteration,
     shape (K, dim) in the target's unconstrained dimension, or None if the run adapts none.
+    ``num_divergent[k]`` is the number of divergent moves at iteration k, over all of its moves
+    and all processes (see ``SMCStatistics`` for how to read it). Pre-tuning's trial moves are
+    not counted.
 
     With step-size tuning (pre-tuning), at each iteration k: ``trial_max[k]`` is the upper end of
     the trial range, ``fitted_step_size[k]`` the fitted eps* (or RW s*; NaN if the fit failed),
@@ -61,6 +65,7 @@ class TemperedSMCStatistics:
         self.num_moves = np.zeros(K, dtype=int)
         self.max_moves_hit = np.zeros(K, dtype=bool)
         self.num_evaluations = np.zeros(K, dtype=int)
+        self.num_divergent = np.zeros(K, dtype=int)
         self.metric = None
         self.trial_max = np.full(K, np.nan)
         self.fitted_step_size = np.full(K, np.nan)
@@ -83,10 +88,13 @@ class TemperedSMCStatistics:
         if self.track_pareto_k:
             self.pareto_k[k] = pareto_khat_of_state(smc_state, self.executor)
 
-    def update_moves(self, k, num_moves, num_evaluations, max_moves_hit=False, metric=None):
+    def update_moves(
+        self, k, num_moves, num_evaluations, max_moves_hit=False, metric=None, num_divergent=0
+    ):
         """Record iteration k's moves, and its adapted metric if there is one."""
         self.num_moves[k] = num_moves
         self.num_evaluations[k] = num_evaluations
+        self.num_divergent[k] = num_divergent
         self.max_moves_hit[k] = max_moves_hit
         if metric is not None:
             if self.metric is None:
@@ -213,12 +221,14 @@ class TemperedSMCSampler:
         # decides, after it has set the metric from the particles
         if self.adaptation is None:
             smc_state = self.forward_kernel.propose(smc_state)
-            moves = (1, move_cost(self.forward_kernel, self.executor), False, None)
+            cost = move_cost(self.forward_kernel, self.executor)
+            divergent = count_divergent(self.forward_kernel, self.executor)
+            moves = (1, cost, False, None, divergent)
         else:
             smc_state = self.adaptation.adapt(smc_state)
             smc_state = self.adaptation.move(smc_state)
             a = self.adaptation
-            moves = (a.num_moves, a.num_evaluations, a.max_moves_hit, a.metric)
+            moves = (a.num_moves, a.num_evaluations, a.max_moves_hit, a.metric, a.num_divergent)
 
         # Estimate moments and diagnostics
         smc_statistics.update(k, smc_state)

@@ -2,6 +2,7 @@ import autograd.numpy as np
 from tqdm import tqdm
 
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.proposal.utils import count_divergent, draw_rows
 from pysmc.recycling import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.weight_updater import WeightUpdater
@@ -35,11 +36,12 @@ class StepSizeAdaption:
         step_size = np.ones(smc_state.num_particles_local)
 
         for i in range(smc_state.num_particles_local):
-            epsilon = 1
+            epsilon = 1.0
 
+            # Double the step size while the energy error is small, or halve it while it is
+            # large, until the acceptance probability crosses 1/2.
             delta_H = self.CheckEpsilon(smc_state.positions[i], smc_state.log_pdf_grads[i], epsilon)
-
-            direction = np.where(delta_H > np.log(0.5), 1, -1)
+            direction = 1 if delta_H > np.log(0.5) else -1
 
             while True:
                 delta_H = self.CheckEpsilon(
@@ -50,43 +52,49 @@ class StepSizeAdaption:
                     direction = -1
                     delta_H = -np.inf
 
-                if np.all(direction == 1) and not np.any(delta_H > np.log(0.5)):
+                if direction == 1 and not delta_H > np.log(0.5):
                     break
-                elif np.all(direction == -1) and not np.any(delta_H < np.log(0.5)):
+                elif direction == -1 and not delta_H < np.log(0.5):
                     break
                 else:
-                    epsilon = np.where(direction == 1, 2.0 * epsilon, 0.5 * epsilon)
+                    epsilon = 2.0 * epsilon if direction == 1 else 0.5 * epsilon
 
             step_size[i] = epsilon
 
         self.forward_kernel.set_step_size(step_size)
 
     def CheckEpsilon(self, x, grad_x, epsilon):
-        # samples a new momentum
-        r = np.reshape(
-            self.forward_kernel.momentum_proposal.rvs(1, random_state=self.rng), np.shape(x)
-        )
+        """Energy change ``H(x', r') - H(x, r)`` of one leapfrog step from ``x``, as a float.
+
+        ``x`` and ``grad_x`` are one particle's position and gradient, of shape ``(dim,)``.
+        """
+        dim = self.target.dim
+        x = np.reshape(x, (dim,))
+
+        # Sample a new momentum, of shape (dim,) even when dim == 1
+        r = draw_rows(self.forward_kernel.momentum_proposal, 1, dim, self.rng)[0]
 
         # Take a leapfrog step with momentum r, using the proposal's integrator and metric
         _, r_prime, _, log_pdf_prime = self.forward_kernel.integrator.step(
-            np.reshape(x, (1, -1)),
-            np.reshape(r, (1, -1)),
-            np.reshape(grad_x, (1, -1)),
+            np.reshape(x, (1, dim)),
+            np.reshape(r, (1, dim)),
+            np.reshape(grad_x, (1, dim)),
             epsilon,
             phi=1.0,
         )
-        r_prime = np.reshape(r_prime, np.shape(r))
+        r_prime = np.reshape(r_prime, (dim,))
 
         # Calculate the (log) Hamiltonians at the end and start of the proposal, with kinetic
         # energy (1/2) r^T M^-1 r
         inv_metric = self.forward_kernel.inv_metric
         H0 = self.target.logpdf(x, phi=1.0) - 0.5 * np.dot(r, np.multiply(inv_metric, r))
-        H1 = log_pdf_prime[0] - 0.5 * np.dot(r_prime, np.multiply(inv_metric, r_prime))
+        # A step size too large overflows the step (NaN, handled by find_reasonable_epsilon)
+        with np.errstate(over="ignore", invalid="ignore"):
+            H1 = log_pdf_prime[0] - 0.5 * np.dot(r_prime, np.multiply(inv_metric, r_prime))
+            delta_H = H1 - H0
 
-        # calculate the difference in the Hamiltonian
-        delta_H = H1 - H0
-
-        return delta_H
+        # The difference in the Hamiltonian, as a number whatever the target's dimension
+        return float(np.squeeze(delta_H))
 
     def adapt(self, acceptance, Hbar, mu, k):
         eta = 1.0 / float(k + self.t0)
@@ -234,6 +242,7 @@ class ParallelWindowedAdaption:
         while not Step_converged and while_count < MaxWindowRange:
             # Move samples
             smc_state = self.forward_kernel.propose(smc_state)
+            num_divergent = count_divergent(self.forward_kernel, self.executor)
 
             # Adapt samples
             Hbar = self.step_size_adaption.adapt(smc_state.acceptance_rate, Hbar, self.mu, count)
@@ -245,7 +254,7 @@ class ParallelWindowedAdaption:
             smc_state = self.recycling.calculate_constant(smc_state)
 
             # Estimate moments and diagnostics
-            adaption_statistics.update(smc_state)
+            adaption_statistics.update(smc_state, num_divergent)
 
             # Resample if needed. Each particle's step size, Hbar and mu move with it.
             ess = smc_state.ess

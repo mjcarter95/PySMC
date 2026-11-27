@@ -22,6 +22,7 @@ metric and makes the same number of moves.
 import autograd.numpy as np
 
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.proposal.utils import count_divergent
 
 #: Default cap on the number of moves per temperature, by proposal, from the authors' code.
 DEFAULT_MAX_MOVES = {"rw": 1000, "hmc": 100, "nuts": 100}
@@ -160,6 +161,8 @@ class TemperingAdaptation:
         max_moves_hit: Whether the latest adaptive moves stopped at ``max_moves``.
         num_evaluations: Target evaluations (gradient evaluations for HMC and NUTS) of the
             latest moves, over all processes, from the proposal's ``last_cost``.
+        num_divergent: Divergent moves among the latest moves, over all processes, from the
+            proposal's ``last_divergent``.
     """
 
     def __init__(
@@ -200,6 +203,7 @@ class TemperingAdaptation:
         self.num_moves = 0
         self.max_moves_hit = False
         self.num_evaluations = 0
+        self.num_divergent = 0
 
     def adapt(self, smc_state):
         """Set the forward kernel's metric from the weighted particles (if ``adapt_metric``),
@@ -229,6 +233,7 @@ class TemperingAdaptation:
         """Move the particles, as many times as ``moves`` says."""
         self.num_moves = 0
         self.num_evaluations = 0
+        self.num_divergent = 0
         self.max_moves_hit = False
 
         if self.moves != "adaptive":
@@ -255,6 +260,7 @@ class TemperingAdaptation:
         smc_state = self.forward_kernel.propose(smc_state)
         self.num_moves += 1
         self.num_evaluations += move_cost(self.forward_kernel, self.executor)
+        self.num_divergent += count_divergent(self.forward_kernel, self.executor)
         # A tuning scheme that learns from past moves (FT) scores the first move of each
         # temperature, the first after the particles have been resampled
         observe = getattr(self.step_size_tuning, "observe", None)

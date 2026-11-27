@@ -37,6 +37,18 @@ def normalise_weights(log_weights, executor=None):
     normalised_weights = np.zeros(np.shape(log_weights))
     normalised_weights[finite] = np.exp(log_weights[finite] - log_normalising_constant)
 
+    # log Z = max + log(sum exp(log_weights - max)) is rounded to about abs(log Z) * 1e-16, so
+    # when the log weights are huge (e.g. after a divergent move) the weights above don't sum to
+    # 1: by 1e15 they are off by a few percent, and from about 1e17, where log N is lost
+    # entirely, N equal log weights each get weight 1. Then normalise relative to the largest log
+    # weight instead, which always sums to 1. Only then, so that ordinary runs (where the sum is
+    # 1 to rounding) are unchanged to the last bit.
+    if abs(executor.sum(np.sum(normalised_weights)) - 1.0) > 1e-8:
+        local_max = np.max(log_weights[finite]) if finite.any() else -np.inf
+        shifted = np.zeros(np.shape(log_weights))
+        shifted[finite] = np.exp(log_weights[finite] - executor.max(local_max))
+        normalised_weights = shifted / executor.sum(np.sum(shifted))
+
     return normalised_weights, log_normalising_constant
 
 

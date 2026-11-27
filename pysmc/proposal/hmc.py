@@ -3,6 +3,7 @@ import autograd.numpy as np
 from pysmc.proposal.base import ProposalBase, require_gradients, stored_gradients
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import (
+    check_divergence_threshold,
     check_inv_metric,
     check_jitter,
     check_positive,
@@ -69,6 +70,9 @@ class UnadjustedHMCProposal(ProposalBase):
             Defaults to 0 (no jitter).
         num_steps_jitter: Fraction j in [0, 1) by which to jitter the number of steps at every
             move. Defaults to 0 (no jitter).
+        divergence_threshold: Largest energy error abs(H(x', r') - H(x, r)) of a trajectory
+            before its move counts as divergent. Defaults to 1000, as for multinomial NUTS and
+            in Stan.
         rng: Random number generator.
 
     Attributes:
@@ -90,6 +94,20 @@ class UnadjustedHMCProposal(ProposalBase):
             steps.
         last_log_acceptance_ratio: Log acceptance ratio H(x, r) - H(x', r') of each particle's
             latest trajectory, whether or not it was then accepted.
+        last_divergent: Whether each particle's latest move was divergent: the end of its
+            trajectory has a non-finite position, log density or momentum, or its energy error
+            abs(H(x', r') - H(x, r)) exceeds ``divergence_threshold``. This is recorded with and
+            without the accept/reject step. With it, a non-finite end is rejected, and so (in
+            effect) is an energy error that lowers the joint density by more than the threshold;
+            without it, a non-finite end gets zero weight.
+
+    A high rate of divergent moves in the final iterations means the step size is too large for
+    part of the target, the metric is a poor match to it, or a region (such as a funnel's neck)
+    can't be explored at this step size. Try a smaller step size, adapting the metric, or a
+    reparameterisation. Divergences early in a run, from particles that start far from where the
+    step size and metric suit, are expected. A divergent trajectory overflows to inf and NaN; the
+    floating-point warnings from that are silenced, while those from the target's own code are
+    not.
 
     Per-particle values are indexed by the particles on this process. A sampler or adaptation
     scheme that sets them is responsible for moving them with their particles when the
@@ -107,6 +125,7 @@ class UnadjustedHMCProposal(ProposalBase):
         inv_metric=None,
         step_size_jitter: float = 0.0,
         num_steps_jitter: float = 0.0,
+        divergence_threshold: float = 1000.0,
         rng=None,
     ):
         require_gradients(target, type(self).__name__)
@@ -117,6 +136,7 @@ class UnadjustedHMCProposal(ProposalBase):
         self.num_steps = num_steps
         self.step_size_jitter = check_jitter(step_size_jitter, "step_size_jitter")
         self.num_steps_jitter = check_jitter(num_steps_jitter, "num_steps_jitter")
+        self.divergence_threshold = check_divergence_threshold(divergence_threshold)
         self.integrator = LeapfrogIntegrator(target)
         self.rng = rng
         self.last_step_size = None
@@ -125,6 +145,7 @@ class UnadjustedHMCProposal(ProposalBase):
         self.last_acceptance_probability = None
         self.last_cost = None
         self.last_log_acceptance_ratio = None
+        self.last_divergent = None
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
 
     @property
@@ -221,8 +242,20 @@ class UnadjustedHMCProposal(ProposalBase):
         self.last_acceptance_probability = np.ones(num)
         self.last_cost = np.array(num_steps, dtype=int)
         self.last_log_acceptance_ratio = hmc_log_acceptance_ratio(smc_state, self.inv_metric)
+        self.last_divergent = self._divergent(smc_state, self.last_log_acceptance_ratio)
 
         return smc_state
+
+    def _divergent(self, smc_state, log_acceptance_ratio):
+        """Whether each trajectory, ending at the state's positions, momenta and log densities,
+        diverged: a non-finite end, or an energy error above ``divergence_threshold``."""
+        finite_end = (
+            np.all(np.isfinite(smc_state.positions), axis=1)
+            & np.all(np.isfinite(smc_state.momenta), axis=1)
+            & np.isfinite(smc_state.log_pdfs)
+        )
+        # NaN energy errors fail the comparison, so they count as divergent too
+        return ~(finite_end & (np.abs(log_acceptance_ratio) <= self.divergence_threshold))
 
     def logpdf(self, smc_state):
         """Log density of the forward kernel for the latest move: log N(r0; 0, M).

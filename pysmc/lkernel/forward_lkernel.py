@@ -50,4 +50,7 @@ class ForwardLKernel(LKernelBase):
             log_pdf: The forward kernel approximation of the optimal L-kernel.
         """
 
-        return self.forward_kernel.momentum_proposal.logpdf(np.multiply(-1, smc_state.momenta))
+        # The end momentum of a divergent trajectory may overflow the density, which gives the
+        # particle zero weight; the warning is silenced (see the proposals' last_divergent)
+        with np.errstate(over="ignore", invalid="ignore"):
+            return self.forward_kernel.momentum_proposal.logpdf(np.multiply(-1, smc_state.momenta))
