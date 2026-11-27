@@ -256,3 +256,33 @@ def test_hmc_with_gaussian_l_kernel_survives_divergent_trajectories():
     assert any(not np.all(np.isfinite(s.momenta)) for s in stats.states)  # some did diverge
     assert np.all(np.isfinite(stats.mean_estimate))
     assert np.all(np.isfinite(stats.variance_estimate))
+
+
+# --- Tempered runs that end before phi = 1 -------------------------------------------------------
+
+
+class Regression:
+    """Prior N(0, 10^2 I) and a sharp likelihood, so adaptive tempering needs many steps."""
+
+    dim = DIM
+
+    def logpdf(self, x, phi=1.0):
+        x = np.asarray(x)
+        log_prior = -0.5 * np.sum(x**2, axis=-1) / 100.0
+        log_lik = -0.5 * np.sum((x - 1.0) ** 2, axis=-1) / 0.01**2
+        return log_prior + phi * log_lik
+
+
+def test_tempered_run_that_ends_below_phi_one_warns():
+    sampler = pysmc.TemperedSMCSampler(Regression(), tempering_scheme="adaptive", seed=0)
+    with pytest.warns(UserWarning, match="before reaching the target"):
+        _, stats = sampler.run(N, 2)
+    assert stats.phi[-1] < 1.0
+
+
+def test_tempered_run_that_reaches_phi_one_does_not_warn():
+    sampler = pysmc.TemperedSMCSampler(StandardNormal(), tempering_scheme="linear", seed=0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        _, stats = sampler.run(N, 3)
+    assert stats.phi[-1] == 1.0

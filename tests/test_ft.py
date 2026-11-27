@@ -300,6 +300,8 @@ def test_sampler_ft(proposal):
     assert np.all(error < 0.5), error
 
 
+# Six iterations stop short of phi = 1; this test only checks the options and reproducibility.
+@pytest.mark.filterwarnings("ignore:The tempered run ended")
 def test_sampler_forwards_ft_options_and_is_reproducible():
     results = []
     for _ in range(2):
