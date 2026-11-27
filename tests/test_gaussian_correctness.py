@@ -127,8 +127,9 @@ class Case:
     # Recycling scheme: "none", "ess", "nc" or "bnc". With recycling, the tests check the recycled
     # mean and variance estimates instead of the final iteration's.
     recycling: str = "none"
-    # NUTS point selection: "slice" or "multinomial".
-    selection: str = "slice"
+    # NUTS point selection: None for the proposal's default (uniform for UnadjustedNUTSProposal,
+    # slice for NUTSProposal), or "uniform", "slice" or "multinomial".
+    selection: str | None = None
     # HMC/NUTS steps: "scalar" (PROPOSAL_ARGS), "jitter" (jittered at every move: the HMC step
     # size and number of steps, HMC_JITTER, or the NUTS step size, NUTS_JITTER), or
     # "per-particle" (HMC only: a different step size and number of steps for each particle,
@@ -150,7 +151,7 @@ class Case:
             suffix += f"-{self.metric}-metric"
         if self.recycling != "none":
             suffix += f"-{self.recycling}-recycling"
-        if self.selection != "slice":
+        if self.selection is not None:
             suffix += f"-{self.selection}"
         if self.steps != "scalar":
             suffix += f"-{self.steps}"
@@ -200,7 +201,8 @@ def make_proposal(case, target, rng, num_particles=None):
         cls = HMCProposal if case.accept_reject else UnadjustedHMCProposal
     else:
         cls = NUTSProposal if case.accept_reject else UnadjustedNUTSProposal
-        args["selection"] = case.selection
+        if case.selection is not None:
+            args["selection"] = case.selection
     return cls(target, **args)
 
 
@@ -336,13 +338,19 @@ FIXED_CASES = [
     Case("hmc", True, False, 1000, 20, 40, steps="jitter"),
     Case("hmc", False, False, 1000, 20, 40, steps="per-particle"),
     Case("hmc", True, False, 1000, 20, 40, steps="per-particle"),
+    # Unadjusted NUTS (uniform selection) with the forward L-kernel: the weight is exact
     Case("nuts", False, False, num_particles=400, num_iters=8, num_replicates=20),
+    Case("nuts", False, False, 400, 8, 20, metric="diagonal"),
+    Case("nuts", False, False, 400, 8, 20, steps="jitter"),
     Case("nuts", True, False, num_particles=400, num_iters=8, num_replicates=20),
+    # Slice and multinomial selection with an L-kernel count the energy change twice
+    Case("nuts", False, False, 400, 8, 20, selection="slice"),
     Case("nuts", False, False, 400, 8, 20, selection="multinomial"),
     Case("nuts", True, False, 400, 8, 20, selection="multinomial"),
     # NUTS step-size jitter, where NUTS is a pi-invariant kernel
     Case("nuts", True, False, 400, 8, 20, steps="jitter"),
     Case("nuts", False, False, 400, 8, 20, lkernel="gaussian"),
+    Case("nuts", False, False, 400, 8, 20, lkernel="gaussian", selection="slice"),
     Case("nuts", False, False, 400, 8, 20, lkernel="gaussian", selection="multinomial"),
 ]
 TEMPERED_CASES = [
@@ -381,12 +389,14 @@ TEMPERED_CASES = [
 CASES = FIXED_CASES + TEMPERED_CASES
 
 # Both L-kernels weight a NUTS move by pi(x') L(-r' | x') / (pi(x0) N(r0)). The N(r0) in the
-# denominator stands in for the density of proposing x', which holds only for a deterministic,
-# volume-preserving map from (x0, r0) to (x', r'), such as HMC. NUTS picks x' among the
-# trajectory points by slice or multinomial sampling, which already accounts for the energy
-# change, so the weight accounts for it a second time. The variance error is the same for both
-# L-kernels and does not shrink with N (14-15% low at N = 1600 with the Gaussian L-kernel). NUTS
-# used as a pi-invariant kernel with the asymptotic L-kernel passes.
+# denominator stands in for the density of proposing x', which holds for a deterministic,
+# volume-preserving map from (x0, r0) to (x', r'), such as HMC, and for NUTS with uniform
+# selection over the trajectory (UnadjustedNUTSProposal's default), whose forward and reverse
+# moves have the same direction and selection probabilities. Slice or multinomial selection
+# already accounts for the energy change, so the weight accounts for it a second time. The
+# variance error is the same for both L-kernels and does not shrink with N (14-15% low at
+# N = 1600 with the Gaussian L-kernel). NUTS used as a pi-invariant kernel with the asymptotic
+# L-kernel passes.
 NUTS_FORWARD_DENSITY = (
     "The weight divides by N(r0) as if NUTS were a deterministic volume-preserving map, but "
     "slice NUTS has already accounted for the energy change when choosing x', so the weight "
@@ -410,7 +420,7 @@ NUTS_GAUSSIAN_LKERNEL_VARIANCE = (
 NUTS_GAUSSIAN_LKERNEL_NC = (
     "Known O(1/N) bias from fitting the Gaussian L-kernel to the particles it weights, as for "
     "the random walk: Z_hat / Z ~1.56 at N = 400 and ~1.18 at N = 1600, for slice and "
-    "multinomial selection."
+    "multinomial selection. Uniform selection has it too: it comes from the fit, not the move."
 )
 
 RW_REVERSE_PROPOSAL = (
@@ -427,16 +437,18 @@ GAUSSIAN_LKERNEL_NC = (
 
 KNOWN_FAILURES = {
     ("fixed-rw-no-ar", "variance"): RW_REVERSE_PROPOSAL,
-    ("fixed-nuts-no-ar", "variance"): NUTS_FORWARD_DENSITY,
+    ("fixed-nuts-no-ar-slice", "variance"): NUTS_FORWARD_DENSITY,
     ("fixed-nuts-no-ar-multinomial", "variance"): NUTS_MULTINOMIAL_FORWARD_DENSITY,
     **{
         (f"fixed-nuts-no-ar-gaussian-lkernel{suffix}", quantity): reason
-        for suffix in ("", "-multinomial")
+        for suffix in ("-slice", "-multinomial")
         for quantity, reason in (
             ("variance", NUTS_GAUSSIAN_LKERNEL_VARIANCE),
             ("normalising_constant", NUTS_GAUSSIAN_LKERNEL_NC),
         )
     },
+    # Uniform selection: the variance passes, the fit bias in Z_hat remains
+    ("fixed-nuts-no-ar-gaussian-lkernel", "normalising_constant"): NUTS_GAUSSIAN_LKERNEL_NC,
     ("fixed-rw-no-ar", "normalising_constant"): RW_REVERSE_PROPOSAL,
     ("fixed-rw-no-ar-gaussian-lkernel", "normalising_constant"): GAUSSIAN_LKERNEL_NC,
     **{

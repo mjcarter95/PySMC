@@ -86,3 +86,65 @@ def test_multinomial_moves_as_far_as_slice():
     standard_error = np.sqrt((jumps["multinomial"].var() + jumps["slice"].var()) / NUM_PARTICLES)
     assert jumps["slice"].mean() > 0.5
     assert difference > -Z_THRESHOLD * standard_error, difference / standard_error
+
+
+# --- Unadjusted NUTS (uniform selection) -------------------------------------------------------
+#
+# Uniform selection is not pi-invariant: it ignores the energy change, so on its own it spreads
+# exact draws out (like unadjusted HMC). Its forward L-kernel weight
+# pi(x') N(-r') / (pi(x0) N(r0)) is exact instead: from exact draws, the weights average 1 and
+# the weighted output is distributed as the target. Slice selection is the opposite.
+
+
+def forward_weights(target, state):
+    """Incremental forward L-kernel weights of the latest move, relative to their mean."""
+    log_w = (
+        state.log_pdfs
+        - state.log_pdfs_old
+        - 0.5 * np.sum(state.momenta**2, axis=1)
+        + 0.5 * np.sum(state.momenta_old**2, axis=1)
+    )
+    return np.exp(log_w)
+
+
+def weighted_variance_z(x, w):
+    wn = w / w.sum()
+    mean = wn @ x
+    variance = np.diag(COV)
+    return (wn @ (x - mean) ** 2 - variance) / (variance * np.sqrt(2 / NUM_PARTICLES))
+
+
+def test_uniform_nuts_forward_weight_is_exact():
+    rng = np.random.default_rng(1)
+    target = Gaussian()
+    state = UnadjustedNUTSProposal(target, step_size=0.7, rng=rng).propose(exact_state(target, rng))
+    w = forward_weights(target, state)
+    mean_w_z = (w.mean() - 1) / (w.std(ddof=1) / np.sqrt(NUM_PARTICLES))
+    assert abs(mean_w_z) < Z_THRESHOLD, (w.mean(), mean_w_z)
+    z = weighted_variance_z(state.positions, w)
+    assert np.all(np.abs(z) < Z_THRESHOLD), z
+
+
+def test_uniform_nuts_alone_is_not_pi_invariant():
+    """Unweighted, uniform selection inflates the variance of exact draws (it is unadjusted)."""
+    rng = np.random.default_rng(2)
+    target = Gaussian()
+    moved = (
+        UnadjustedNUTSProposal(target, step_size=0.7, rng=rng)
+        .propose(exact_state(target, rng))
+        .positions
+    )
+    variance = np.diag(COV)
+    z = (moved.var(axis=0) - variance) / (variance * np.sqrt(2 / NUM_PARTICLES))
+    assert np.all(z > Z_THRESHOLD), z
+
+
+def test_slice_nuts_forward_weight_counts_the_energy_change_twice():
+    """The contrast: slice NUTS is pi-invariant, so its forward weight is biased (E[w] > 1)."""
+    rng = np.random.default_rng(3)
+    target = Gaussian()
+    state = UnadjustedNUTSProposal(target, step_size=0.7, selection="slice", rng=rng).propose(
+        exact_state(target, rng)
+    )
+    w = forward_weights(target, state)
+    assert (w.mean() - 1) / (w.std(ddof=1) / np.sqrt(NUM_PARTICLES)) > Z_THRESHOLD

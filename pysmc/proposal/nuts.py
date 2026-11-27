@@ -84,7 +84,52 @@ class MultinomialSelection(SliceSelection):
         return log_weight, diverged
 
 
-SELECTIONS = {"slice": SliceSelection, "multinomial": MultinomialSelection}
+class UniformSelection(SliceSelection):
+    """Uniform point selection: every point of the trajectory is equally likely.
+
+    Every point has weight 1, there is no slice variable, and between the trajectory so far and
+    a new valid subtree the point is drawn in proportion to their numbers of points (uniform,
+    not biased, progressive sampling). The selected point is therefore uniform over the final
+    trajectory, whatever its energies, so the move does **not** leave the target invariant: it
+    is the unadjusted NUTS move, the NUTS analogue of HMC without accept/reject.
+
+    Its use is with an L-kernel. From any point of a trajectory exactly one sequence of
+    directions of the same length rebuilds that trajectory (the reversibility NUTS relies on),
+    so the move from (x0, r0) to (x', r') has density N(r0; 0, M) 2^-J / |T| and the reverse
+    move N(r'; 0, M) 2^-J / |T|, for J doublings and |T| points. Leapfrog preserves volume, so
+    the forward L-kernel weight pi(x') N(-r'; 0, M) / (pi(x0) N(r0; 0, M)) is exact, as for
+    unadjusted HMC. Slice or multinomial selection already accounts for the energy change, so
+    with them this weight counts it twice.
+
+    For the same reason a trajectory stops early only at a point where the joint log density is
+    not finite: a property of the point alone, so every start in the trajectory stops at it.
+    There is no energy-error divergence check, which would depend on the starting point.
+    """
+
+    def __init__(self):
+        self.divergence_threshold = np.inf
+
+    def reference(self, joint0, rng):
+        """No reference: the weights don't depend on the start. Zeros, one per particle."""
+        return np.zeros_like(joint0)
+
+    def leaf(self, joint, reference):
+        """Return (log_weight, diverged): 0 and False where joint is finite, -inf and True
+        where it is not (NaN or infinite)."""
+        bad = ~np.isfinite(joint)
+        return np.where(bad, -np.inf, 0.0), bad
+
+    def take_subtree(self, log_w_subtree, log_w_tree, rng):
+        """Uniform progressive sampling: take the new subtree's point with probability
+        n_subtree / (n_tree + n_subtree)."""
+        return _take(rng, log_w_subtree, np.logaddexp(log_w_tree, log_w_subtree))
+
+
+SELECTIONS = {
+    "slice": SliceSelection,
+    "multinomial": MultinomialSelection,
+    "uniform": UniformSelection,
+}
 
 
 def _check_threshold(threshold):
@@ -110,9 +155,9 @@ def _no_u_turn(p_sharp_a, p_sharp_b, rho):
     return (np.sum(p_sharp_a * rho, axis=1) > 0) & (np.sum(p_sharp_b * rho, axis=1) > 0)
 
 
-def _make_selection(selection):
+def _make_selection(selection, default="slice"):
     if selection is None:
-        return SliceSelection()
+        return SELECTIONS[default]()
     if isinstance(selection, str):
         if selection not in SELECTIONS:
             raise ValueError(
@@ -132,17 +177,22 @@ def _take(rng, log_weight, log_total):
 
 
 class UnadjustedNUTSProposal(ProposalBase):
-    """No-U-Turn Sampler (NUTS) proposal
+    """No-U-Turn Sampler (NUTS) proposal without the energy correction (unadjusted NUTS).
 
     Propagate samples with NUTS (Hoffman & Gelman 2014), which builds a leapfrog trajectory by
-    repeated doubling until it makes a U-turn, and selects a point from it by slice sampling (the
-    default) or by multinomial sampling.
+    repeated doubling until it makes a U-turn, and selects a point from it. By default the point
+    is uniform over the trajectory (:class:`UniformSelection`): the move does not leave the
+    target invariant, and it is used with an L-kernel that corrects through the importance
+    weights (the forward or Gaussian approximation L-kernel), like
+    :class:`~pysmc.proposal.UnadjustedHMCProposal`. For the pi-invariant NUTS move (slice or
+    multinomial selection), see :class:`NUTSProposal`.
 
     The tree building follows Stan's NUTS (``base_nuts``): the generalised no-U-turn criterion
     on sums of momenta (Betancourt 2017), checked on every subtree and also across each merge of
     two subtrees; at most ``max_tree_depth`` doublings (``2 ** max_tree_depth - 1`` leapfrog
     steps); and the acceptance statistic averaged over every leapfrog step of the trajectory.
-    With ``selection="multinomial"`` the move is Stan's.
+    With ``selection="multinomial"`` the move is Stan's. Uniform selection keeps the same
+    trajectories but stops early only at a non-finite point (see :class:`UniformSelection`).
 
     All particles are moved together, in lockstep: every leapfrog step evaluates the target on
     the batch of particles whose trajectories are still growing, and the others wait. Each
@@ -159,20 +209,21 @@ class UnadjustedNUTSProposal(ProposalBase):
         step_size: Step size for the leapfrog integrator, a scalar or one value per particle.
         inv_metric: Diagonal of the inverse metric M^-1, one value per dimension. Defaults to
             the identity.
-        selection: Point-selection rule: ``"slice"`` (the default, :class:`SliceSelection`),
-            ``"multinomial"`` (:class:`MultinomialSelection`), or an object with the same
-            methods. Pass an object to change its divergence threshold, e.g.
+        selection: Point-selection rule: ``"uniform"`` (the default here,
+            :class:`UniformSelection`), ``"slice"`` (:class:`SliceSelection`), ``"multinomial"``
+            (:class:`MultinomialSelection`), or an object with the same methods. Slice and
+            multinomial selection make the pi-invariant move of :class:`NUTSProposal`; with an
+            L-kernel their weight counts the energy change twice, so they are kept here only
+            for comparison. Pass an object to change a divergence threshold, e.g.
             ``MultinomialSelection(divergence_threshold=500)``.
         max_tree_depth: Maximum number of doublings of the trajectory, Stan's
             ``max_treedepth``. Defaults to 10.
         step_size_jitter: Fraction j in [0, 1) by which to jitter the step size at every move:
             each particle's step size is multiplied by U(1 - j, 1 + j), drawn independently of
-            its state (Stan's ``stepsize_jitter``). Defaults to 0 (no jitter). The jittered move
-            is a mixture of pi-invariant NUTS moves, so it is valid wherever NUTS is used as a
-            pi-invariant kernel: use it with :class:`~pysmc.api.TemperedSMCSampler` or
-            :class:`~pysmc.api.MCMCSampler`. With a fixed-target ``SMCSampler`` the forward
-            L-kernel weight of a NUTS move is already biased (it counts the energy change
-            twice), and jitter there is untested.
+            its state (Stan's ``stepsize_jitter``). Defaults to 0 (no jitter). The step size is
+            an auxiliary variable with the same distribution in the forward and reverse moves,
+            so its density cancels: with uniform selection the forward L-kernel weight stays
+            exact, and with slice or multinomial selection the move stays pi-invariant.
         rng: Random number generator.
 
     Attributes:
@@ -198,6 +249,9 @@ class UnadjustedNUTSProposal(ProposalBase):
 
     uses_gradients = True
 
+    #: Selection rule used when ``selection`` is None.
+    default_selection = "uniform"
+
     def __init__(
         self,
         target,
@@ -214,7 +268,7 @@ class UnadjustedNUTSProposal(ProposalBase):
             rng = np.random.default_rng()
         self.target = target
         self.step_size = step_size
-        self.selection = _make_selection(selection)
+        self.selection = _make_selection(selection, self.default_selection)
         self.max_tree_depth = _check_max_tree_depth(max_tree_depth)
         self.step_size_jitter = check_jitter(step_size_jitter, "step_size_jitter")
         self.last_step_size = None
@@ -340,7 +394,8 @@ class UnadjustedNUTSProposal(ProposalBase):
             for end, key in ((x_plus, "x"), (r_plus, "r"), (g_plus, "g")):
                 end[idx[~back]] = sub[key][~back]
 
-            # Biased progressive sampling between the trajectory so far and a valid subtree
+            # Progressive sampling between the trajectory so far and a valid subtree (biased for
+            # slice and multinomial selection, uniform for uniform selection)
             take = valid & self.selection.take_subtree(sub["log_w"], log_w[idx], self.rng)
             for sel, key in (
                 (x_sel, "x_sel"),
@@ -523,12 +578,22 @@ class UnadjustedNUTSProposal(ProposalBase):
 
 
 class NUTSProposal(UnadjustedNUTSProposal):
-    """NUTS used as a pi-invariant MCMC kernel.
+    """NUTS used as a pi-invariant MCMC kernel (adjusted NUTS).
 
-    NUTS already leaves the target invariant: it chooses among the trajectory points by slice
-    or multinomial sampling, which accounts for the energy change. An extra HMC-style
-    accept/reject step on the
-    returned point is not a valid Metropolis-Hastings correction for NUTS and breaks that
-    invariance, so this class applies the plain NUTS move. It is kept so that samplers can
-    select NUTS as an accept/reject (MCMC) kernel, paired with the asymptotic L-kernel.
+    The point is chosen among the trajectory points by slice sampling (the default) or
+    multinomial sampling, which accounts for the energy change, so the move leaves the target
+    invariant with no separate accept/reject step. (An extra HMC-style accept/reject step on the
+    returned point is not a valid Metropolis-Hastings correction for NUTS and would break that
+    invariance.) Use it as an MCMC kernel, with the asymptotic L-kernel. Uniform selection is
+    not pi-invariant, so it is refused here; it is :class:`UnadjustedNUTSProposal`'s move.
     """
+
+    default_selection = "slice"
+
+    def __init__(self, target, step_size: float = 1.0, *, selection=None, **kwargs):
+        super().__init__(target, step_size, selection=selection, **kwargs)
+        if isinstance(self.selection, UniformSelection):
+            raise ValueError(
+                "NUTSProposal is the pi-invariant NUTS move, which needs slice or multinomial "
+                "selection; uniform selection is the unadjusted move, UnadjustedNUTSProposal."
+            )
