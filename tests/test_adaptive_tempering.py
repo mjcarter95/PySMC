@@ -1,0 +1,124 @@
+"""AdaptiveTempering: incremental weights without cancellation, and non-finite log likelihoods."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from pysmc.executor.sequential import SequentialExecutor
+from pysmc.state import SMCState
+from pysmc.tempering import AdaptiveTempering
+from pysmc.tempering.adaptive_tempering import incremental_ess
+
+DIM, N, ALPHA = 2, 200, 0.5
+
+
+class Exploding:
+    """N(0, 10^2 I) prior and a sharp likelihood of 20 terms, each of about -1e120 for x_0 > 1.
+
+    Linear in phi, as AdaptiveTempering assumes. As in a Stan model whose likelihood is
+    multiplied by phi, phi multiplies each term before the sum, which rounds differently from
+    phi times the sum. Optionally, some particles get a log density of -inf (``neg_inf``) or
+    NaN (``nan``) at every phi > 0.
+    """
+
+    dim = DIM
+    weights = np.linspace(0.5, 1.5, 20)
+
+    def __init__(self, neg_inf=(), nan=()):
+        self.neg_inf, self.nan = list(neg_inf), list(nan)
+
+    def logpdf(self, x, phi=1.0):
+        x = np.atleast_2d(x)
+        log_prior = -0.5 * np.sum(x**2, axis=-1) / 100.0
+        term = -2.5 * np.sum((x - 0.5) ** 2, axis=-1)
+        term = np.where(x[:, 0] > 1.0, -1e120 * (1.0 + x[:, 0] ** 2), term)
+        out = log_prior + np.sum(phi * (term[:, None] * self.weights), axis=-1)
+        if phi > 0:
+            out[self.neg_inf] = -np.inf
+            out[self.nan] = np.nan
+        return out
+
+
+def state_at(target, phi_old, seed=0):
+    state = SMCState(target, N, gradients=False)
+    state.positions = np.random.default_rng(seed).normal(size=(N, DIM))
+    state.phi = phi_old
+    return state
+
+
+def ess_at(target, state, phi):
+    """ESS of the incremental weights pi_phi / pi_phi_old over the usable particles, from the
+    log likelihoods (the reference formula)."""
+    log_lik = target.logpdf(state.positions, 1.0) - target.logpdf(state.positions, 0.0)
+    log_lik = log_lik[np.isfinite(log_lik)]
+    logw = (phi - state.phi_old) * log_lik
+    w = np.exp(logw - logw.max())
+    return w.sum() ** 2 / np.sum(w**2)
+
+
+@pytest.mark.parametrize("phi_old", [0.0, 0.0016, 0.3])
+def test_huge_log_densities_dont_break_the_bisection(phi_old):
+    target = Exploding()
+    state = state_at(target, phi_old)
+    exploded = state.positions[:, 0] > 1.0
+    assert 0 < exploded.sum() < N * (1 - ALPHA)
+    # The old formula, (phi * log_lik + log_prior) - log pi_phi_old, is far from 0 at phi_old.
+    lp0, lp1 = target.logpdf(state.positions, 0.0), target.logpdf(state.positions, 1.0)
+    old = (phi_old * (lp1 - lp0) + lp0) - target.logpdf(state.positions, phi_old)
+    if phi_old > 0:
+        assert np.max(np.abs(old[exploded])) > 1.0
+
+    AdaptiveTempering(ALPHA).calculate_phi(state)
+
+    assert state.phi_old == phi_old
+    assert phi_old < state.phi < 1.0
+    assert ess_at(target, state, state.phi) == pytest.approx(ALPHA * N, rel=1e-6)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e100, 1e200, 1e300])
+def test_ess_at_phi_old_is_the_number_of_particles(scale):
+    log_lik = -scale * np.random.default_rng(1).uniform(1.0, 2.0, size=N)
+    assert incremental_ess(log_lik, 0.0, SequentialExecutor()) == pytest.approx(N, rel=1e-12)
+
+
+def test_non_finite_log_likelihoods_get_zero_weight():
+    neg_inf, nan = [0, 1, 2], [3, 4]
+    target = Exploding(neg_inf=neg_inf, nan=nan)
+    state = state_at(target, 0.0016)
+
+    with np.errstate(invalid="ignore"):
+        AdaptiveTempering(ALPHA).calculate_phi(state)
+
+    assert 0.0016 < state.phi <= 1.0
+    with np.errstate(invalid="ignore"):
+        assert ess_at(target, state, state.phi) == pytest.approx(ALPHA * N, rel=1e-6)
+
+
+def test_too_few_usable_particles_raise_a_clear_error():
+    target = Exploding(neg_inf=range(N // 2), nan=range(N // 2, N // 2 + 10))
+    state = state_at(target, 0.1)
+    with pytest.raises(ValueError, match="only 90 of 200 particles have a finite log likelihood"):
+        with np.errstate(invalid="ignore"):
+            AdaptiveTempering(ALPHA).calculate_phi(state)
+
+
+def test_at_phi_one_the_temperature_stays_at_one():
+    # Even with no usable particles: the run is already at the target.
+    target = Exploding(neg_inf=range(N))
+    state = state_at(target, 1.0)
+    AdaptiveTempering(ALPHA).calculate_phi(state)
+    assert state.phi_old == 1.0 and state.phi == 1.0
+
+
+ARMA = Path(__file__).resolve().parents[1] / "stan_models" / "arma"
+
+
+def test_arma_reproduction_reaches_phi_one():
+    pysmc = pytest.importorskip("pysmc")
+    if not pysmc.has_bridgestan:
+        pytest.skip("BridgeStan is not installed")
+    target = pysmc.StanModel("arma", str(ARMA / "arma.stan"), data_path=str(ARMA / "arma.json"))
+    sampler = pysmc.TemperedSMCSampler(target, "nuts", {"step_size": 0.3}, "adaptive", seed=13)
+    _, stats = sampler.run(256, 40)
+    assert stats.phi[-1] == 1.0

@@ -6,6 +6,29 @@ from scipy.optimize import bisect
 from pysmc.tempering.base import TemperingBase
 
 
+def incremental_ess(log_likelihood, delta_phi, executor):
+    """ESS of the incremental weights exp(delta_phi * log likelihood), over all processes.
+
+    Under the linear form log pi_phi = log prior + phi * log likelihood, these are the weights
+    from pi_phi_old to pi_(phi_old + delta_phi). They are exact whatever the size of the log
+    likelihoods: at ``delta_phi = 0`` every weight is 1, and the ESS is the number of particles.
+
+    Args:
+        log_likelihood: Finite log likelihoods of this process's particles.
+        delta_phi: Temperature increment, at least 0.
+        executor: Executor the sampler runs on.
+
+    Returns:
+        The effective sample size, between 1 and the number of particles over all processes.
+    """
+    logw = delta_phi * log_likelihood
+    index = ~np.isneginf(logw)
+    log_total = executor.logsumexp(logw[index])
+    wn = np.exp(logw[index] - log_total)
+    # Sum locally, then over the processes
+    return 1 / executor.sum(np.sum(np.square(wn)))
+
+
 class AdaptiveTempering(TemperingBase):
     """Choose each temperature so that the ESS after reweighting is ``alpha`` times N.
 
@@ -30,56 +53,61 @@ class AdaptiveTempering(TemperingBase):
         self._checked_linearity = False
 
     def calculate_phi(self, smc_state):
+        """Set ``phi_old`` to the current temperature and ``phi`` to the next one.
+
+        The next temperature is the phi in (phi_old, 1] at which the ESS of the incremental
+        weights is ``alpha`` times N, found by bisection, or 1 if the ESS at phi = 1 is already
+        at least that.
+
+        Under the linear form, the incremental log weight of each particle is
+        (phi - phi_old) * log likelihood. Computing it this way, rather than as the difference
+        of the log densities at phi and phi_old, keeps it exact for particles with huge log
+        densities: subtracting two values of order 1e100 or more leaves no correct digits. A
+        particle whose log likelihood isn't finite gets zero weight.
+
+        Raises:
+            ValueError: If no more than ``alpha`` times N particles, over all processes, have a
+                finite log likelihood, so the ESS can't reach its target at any temperature.
         """
-        Description
-        -----------
-        Calculate the new temperature by maximising the ESS
-        of the current set of samples.
-
-        Parameters
-        ----------
-        args: Arguments required for this tempering scheme
-              (old_temperature, p_logpdf_x, alpha)
-
-        Returns
-        -------
-        opt_lambda: value of lambda that maximises the ESS
-        """
-
-        p_logpdf_x_new_phi_old = smc_state.target.logpdf(smc_state.positions, phi=smc_state.phi)
+        phi_old = smc_state.phi
+        if phi_old >= 1.0:
+            # Already at the target: the remaining iterations stay there.
+            smc_state.phi_old = smc_state.phi = 1.0
+            return smc_state
 
         # Precalculate the log prior and likelihood for efficiency
         log_prior = smc_state.target.logpdf(smc_state.positions, phi=0.0)
         log_prior = np.where(np.isnan(log_prior), -np.inf, log_prior)
         log_full = smc_state.target.logpdf(smc_state.positions, phi=1.0)
-        log_likelihood = log_full - log_prior
+        with np.errstate(invalid="ignore"):
+            log_likelihood = log_full - log_prior
 
         if not self._checked_linearity:
             self._checked_linearity = True
             self._check_linearity(smc_state, log_prior, log_full)
 
+        # Particles with a non-finite log likelihood get zero incremental weight. At phi_old
+        # every other weight is 1, so the ESS there is the number of usable particles, and the
+        # bisection needs it to be above alpha * N.
+        usable = np.isfinite(log_likelihood)
+        num_usable = self.executor.sum(np.sum(usable))
+        if num_usable <= self.alpha * smc_state.num_particles:
+            raise ValueError(
+                f"AdaptiveTempering can't choose the next temperature: only {int(num_usable)} of "
+                f"{smc_state.num_particles} particles have a finite log likelihood (log pi at "
+                f"phi = 1 minus log pi at phi = 0), so the ESS can't reach alpha * N = "
+                f"{self.alpha * smc_state.num_particles:g}."
+            )
+        log_likelihood = log_likelihood[usable]
+
         def _ess(new_phi):
-            # Calculate logw at the new temperature
-            logw = (new_phi * log_likelihood + log_prior) - p_logpdf_x_new_phi_old
-
-            # Normalise the weights
-            index = ~np.isneginf(logw)
-
-            smc_log_likelihood = self.executor.logsumexp(logw[index])
-
-            # Normalise the weights
-            wn = np.exp(logw[index] - smc_log_likelihood)
-
-            # Calculate the ESS
-            # Sum locally, then over the processes
-            ESS = 1 / self.executor.sum(np.sum(np.square(wn)))
-
-            return ESS - smc_state.num_particles * self.alpha
+            ess = incremental_ess(log_likelihood, new_phi - phi_old, self.executor)
+            return ess - smc_state.num_particles * self.alpha
 
         if _ess(1.0) >= 0:
             _phi = 1.0
         else:
-            _phi = bisect(_ess, smc_state.phi, 1.0)
+            _phi = bisect(_ess, phi_old, 1.0)
 
         # Every process runs the same bisection on the same reduced ESS values, so they agree
         # on phi. Take rank 0's value anyway, in case a reduction differs in the last bit
