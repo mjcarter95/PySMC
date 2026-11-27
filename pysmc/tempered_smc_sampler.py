@@ -1,3 +1,4 @@
+import warnings
 from time import time
 
 import autograd.numpy as np
@@ -163,6 +164,17 @@ class TemperedSMCSampler:
             smc_state, smc_statistics = self.step(k, smc_statistics, smc_state)
 
             smc_states.append(smc_state.copy())
+
+        final_phi = smc_states[-1].phi if smc_states else smc_state.phi
+        if final_phi < 1.0 and self.executor.rank == 0:
+            warnings.warn(
+                f"The tempered run ended at phi = {final_phi:.3g} after {num_iters} iterations, "
+                "before reaching the target (phi = 1). The estimates are for a tempered target, "
+                "not the posterior. Increase num_iters (adaptive tempering chooses its own "
+                "steps, so it may need more iterations than expected).",
+                UserWarning,
+                stacklevel=2,
+            )
 
         smc_states, smc_statistics = estimate_moments_tempered(
             smc_states,
