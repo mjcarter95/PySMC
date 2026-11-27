@@ -1,7 +1,7 @@
 import warnings
 
 import autograd.numpy as np
-from scipy.optimize import bisect
+from scipy.optimize import bisect, brentq
 
 from pysmc.tempering.base import TemperingBase
 
@@ -41,15 +41,36 @@ class AdaptiveTempering(TemperingBase):
     particles, with one extra evaluation at phi = 0.5, and warns if the target isn't linear in
     phi or doesn't depend on it. The sampler's weights don't rely on the assumption, so the
     estimates stay valid; only the ESS after each step will differ from ``alpha`` times N.
+
+    The ESS can only fall as phi rises: its log has derivative 2 (E_w[l] - E_w2[l]) <= 0 in
+    phi, where l is the log likelihood and E_w, E_w2 are means weighted by w and w^2. So the
+    bracket (phi_old, 1] holds exactly one root, and any bracketing solver finds it.
+
+    Args:
+        alpha: Target ESS, as a fraction of the number of particles.
+        executor: Executor the sampler runs on. Defaults to a single process.
+        solver: Root finder for the next temperature. ``"bisect"`` (the default) bisects
+            ESS - alpha * N, about 41 ESS evaluations per temperature. ``"brentq"`` runs
+            Brent's method on log ESS - log(alpha * N), about 10. Each evaluation is two
+            reductions over the processes, so ``"brentq"`` mostly helps under MPI. The two
+            agree on phi to about 1e-12, so seeded runs aren't bitwise identical between them.
     """
+
+    #: Values of the ``solver`` argument.
+    SOLVERS = ("bisect", "brentq")
 
     # Largest deviation from linearity in phi, relative to the size of the log densities, that
     # counts as linear.
     linearity_tolerance = 1e-6
 
-    def __init__(self, alpha=0.5, executor=None):
+    def __init__(self, alpha=0.5, executor=None, solver="bisect"):
         super().__init__(executor)
+        if solver not in self.SOLVERS:
+            raise ValueError(
+                f"Invalid solver {solver!r}; available: {', '.join(map(repr, self.SOLVERS))}."
+            )
         self.alpha = alpha  # ESS threshold
+        self.solver = solver
         self._checked_linearity = False
 
     def calculate_phi(self, smc_state):
@@ -100,16 +121,23 @@ class AdaptiveTempering(TemperingBase):
             )
         log_likelihood = log_likelihood[usable]
 
+        target_ess = smc_state.num_particles * self.alpha
+
         def _ess(new_phi):
+            return incremental_ess(log_likelihood, new_phi - phi_old, self.executor) - target_ess
+
+        def _log_ess(new_phi):
             ess = incremental_ess(log_likelihood, new_phi - phi_old, self.executor)
-            return ess - smc_state.num_particles * self.alpha
+            return np.log(ess) - np.log(target_ess)
 
         if _ess(1.0) >= 0:
             _phi = 1.0
+        elif self.solver == "brentq":
+            _phi = brentq(_log_ess, phi_old, 1.0)
         else:
             _phi = bisect(_ess, phi_old, 1.0)
 
-        # Every process runs the same bisection on the same reduced ESS values, so they agree
+        # Every process runs the same root finder on the same reduced ESS values, so they agree
         # on phi. Take rank 0's value anyway, in case a reduction differs in the last bit
         # between processes, which MPI recommends against but does not forbid.
         _phi = self.executor.bcast(_phi)

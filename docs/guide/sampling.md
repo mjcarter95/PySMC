@@ -128,7 +128,9 @@ stats.log_normalising_constant[-1]  # log evidence estimate
 **Temperature schedule** (`tempering_scheme`):
 
 - `"linear"`: equally spaced temperatures, reaching `phi = 1` before the last iteration.
-- `"adaptive"`: each step chooses `phi` so the ESS after reweighting is half of N. Once it reaches `phi = 1`, the remaining iterations move at the posterior and recycling combines them.
+- `"adaptive"`: each step chooses `phi` so the ESS after reweighting is `alpha` × N (half of N by default). Once it reaches `phi = 1`, the remaining iterations move at the posterior and recycling combines them.
+
+  Options go in `tempering_args`: `alpha`, the target ESS fraction (default 0.5), and `solver`. The solver is `"bisect"` (the default) or `"brentq"`, which needs about a quarter of the ESS evaluations per step; that mostly helps under MPI, where each evaluation is two reductions. The two agree on `phi` to about 1e-12.
 
 :::{warning}
 With adaptive tempering, the ESS rule chooses the steps, so `num_iters` may not be enough to reach `phi = 1`. If the run ends below `phi = 1`, the estimates are for a tempered target, and the sampler raises a `UserWarning` giving the final `phi`. Increase `num_iters`, and check `stats.phi` to see how many steps the schedule needed.

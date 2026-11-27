@@ -154,6 +154,19 @@ CASES = [
         recycled=True,
     ),
     Case(
+        "tempered-rw-adaptive-brentq",
+        tempered(
+            tempering_scheme="adaptive",
+            recycling_scheme="nc",
+            tempering_args={"solver": "brentq"},
+        ),
+        15,
+        mean_tol=0.2,
+        var_tol=0.3,
+        log_z_tol=0.45,
+        recycled=True,
+    ),
+    Case(
         "tempered-rw-metric-moves",
         tempered(proposal="rw", tempering_scheme="adaptive", adaptation="metric", moves="adaptive"),
         10,

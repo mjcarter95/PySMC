@@ -122,3 +122,53 @@ def test_arma_reproduction_reaches_phi_one():
     sampler = pysmc.TemperedSMCSampler(target, "nuts", {"step_size": 0.3}, "adaptive", seed=13)
     _, stats = sampler.run(256, 40)
     assert stats.phi[-1] == 1.0
+
+
+# --- Root finder ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("phi_old", [0.0, 0.0016, 0.3])
+def test_brentq_agrees_with_bisect(phi_old):
+    phis = {}
+    for solver in AdaptiveTempering.SOLVERS:
+        state = state_at(Exploding(), phi_old)
+        AdaptiveTempering(ALPHA, solver=solver).calculate_phi(state)
+        phis[solver] = state.phi
+    assert phis["brentq"] == pytest.approx(phis["bisect"], abs=1e-10)
+    assert phi_old < phis["brentq"] < 1.0
+
+
+def test_brentq_needs_fewer_ess_evaluations(monkeypatch):
+    import pysmc.tempering.adaptive_tempering as module
+
+    calls = {}
+    for solver in AdaptiveTempering.SOLVERS:
+        count = [0]
+
+        def counting(*args, _count=count):
+            _count[0] += 1
+            return incremental_ess(*args)
+
+        monkeypatch.setattr(module, "incremental_ess", counting)
+        AdaptiveTempering(ALPHA, solver=solver).calculate_phi(state_at(Exploding(), 0.0016))
+        calls[solver] = count[0]
+    assert calls["brentq"] < calls["bisect"] / 2, calls
+
+
+def test_invalid_solver_raises():
+    with pytest.raises(ValueError, match="Invalid solver 'newton'"):
+        AdaptiveTempering(solver="newton")
+
+
+def test_sampler_forwards_tempering_args():
+    pysmc = pytest.importorskip("pysmc")
+    sampler = pysmc.TemperedSMCSampler(
+        Exploding(),
+        tempering_scheme="adaptive",
+        tempering_args={"alpha": 0.7, "solver": "brentq"},
+    )
+    assert sampler.tempering.alpha == 0.7 and sampler.tempering.solver == "brentq"
+    assert sampler.initialiser.tempering is sampler.tempering
+    assert sampler.engine.tempering is sampler.tempering
+    with pytest.raises(ValueError, match="tempering_args are options of adaptive tempering"):
+        pysmc.TemperedSMCSampler(Exploding(), tempering_args={"solver": "brentq"})
