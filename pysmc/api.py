@@ -151,15 +151,26 @@ def create_recycling(recycling_scheme: str, executor=None, forward_kernel=None) 
         )
 
 
-def create_tempering(tempering_scheme: str, executor=None) -> TemperingBase:
-    """Create a tempering scheme: ``"linear"`` or ``"adaptive"`` (ESS-based)."""
+def create_tempering(
+    tempering_scheme: str, executor=None, tempering_args: dict[str, Any] | None = None
+) -> TemperingBase:
+    """Create a tempering scheme: ``"linear"`` or ``"adaptive"`` (ESS-based).
+
+    ``tempering_args`` are keyword arguments of :class:`~pysmc.tempering.AdaptiveTempering`
+    (``alpha``, ``solver``). Linear tempering has none.
+    """
     if executor is None:
         executor = SequentialExecutor()
     available_tempering_schemes = ["linear", "adaptive"]
+    if tempering_args and tempering_scheme != "adaptive":
+        raise ValueError(
+            f"tempering_args are options of adaptive tempering, which tempering scheme "
+            f"{tempering_scheme!r} doesn't have."
+        )
     if tempering_scheme == "linear":
         return LinearTempering(executor=executor)
     elif tempering_scheme == "adaptive":
-        return AdaptiveTempering(executor=executor)
+        return AdaptiveTempering(executor=executor, **(tempering_args or {}))
     else:
         raise ValueError(
             "Invalid tempering scheme, available tempering schemes are: "
@@ -536,6 +547,10 @@ class TemperedSMCSampler(SamplerBase):
             (``target_acceptance``,
             ``initial_trial_max``, ``max_num_steps``, ``num_steps_change``, ``raise_fraction``,
             ``lower_fraction``, ``log_ratio_clip``, and for NUTS ``trial_max_tree_depth``).
+        tempering_args: Options of adaptive tempering, the keyword arguments of
+            :class:`pysmc.tempering.AdaptiveTempering`: ``alpha``, the target ESS as a fraction
+            of ``num_samples`` (default 0.5), and ``solver``, ``"bisect"`` (the default) or
+            ``"brentq"``, which needs about a quarter of the ESS evaluations.
 
     The adaptation follows Buchholz, A., Chopin, N. and Jacob, P. E., "Adaptive tuning of
     Hamiltonian Monte Carlo within sequential Monte Carlo", arXiv:1808.07730 (v2, 2020).
@@ -564,6 +579,7 @@ class TemperedSMCSampler(SamplerBase):
         decorrelation_threshold: float = 0.1,
         decorrelation_fraction: float = 0.1,
         adaptation_args: dict[str, Any] | None = None,
+        tempering_args: dict[str, Any] | None = None,
     ) -> None:
         if adaptation not in TEMPERING_ADAPTATIONS:
             raise ValueError(
@@ -611,7 +627,7 @@ class TemperedSMCSampler(SamplerBase):
                 decorrelation_fraction=decorrelation_fraction,
                 step_size_tuning=step_size_tuning,
             )
-        self.tempering = create_tempering(tempering_scheme, self.executor)
+        self.tempering = create_tempering(tempering_scheme, self.executor, tempering_args)
         self.recycling = create_recycling(recycling_scheme, self.executor)
         self.initialiser = TemperedInitialiser(
             target,
