@@ -264,11 +264,13 @@ class MCMCSampler(SamplerBase):
               particle on this process), ``inv_metric`` (diagonal of M^-1), and
               ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
               jitter them at every move; default 0).
-            - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"`` or
-              ``"multinomial"``), ``max_tree_depth`` and ``step_size_jitter``.
+            - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"``, the
+              default, or ``"multinomial"``: the pi-invariant NUTS moves), ``max_tree_depth``
+              and ``step_size_jitter``.
 
-            See :class:`~pysmc.proposal.UnadjustedHMCProposal` and
-            :class:`~pysmc.proposal.UnadjustedNUTSProposal` for the details.
+            See :class:`~pysmc.proposal.UnadjustedHMCProposal`,
+            :class:`~pysmc.proposal.UnadjustedNUTSProposal` and
+            :class:`~pysmc.proposal.NUTSProposal` for the details.
         executor: Executor to run on. Defaults to a single process.
         seed: Seed for the run (see :func:`set_seed`).
         initial_distribution: Where the chains start: any object with ``rvs(size,
@@ -322,11 +324,12 @@ class SMCSampler(SamplerBase):
               particle on this process), ``inv_metric`` (diagonal of M^-1), and
               ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
               jitter them at every move; default 0).
-            - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"`` or
-              ``"multinomial"``), ``max_tree_depth`` and ``step_size_jitter``. NUTS jitter is
-              not recommended here: the forward L-kernel weight of a NUTS move is already
-              biased, and jitter with it is untested. Use it with ``TemperedSMCSampler`` or
-              ``MCMCSampler``.
+            - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection``, ``max_tree_depth``
+              and ``step_size_jitter``. ``selection`` is ``"uniform"`` by default: unadjusted
+              NUTS, which returns a point uniformly from the trajectory, so the L-kernel
+              weight is exact, as for unadjusted HMC. ``"slice"`` and ``"multinomial"``
+              select by energy, so with an L-kernel the weight counts the energy change twice
+              and the estimates are biased; they are for comparison only.
 
             See :class:`~pysmc.proposal.UnadjustedHMCProposal` and
             :class:`~pysmc.proposal.UnadjustedNUTSProposal` for the details.
@@ -383,11 +386,12 @@ class SMCSampler(SamplerBase):
 class AdaptiveSMCSampler(SamplerBase):
     """SMC sampler with NUTS moves whose step size and metric are tuned during a warm-up.
 
-    The proposal is fixed: NUTS without accept/reject. The warm-up uses NUTS's own leapfrog
-    integrator to find an initial step size, then tunes the per-particle step size and the
-    diagonal metric over several windows, before the ``num_iters`` sampling iterations run with
-    the tuned values. The warm-up's iteration count is ``stats.adaption_K``, and its time
-    ``stats.adaption_time``.
+    The proposal is fixed: unadjusted NUTS (uniform selection over the trajectory, see
+    :class:`~pysmc.proposal.UnadjustedNUTSProposal`), weighted with an L-kernel. The warm-up
+    uses NUTS's own leapfrog integrator to find an initial step size, then tunes the
+    per-particle step size and the diagonal metric over several windows, before the
+    ``num_iters`` sampling iterations run with the tuned values. The warm-up's iteration count
+    is ``stats.adaption_K``, and its time ``stats.adaption_time``.
 
     Args:
         target: Target distribution.
@@ -482,11 +486,13 @@ class TemperedSMCSampler(SamplerBase):
               particle on this process), ``inv_metric`` (diagonal of M^-1), and
               ``step_size_jitter`` and ``num_steps_jitter`` (fractions in [0, 1) by which to
               jitter them at every move; default 0).
-            - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"`` or
-              ``"multinomial"``), ``max_tree_depth`` and ``step_size_jitter``.
+            - ``"nuts"``: ``step_size``, ``inv_metric``, ``selection`` (``"slice"``, the
+              default, or ``"multinomial"``: the pi-invariant NUTS moves), ``max_tree_depth``
+              and ``step_size_jitter``.
 
-            See :class:`~pysmc.proposal.UnadjustedHMCProposal` and
-            :class:`~pysmc.proposal.UnadjustedNUTSProposal` for the details.
+            See :class:`~pysmc.proposal.UnadjustedHMCProposal`,
+            :class:`~pysmc.proposal.UnadjustedNUTSProposal` and
+            :class:`~pysmc.proposal.NUTSProposal` for the details.
         tempering_scheme: ``"linear"`` or ``"adaptive"``.
         recycling_scheme: ``"none"``, ``"ess"``, ``"cess"`` or ``"nc"``.
         executor: Executor to run on. Defaults to a single process.

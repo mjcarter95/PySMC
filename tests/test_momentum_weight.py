@@ -60,7 +60,7 @@ def make_proposal(kind, metric):
     if kind == "hmc":
         proposal = UnadjustedHMCProposal(target, step_size=0.2, num_steps=5, rng=rng)
     else:
-        selection = "multinomial" if kind == "nuts-multinomial" else "slice"
+        selection = {"nuts": None, "nuts-slice": "slice", "nuts-multinomial": "multinomial"}[kind]
         proposal = UnadjustedNUTSProposal(target, step_size=0.3, selection=selection, rng=rng)
     if metric == "adapted":
         proposal.set_metric(SCALES**2)
@@ -82,7 +82,7 @@ def initial_state(target, num_particles=16):
 
 CASES = [
     (kind, metric)
-    for kind in ("hmc", "nuts", "nuts-multinomial")
+    for kind in ("hmc", "nuts", "nuts-slice", "nuts-multinomial")
     for metric in ("identity", "adapted")
 ]
 

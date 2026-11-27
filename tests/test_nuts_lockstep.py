@@ -2,12 +2,15 @@
 
 ``stan_nuts`` is a direct Python port of Stan's ``base_nuts`` (``transition`` and the recursive
 ``build_tree``, stan-dev/stan ``src/stan/mcmc/hmc/nuts/base_nuts.hpp``), with the point
-weights of either selection rule: multinomial, exp(joint - joint0), as in Stan, or slice, 1
-inside the slice {joint > log u} and 0 outside. The two implementations draw their random
+weights of each selection rule: multinomial, exp(joint - joint0), as in Stan; slice, 1
+inside the slice {joint > log u} and 0 outside; or uniform, 1 at every finite point, with
+uniform rather than biased progressive sampling between the trajectory and each new subtree,
+and no divergence other than a non-finite point. The two implementations draw their random
 numbers in a different order, so with a real generator they agree only in distribution (the
 harness and ``test_nuts_invariance.py`` check that). With a generator whose uniform draws are
 constant, both choose the same point: at u = 0 the last point with nonzero weight (and every
-valid subtree); for slice selection at u = 0.999, the first point in the slice. Trajectories,
+valid subtree); for slice selection at u = 0.999, the first point in the slice; for uniform
+selection at u = 0.999, the start point. Trajectories,
 tree depths and acceptance statistics are deterministic, so the two must agree on them exactly
 (up to rounding).
 
@@ -21,8 +24,10 @@ import pytest
 from pysmc.proposal.nuts import (
     MAX_TREE_DEPTH,
     MultinomialSelection,
+    NUTSProposal,
     SliceSelection,
     UnadjustedNUTSProposal,
+    UniformSelection,
 )
 
 DIM = 3
@@ -100,6 +105,8 @@ def stan_nuts(
             if np.isnan(j):
                 return -np.inf, True
             return j - h0, h0 - j > max_delta_h
+        if selection == "uniform":
+            return (0.0, False) if np.isfinite(j) else (-np.inf, True)
         return (0.0 if log_u < j else -np.inf), log_u - slice_threshold >= j
 
     def build_tree(depth, z, sign):
@@ -164,7 +171,11 @@ def stan_nuts(
         if not valid:
             break
         depth += 1
-        if lsw > log_sum_weight:
+        if selection == "uniform":
+            # Uniform progressive sampling: in proportion to the numbers of points
+            if rng.uniform() < np.exp(lsw - np.logaddexp(log_sum_weight, lsw)):
+                z_sample = z_propose
+        elif lsw > log_sum_weight:
             z_sample = z_propose
         elif rng.uniform() < np.exp(lsw - log_sum_weight):
             z_sample = z_propose
@@ -195,6 +206,8 @@ CONSTANT_DRAWS = [
     pytest.param("slice", 0.0, id="slice-u0-forwards"),
     pytest.param("slice", 0.999, id="slice-u0.999-backwards"),
     pytest.param("multinomial", 0.0, id="multinomial-u0-forwards"),
+    pytest.param("uniform", 0.0, id="uniform-u0-forwards"),
+    pytest.param("uniform", 0.999, id="uniform-u0.999-backwards"),
 ]
 
 
@@ -243,14 +256,43 @@ def test_multinomial_weights_and_divergence():
     np.testing.assert_array_equal(diverged, [False, False, True, True])
 
 
+def test_uniform_weights_and_divergence():
+    """Every finite point has weight 1, whatever its energy; only a non-finite point diverges."""
+    rule = UniformSelection()
+    joint = np.array([0.5, -2.0, -1e6, np.nan, np.inf, -np.inf])
+    log_w, diverged = rule.leaf(joint, rule.reference(np.zeros(6), None))
+    np.testing.assert_array_equal(log_w, [0.0, 0.0, 0.0, -np.inf, -np.inf, -np.inf])
+    np.testing.assert_array_equal(diverged, [False, False, False, True, True, True])
+
+
+def test_uniform_progressive_sampling_is_in_proportion_to_the_numbers_of_points():
+    """Taking a subtree of 4 points over a trajectory of 4 has probability 1/2 (biased
+    progressive sampling would take it with probability 1)."""
+    rule = UniformSelection()
+    rng = np.random.default_rng(0)
+    take = rule.take_subtree(np.full(200_000, np.log(4.0)), np.full(200_000, np.log(4.0)), rng)
+    assert abs(take.mean() - 0.5) < 0.005
+    take = rule.take_subtree(np.full(200_000, np.log(1.0)), np.full(200_000, np.log(3.0)), rng)
+    assert abs(take.mean() - 0.25) < 0.005
+
+
 def test_selection_can_be_named():
     target = Banana()
-    assert isinstance(UnadjustedNUTSProposal(target).selection, SliceSelection)
-    assert not isinstance(UnadjustedNUTSProposal(target).selection, MultinomialSelection)
-    nuts = UnadjustedNUTSProposal(target, selection="multinomial")
-    assert isinstance(nuts.selection, MultinomialSelection)
+    # The unadjusted move selects uniformly; the pi-invariant one by slice sampling
+    assert isinstance(UnadjustedNUTSProposal(target).selection, UniformSelection)
+    assert isinstance(NUTSProposal(target).selection, SliceSelection)
+    assert not isinstance(NUTSProposal(target).selection, MultinomialSelection)
+    for name, cls in (("slice", SliceSelection), ("multinomial", MultinomialSelection)):
+        assert isinstance(UnadjustedNUTSProposal(target, selection=name).selection, cls)
+        assert isinstance(NUTSProposal(target, selection=name).selection, cls)
     with pytest.raises(ValueError, match="Unknown selection"):
-        UnadjustedNUTSProposal(target, selection="uniform")
+        UnadjustedNUTSProposal(target, selection="random")
+
+
+@pytest.mark.parametrize("selection", ["uniform", UniformSelection()])
+def test_pi_invariant_nuts_refuses_uniform_selection(selection):
+    with pytest.raises(ValueError, match="uniform selection is the unadjusted move"):
+        NUTSProposal(Banana(), selection=selection)
 
 
 def test_cases_cover_early_stops_and_long_trajectories():
@@ -262,7 +304,7 @@ def test_cases_cover_early_stops_and_long_trajectories():
     grad0 = target.logpdfgrad(x0)
     depths = {}
     for step in (0.05, 1.5):
-        nuts = UnadjustedNUTSProposal(target, step, rng=ConstantRNG(0.0))
+        nuts = UnadjustedNUTSProposal(target, step, selection="slice", rng=ConstantRNG(0.0))
         depths[step] = nuts.sample_trajectories(x0, r0, grad0)[3]
     assert depths[0.05].max() >= 5
     assert depths[1.5].min() == 0  # diverged on the first step: no valid doubling
@@ -341,22 +383,6 @@ def test_single_row_targets_returning_scalars_are_supported():
     assert lp.shape == (1,) and g.shape == (1, 2)
 
 
-class UniformSelection(SliceSelection):
-    """Uniform selection over the tree: every finite point has weight 1, no energy-based
-    stopping, and uniform (not biased) progressive sampling between subtrees."""
-
-    def reference(self, joint0, rng):
-        return joint0  # unused
-
-    def leaf(self, joint, reference):
-        finite = np.isfinite(joint)
-        return np.where(finite, 0.0, -np.inf), ~finite
-
-    def take_subtree(self, log_w_subtree, log_w_tree, rng):
-        total = np.logaddexp(log_w_subtree, log_w_tree)
-        return rng.uniform(size=log_w_subtree.shape) < np.exp(log_w_subtree - total)
-
-
 class NothingCounts(UniformSelection):
     def leaf(self, joint, reference):
         return np.full(joint.shape, -np.inf), np.zeros(joint.shape, dtype=bool)
@@ -378,7 +404,7 @@ def test_selection_rule_is_pluggable():
     # A rule that counts no point never moves
     np.testing.assert_array_equal(run(NothingCounts(), 0.2)[0], x0)
 
-    # Uniform selection over the tree (the variant under "Future research") runs as a plug-in
+    # A rule object is used as given
     x, _, _, depth = run(UniformSelection(), 0.2)[:4]
     assert np.all(np.isfinite(x)) and np.all(depth >= 1)
     assert np.any(x != x0)
