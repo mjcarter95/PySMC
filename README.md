@@ -27,6 +27,8 @@ cd PySMC
 python3 -m pip install -e .
 ```
 
+With [uv](https://docs.astral.sh/uv/), which CI uses, run `uv pip install -e . --group test` instead to install the test dependencies too.
+
 Optional extras are available for Stan models, MPI, plotting and the example scripts:
 
 ```
