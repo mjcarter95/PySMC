@@ -470,8 +470,9 @@ class AdaptiveSMCSampler(SamplerBase):
             ``divergence_threshold``. For ``"nuts"``: ``max_tree_depth``, ``selection`` and
             ``step_size_jitter``. See :class:`SMCSampler`.
         adaptation_args: Options of the warm-up, the keyword arguments of
-            :class:`~pysmc.adaption.FixedTargetAdaptation`: ``target_acceptance`` (default 0.8)
-            and ``mu_factor`` (default 10 for NUTS, 1 for HMC).
+            :class:`~pysmc.adaption.FixedTargetAdaptation`: ``target_acceptance`` (default 0.8),
+            ``mu_factor`` (default 10 for NUTS, 1 for HMC) and ``metric_adaptation``
+            (``"iteration"``, the default, ``"welford"`` or ``"window"``).
         lkernel: ``"reverse_proposal"``, ``"gaussian_approximation"``,
             ``"gaussian_approximation_loo"`` or ``"gaussian_mixture"`` (see
             :func:`create_lkernel`).

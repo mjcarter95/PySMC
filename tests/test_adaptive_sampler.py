@@ -136,3 +136,60 @@ def test_first_dual_averaging_update_is_not_exp_mu():
     adaption.adapt(np.array([0.0, 1.0]), np.zeros(2), mu, 0)
     step = np.asarray(sampler.forward_kernel.step_size)
     assert step[0] < 1.0 < step[1]  # low acceptance shrinks the step, high acceptance grows it
+
+
+@pytest.mark.parametrize("metric_adaptation", ["window", "iteration", "welford"])
+def test_metric_adaptation_modes(metric_adaptation):
+    sampler = pysmc.AdaptiveSMCSampler(
+        Gaussian(3), seed=0, adaptation_args={"metric_adaptation": metric_adaptation}
+    )
+    state, stats = sampler.run(256, 10)
+    inv_metric = sampler.forward_kernel.inv_metric
+    assert np.all(np.isfinite(inv_metric)) and np.all(inv_metric > 0)
+    # The posterior variance is 0.8 in every dimension
+    assert np.all(np.abs(inv_metric / POST_VAR - 1) < 0.5)
+    assert np.all(np.abs(stats.mean_estimate[-1] - POST_MEAN) < 0.25)
+
+
+def test_iteration_metric_survives_a_collapsed_cloud():
+    """A cloud collapsed onto one point (ESS 1, variance 0) keeps most of the current metric."""
+    from pysmc.adaption.fixed_target import IterationMetricAdaptation
+
+    sampler = pysmc.AdaptiveSMCSampler(Gaussian(2), seed=0)
+    kernel = sampler.forward_kernel
+    kernel.set_metric(np.array([2.0, 3.0]))
+    state = sampler.initialiser.init(16, 1)
+    state.positions = np.zeros((16, 2))
+    state.normalised_weights = np.r_[1.0, np.zeros(15)]
+    metric = IterationMetricAdaptation(kernel, accumulate=False)
+    metric.adapt(state)
+    np.testing.assert_allclose(kernel.inv_metric, np.array([2.0, 3.0]) * 5 / 6)
+
+
+def test_welford_pools_iterations_by_ess():
+    """Two clouds with equal ESS pool to the variance of their union."""
+    from pysmc.adaption.fixed_target import IterationMetricAdaptation
+
+    sampler = pysmc.AdaptiveSMCSampler(Gaussian(1), seed=0)
+    kernel = sampler.forward_kernel
+    metric = IterationMetricAdaptation(kernel, accumulate=True, shrinkage=0.0)
+    state = sampler.initialiser.init(4, 1)
+    state.normalised_weights = np.full(4, 0.25)
+    a, b = np.array([[0.0], [1.0], [2.0], [3.0]]), np.array([[10.0], [11.0], [12.0], [13.0]])
+    state.positions = a
+    metric.adapt(state)
+    state.positions = b
+    metric.adapt(state)
+    np.testing.assert_allclose(kernel.inv_metric, np.var(np.r_[a, b]))
+
+
+def test_invalid_metric_adaptation():
+    with pytest.raises(ValueError, match="metric_adaptation"):
+        pysmc.AdaptiveSMCSampler(Gaussian(1), adaptation_args={"metric_adaptation": "x"})
+
+
+def test_metric_adaptation_defaults_to_iteration():
+    sampler = pysmc.AdaptiveSMCSampler(Gaussian(1))
+    assert sampler.adaption.metric_adaptation == "iteration"
+    assert sampler.adaption.iteration_metric is not None
+    assert not sampler.adaption.iteration_metric.accumulate

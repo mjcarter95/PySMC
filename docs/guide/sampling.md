@@ -87,7 +87,7 @@ stats.recycled_mean_estimate[-1]
 
 ## AdaptiveSMCSampler
 
-Like `SMCSampler` with NUTS or HMC, but a warm-up tunes the step size (per particle) and the diagonal metric before the `num_iters` sampling iterations. Dual averaging targets an acceptance statistic of 0.8: for HMC, min(1, exp(−ΔH)) of the trajectory; for NUTS, its average over the trajectory. `step_size` and `inv_metric` in `proposal_args` are only starting values.
+Like `SMCSampler` with NUTS or HMC, but a warm-up tunes the step size (per particle) and the diagonal metric before the `num_iters` sampling iterations. Dual averaging targets an acceptance statistic of 0.8: for HMC, min(1, exp(−ΔH)) of the trajectory; for NUTS, its average over the trajectory. `step_size` and `inv_metric` in `proposal_args` are only starting values. By default the metric is set from the weighted particles at every warm-up iteration; `adaptation_args={"metric_adaptation": "window"}` sets it only at the end of each warm-up phase, as before.
 
 ```python
 from pysmc import AdaptiveSMCSampler
