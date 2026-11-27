@@ -31,9 +31,10 @@ def test_copy_shares_no_arrays():
     state = filled_state()
     snapshot = state.copy()
 
-    arrays = {k: v for k, v in vars(state).items() if isinstance(v, np.ndarray)}
-    assert {"positions", "momenta", "log_weights", "positions_old"} <= arrays.keys()
-    for name, value in arrays.items():
+    names = ["positions", "momenta", "log_pdfs", "log_weights", "positions_old"]
+    names += [k for k, v in vars(state).items() if isinstance(v, np.ndarray)]
+    for name in names:
+        value = getattr(state, name)
         assert not np.shares_memory(value, getattr(snapshot, name)), name
         assert np.array_equal(value, getattr(snapshot, name)), name
 

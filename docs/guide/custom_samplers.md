@@ -205,6 +205,29 @@ class MALAProposal(ProposalBase):
 **Moves without accept/reject** need an L-kernel, and the weight update chooses how to evaluate it by type: a subclass of `UnadjustedRWProposal` is treated as a move in position space, and anything else as an HMC-style move with `momenta` and a `momentum_proposal`. A custom position-space move should therefore subclass `UnadjustedRWProposal` and override `rvs`, `logpdf` and `reverse_logpdf`. A custom L-kernel subclasses `LKernelBase` and implements `calculate_rw` and `calculate_hmc`; every L-kernel other than `AsymptoticLKernel` is used in the weight update (see `pysmc/weight_updater.py`).
 :::
 
+### Per-particle state
+
+A component that keeps a value per particle, such as a step size tuned for each particle, registers it as a field of the state rather than keeping its own array. Resampling then moves it with its particle, `state.copy()` copies it, and under MPI it travels with the particle between processes, bit for bit whatever its dtype:
+
+```python
+from pysmc.state import Field
+
+STEP_SIZE = Field("step_size", kind="inherited")
+
+state.register(STEP_SIZE, 0.1)  # one value per particle on this process, all 0.1
+state["step_size"]  # (N_local,) array
+state["step_size"] = new_values  # checked against the field's shape and dtype
+state[3]["step_size"]  # read-only view of particle 3
+```
+
+`Field` takes the per-particle `shape` (`()` for a scalar, `(dim,)` for a vector), the `dtype`, whether `resample` moves it with the particles (default yes), whether to `keep_old` the previous value in `state.old[name]` when `update_samples` replaces it, and its `kind`:
+
+- `"cache"`: a deterministic function of the position, computed once at each accepted position and moved with the particle so it isn't recomputed (the log density and gradient);
+- `"inherited"`: set from the particle's history or the population before a move, and frozen during it (a per-particle step size, a metric from the previous iteration). A pi-invariant move stays pi-invariant;
+- `"auxiliary"`: drawn afresh from a known p(a | x) at each move (the momentum). The weight or acceptance ratio needs the factor p(a' | x') / p(a | x).
+
+The state's own fields are `position`, `momentum`, `log_pdf`, `grad`, `log_weight` and `normalised_weight`; `state.positions`, `state.log_pdfs`, `state.positions_old` and the other attribute names are the same arrays. Registering a field that already exists with the same definition does nothing, so a component can register its fields every time it runs.
+
 ### Initial distribution
 
 There's rarely a need to write an initialiser: pass any object with `rvs(size, random_state)` and `logpdf(x)` as `initial_distribution` (or as the initialiser's `distribution`).

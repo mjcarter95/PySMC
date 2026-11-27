@@ -111,7 +111,8 @@ class UnadjustedHMCProposal(ProposalBase):
 
     Per-particle values are indexed by the particles on this process. A sampler or adaptation
     scheme that sets them is responsible for moving them with their particles when the
-    particles are resampled (see ``ResamplingBase.resample_if_required(state, *arrays)``).
+    particles are resampled, by keeping them in a field of the state (see
+    :meth:`pysmc.state.SMCState.register`), as the adaptive sampler's warm-up does.
     """
 
     uses_gradients = True

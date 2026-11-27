@@ -25,13 +25,15 @@ def reset_weights_after_resampling(smc_state) -> SMCState:
 
 
 class ResamplingBase(ABC):
-    """Resamples the particles, together with any other per-particle arrays.
+    """Resamples the particles, together with every per-particle field of the state.
 
     Resampling replaces each particle by a copy of an ancestor chosen in proportion to the
-    weights. Everything that belongs to a particle moves with it: its position, momentum, log
-    density and gradient, and any extra per-particle arrays passed to :meth:`resample`, such as
-    the per-particle step sizes tuned during the adaptive sampler's warm-up. The log densities
-    travel with the particles, so the target is not evaluated again.
+    weights. Everything that belongs to a particle moves with it: every field of the state
+    registered with ``resample=True`` (position, momentum, log density, gradient, and any field
+    a component registered, such as the per-particle step sizes tuned during the adaptive
+    sampler's warm-up). The log densities travel with the particles, so the target is not
+    evaluated again. Extra per-particle arrays that are not state fields can also be passed to
+    :meth:`resample`.
 
     Subclasses choose the ancestors and move the arrays, in :meth:`_move`.
 
@@ -80,7 +82,7 @@ class ResamplingBase(ABC):
     def resample(self, smc_state, *arrays) -> tuple[SMCState, tuple]:
         """Resample unconditionally; see :meth:`resample_if_required`.
 
-        Moves the positions, momenta, log densities and gradients of the state, and the extra
+        Moves every field of the state registered with ``resample=True``, and the extra
         ``arrays``, to the chosen ancestors, then gives every particle weight 1/N while keeping
         the normalising-constant estimate. Does not change ``smc_state.resampled``.
         """
@@ -91,23 +93,14 @@ class ResamplingBase(ABC):
                     f"Per-particle array {i} has shape {np.shape(array)}; its first axis must be "
                     f"this process's {n_local} particles."
                 )
-        fields = [
-            smc_state.positions,
-            smc_state.momenta,
-            smc_state.log_pdfs,
-            smc_state.log_pdf_grads,
-            *arrays,
-        ]
-        moved = self._move(smc_state, [np.asarray(f) for f in fields])
-        (
-            smc_state.positions,
-            smc_state.momenta,
-            smc_state.log_pdfs,
-            smc_state.log_pdf_grads,
-        ) = moved[:4]
+        names = smc_state.resampled_fields()
+        fields = [smc_state[name] for name in names] + [np.asarray(a) for a in arrays]
+        moved = self._move(smc_state, fields)
+        for name, value in zip(names, moved, strict=False):
+            smc_state[name] = value
         smc_state = reset_weights_after_resampling(smc_state)
 
-        return smc_state, tuple(moved[4:])
+        return smc_state, tuple(moved[len(names) :])
 
     @abstractmethod
     def _move(self, smc_state, fields: list) -> list:
@@ -118,17 +111,44 @@ class ResamplingBase(ABC):
         """
 
 
+# Signed, so that SMCComponents' masking (multiplying by int64 or bool arrays, then adding)
+# keeps the words integer; uint64 times int64 would promote to float64 and lose bits.
+_WORD = np.dtype(np.int64)
+
+
+def _row_bytes(f, num_rows):
+    """View one per-particle array as (num_rows, nbytes) raw bytes, padded to whole words."""
+    f = np.ascontiguousarray(f)
+    raw = f.reshape(num_rows, -1).view(np.uint8).reshape(num_rows, -1)
+    pad = -raw.shape[1] % _WORD.itemsize
+    if pad:
+        raw = np.hstack([raw, np.zeros((num_rows, pad), dtype=np.uint8)])
+    return raw
+
+
 def pack(fields, num_rows):
-    """Stack per-particle arrays into one (num_rows, k) float matrix, so they move together."""
-    return np.column_stack([np.reshape(f, (num_rows, -1)).astype(float) for f in fields])
+    """Stack per-particle arrays into one (num_rows, k) ``int64`` matrix, so they move together.
+
+    Each array's rows are copied as raw bytes (padded to whole 8-byte words), not cast, so every
+    dtype round-trips exactly: integers above 2**53, booleans, and NaN or infinite floats.
+    Anything that moves the rows of the matrix (indexing, MPI send and receive, masking by
+    multiplying by 0 or 1 and adding) moves the fields bit for bit.
+    """
+    blocks = [_row_bytes(f, num_rows) for f in fields]
+    if not blocks:
+        return np.empty((num_rows, 0), dtype=_WORD)
+    return np.ascontiguousarray(np.hstack(blocks)).view(_WORD)
 
 
 def unpack(matrix, like):
     """Split a matrix from :func:`pack` back into arrays shaped and typed like ``like``."""
+    num_rows = matrix.shape[0]
+    raw = np.ascontiguousarray(matrix, dtype=_WORD).view(np.uint8).reshape(num_rows, -1)
     out, start = [], 0
     for f in like:
-        width = int(np.prod(f.shape[1:], dtype=int))
-        block = matrix[:, start : start + width]
-        out.append(np.reshape(block, (matrix.shape[0], *f.shape[1:])).astype(f.dtype))
-        start += width
+        f = np.asarray(f)
+        width = int(np.prod(f.shape[1:], dtype=int)) * f.dtype.itemsize
+        block = np.ascontiguousarray(raw[:, start : start + width])
+        out.append(block.view(f.dtype).reshape(num_rows, *f.shape[1:]))
+        start += width + (-width % _WORD.itemsize)
     return out

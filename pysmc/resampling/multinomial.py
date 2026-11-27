@@ -63,7 +63,8 @@ class MultinomialResampling(ResamplingBase):
         packed = pack(fields, smc_state.num_particles_local)
         weights = np.ascontiguousarray(smc_state.normalised_weights, dtype=float)
 
-        all_packed = np.empty((smc_state.num_particles, packed.shape[1])) if root else None
+        shape = (smc_state.num_particles, packed.shape[1])
+        all_packed = np.empty(shape, dtype=packed.dtype) if root else None
         all_weights = np.empty(smc_state.num_particles) if root else None
         comm.Gather(packed, all_packed, root=0)
         comm.Gather(weights, all_weights, root=0)
