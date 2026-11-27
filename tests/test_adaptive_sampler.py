@@ -50,3 +50,89 @@ def test_adaptive_sampler_on_a_1d_target(resampling_threshold):
     assert np.shape(stats.mean_estimate[-1]) == (1,)
     assert abs(stats.mean_estimate[-1][0] - POST_MEAN) < 0.25
     assert abs(stats.variance_estimate[-1][0] / POST_VAR - 1) < 0.35
+
+
+@pytest.mark.parametrize("dim", [1, 3])
+def test_adaptive_sampler_with_hmc(dim):
+    """The warm-up tunes unadjusted HMC, and the estimates match the exact posterior.
+
+    Unadjusted HMC's weights vary more than NUTS's, so the test averages the estimates over the
+    sampling iterations. The tolerances are at least 3.5 standard deviations over 40 seeds.
+    """
+    sampler = pysmc.AdaptiveSMCSampler(
+        Gaussian(dim), seed=0, proposal="hmc", proposal_args={"num_steps": 5}
+    )
+    assert isinstance(sampler.forward_kernel, pysmc.proposal.UnadjustedHMCProposal)
+    state, stats = sampler.run(256, 10)
+
+    step_size = np.asarray(sampler.forward_kernel.step_size)
+    assert step_size.shape == (256,)
+    assert np.all(np.isfinite(step_size)) and np.all(step_size > 0)
+    assert sampler.forward_kernel.num_steps == 5
+    K = stats.adaption_K
+    assert np.all(np.abs(np.mean(stats.mean_estimate[K:], 0) - POST_MEAN) < 0.4)
+    assert np.all(np.abs(np.mean(stats.variance_estimate[K:], 0) / POST_VAR - 1) < 0.45)
+
+
+def test_hmc_step_size_tracks_acceptance_statistic():
+    """Unadjusted HMC takes every move, so its acceptance rate is 1. The warm-up adapts on the
+    acceptance statistic instead, so the tuned step size is not driven to the largest value."""
+    target = Gaussian(3)
+    sampler = pysmc.AdaptiveSMCSampler(target, seed=1, proposal="hmc")
+    state, _ = sampler.run(256, 5)
+    hmc = sampler.forward_kernel
+    # One more move at the tuned step size: the mean acceptance statistic is near the 0.8 target
+    hmc.propose(state)
+    assert 0.6 < np.mean(hmc.acceptance_statistic()) < 0.97
+
+
+def test_acceptance_statistic_of_hmc_and_nuts():
+    target = Gaussian(2)
+    state = pysmc.AdaptiveSMCSampler(target, seed=2).initialiser.init(64, 1)
+
+    hmc = pysmc.proposal.UnadjustedHMCProposal(target, 0.3, 4, rng=np.random.default_rng(0))
+    with pytest.raises(RuntimeError, match="propose first"):
+        hmc.acceptance_statistic()
+    hmc.propose(state.copy())
+    expected = np.minimum(1.0, np.exp(hmc.last_log_acceptance_ratio))
+    np.testing.assert_array_equal(hmc.acceptance_statistic(), expected)
+    assert np.all(hmc.last_acceptance_probability == 1.0)  # unadjusted: every move taken
+
+    nuts = pysmc.proposal.UnadjustedNUTSProposal(target, 0.3, rng=np.random.default_rng(0))
+    nuts.propose(state.copy())
+    np.testing.assert_array_equal(nuts.acceptance_statistic(), nuts.last_acceptance_probability)
+
+
+def test_divergent_hmc_move_scores_zero():
+    hmc = pysmc.proposal.UnadjustedHMCProposal(Gaussian(1), 0.3, 4)
+    hmc.last_log_acceptance_ratio = np.array([np.nan, -np.inf, 0.5, -1.0])
+    np.testing.assert_allclose(hmc.acceptance_statistic(), [0.0, 0.0, 1.0, np.exp(-1.0)])
+
+
+def test_adaptive_sampler_rejects_other_proposals():
+    with pytest.raises(ValueError, match="Invalid proposal 'rw'"):
+        pysmc.AdaptiveSMCSampler(Gaussian(1), proposal="rw")
+
+
+def test_mu_factor_defaults_by_proposal():
+    assert pysmc.AdaptiveSMCSampler(Gaussian(1), proposal="nuts").adaption.mu_factor == 10.0
+    assert pysmc.AdaptiveSMCSampler(Gaussian(1), proposal="hmc").adaption.mu_factor == 1.0
+    sampler = pysmc.AdaptiveSMCSampler(
+        Gaussian(1), adaptation_args={"mu_factor": 2.0, "target_acceptance": 0.65}
+    )
+    assert sampler.adaption.mu_factor == 2.0
+    assert sampler.adaption.step_size_adaption.delta == 0.65
+    with pytest.raises(ValueError, match="mu_factor"):
+        pysmc.AdaptiveSMCSampler(Gaussian(1), adaptation_args={"mu_factor": 0.0})
+    with pytest.raises(ValueError, match="target_acceptance"):
+        pysmc.AdaptiveSMCSampler(Gaussian(1), adaptation_args={"target_acceptance": 1.0})
+
+
+def test_first_dual_averaging_update_is_not_exp_mu():
+    """The first update is Stan's iteration m = 1, so it moves away from exp(mu)."""
+    sampler = pysmc.AdaptiveSMCSampler(Gaussian(1), proposal="hmc")
+    adaption = sampler.adaption.step_size_adaption
+    mu = np.log(np.array([1.0, 1.0]))
+    adaption.adapt(np.array([0.0, 1.0]), np.zeros(2), mu, 0)
+    step = np.asarray(sampler.forward_kernel.step_size)
+    assert step[0] < 1.0 < step[1]  # low acceptance shrinks the step, high acceptance grows it

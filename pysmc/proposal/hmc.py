@@ -246,6 +246,20 @@ class UnadjustedHMCProposal(ProposalBase):
 
         return smc_state
 
+    def acceptance_statistic(self):
+        """Acceptance statistic of each particle's latest move, for step-size adaptation.
+
+        min(1, exp(H(x, r) - H(x', r'))) of the latest trajectory: the probability with which an
+        accept/reject step would take it, whether or not this proposal has one. It is what dual
+        averaging targets (Stan's ``accept_stat__`` for static HMC). A divergent trajectory, whose
+        energy change is NaN, scores 0.
+        """
+        if self.last_log_acceptance_ratio is None:
+            raise RuntimeError("acceptance_statistic needs a move: call propose first.")
+        with np.errstate(over="ignore", invalid="ignore"):
+            statistic = np.minimum(1.0, np.exp(self.last_log_acceptance_ratio))
+        return np.nan_to_num(statistic, nan=0.0)
+
     def _divergent(self, smc_state, log_acceptance_ratio):
         """Whether each trajectory, ending at the state's positions, momenta and log densities,
         diverged: a non-finite end, or an energy error above ``divergence_threshold``."""

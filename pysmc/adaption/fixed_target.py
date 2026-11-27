@@ -97,10 +97,16 @@ class StepSizeAdaption:
         return float(np.squeeze(delta_H))
 
     def adapt(self, acceptance, Hbar, mu, k):
-        eta = 1.0 / float(k + self.t0)
+        """One dual-averaging update of each particle's step size, after the ``k``-th move.
+
+        The ``k``-th update (from k = 0) is Stan's iteration m = k + 1: counting from 1 keeps the
+        first update from setting the step size to exactly exp(mu).
+        """
+        m = k + 1
+        eta = 1.0 / float(m + self.t0)
         Hbar = (1.0 - eta) * Hbar + eta * (self.delta - acceptance)
 
-        self.forward_kernel.step_size = np.exp(mu - np.sqrt(k) / self.gamma * Hbar)
+        self.forward_kernel.step_size = np.exp(mu - np.sqrt(m) / self.gamma * Hbar)
 
         return Hbar
 
@@ -135,13 +141,38 @@ class MassMatrixAdaption:
         self.forward_kernel.set_metric(var)
 
 
-class ParallelWindowedAdaption:
-    """Warm-up of the adaptive sampler: tunes the per-particle step size and the diagonal metric.
+class FixedTargetAdaptation:
+    """Warm-up of the fixed-target adaptive sampler: tunes the step size and the diagonal metric.
+
+    The particles target the posterior throughout (no tempering). Over five phases, each a
+    window of SMC iterations, every particle's step size is tuned by dual averaging towards an
+    acceptance statistic of 0.8, and between phases the diagonal metric is set to the particles'
+    weighted variance. The sampling iterations then run with the weighted mean of the tuned step
+    sizes.
+
+    The proposal is HMC or NUTS, with or without an accept/reject step. Dual averaging targets
+    the proposal's ``acceptance_statistic()``: min(1, exp(-dH)) of the trajectory for HMC, and
+    the acceptance probability averaged over the trajectory for NUTS (Stan's ``accept_stat__``).
+    Without an accept/reject step every move is taken, so the state's acceptance rate (always 1)
+    can't be used.
 
     Args:
+        target: Target distribution.
+        forward_kernel: HMC or NUTS proposal to tune, in place.
+        lkernel: L-kernel of the weight update.
+        recycling: Recycling scheme. Defaults to none.
+        executor: Executor to run on. Defaults to a single process.
+        rng: Random number generator.
         resampling_threshold: Resample when the ESS falls below this fraction of the number of
             particles. Each particle's step-size adaptation state (step size, ``Hbar`` and
             ``mu``) moves with it when the particles are resampled.
+        target_acceptance: Acceptance statistic dual averaging aims for. Defaults to 0.8.
+        mu_factor: Dual averaging shrinks the log step size towards mu = log(mu_factor * e0),
+            with e0 each particle's initial step size. Defaults to 10 for NUTS, as in Stan, and
+            1 for HMC. Without an accept/reject step an HMC trajectory that is too long for its
+            step size diverges and the particle gets zero weight; the pull towards 10 * e0 in the
+            first iterations makes every particle diverge at once, and the population is lost.
+            NUTS stops a diverging trajectory and keeps a finite point, so it tolerates it.
     """
 
     def __init__(
@@ -153,7 +184,15 @@ class ParallelWindowedAdaption:
         executor=None,
         rng=None,
         resampling_threshold=0.5,
+        target_acceptance=0.8,
+        mu_factor=None,
     ):
+        if not 0.0 < target_acceptance < 1.0:
+            raise ValueError(f"target_acceptance must be in (0, 1), got {target_acceptance}.")
+        if mu_factor is None:
+            mu_factor = 1.0 if hasattr(forward_kernel, "num_steps") else 10.0
+        if not mu_factor > 0:
+            raise ValueError(f"mu_factor must be positive, got {mu_factor}.")
         if recycling is None:
             recycling = NoRecycling()
         if executor is None:
@@ -169,6 +208,8 @@ class ParallelWindowedAdaption:
 
         # Initialize the step size adaption and mass matrix adaption objects
         self.step_size_adaption = StepSizeAdaption(target, forward_kernel, lkernel, executor, rng)
+        self.step_size_adaption.delta = target_acceptance
+        self.mu_factor = float(mu_factor)
         self.mass_matrix_adaption = MassMatrixAdaption(
             target, forward_kernel, lkernel, executor, rng
         )
@@ -201,7 +242,7 @@ class ParallelWindowedAdaption:
         # Set adaption parameters
         Hbar = np.zeros(smc_state.num_particles_local)
         count = 0
-        self.mu = np.log(10 * self.forward_kernel.step_size)
+        self.mu = np.log(self.mu_factor * self.forward_kernel.step_size)
 
         # Main adaption steps
         start_phase(2)
@@ -244,8 +285,10 @@ class ParallelWindowedAdaption:
             smc_state = self.forward_kernel.propose(smc_state)
             num_divergent = count_divergent(self.forward_kernel, self.executor)
 
-            # Adapt samples
-            Hbar = self.step_size_adaption.adapt(smc_state.acceptance_rate, Hbar, self.mu, count)
+            # Adapt each particle's step size towards the target acceptance statistic
+            Hbar = self.step_size_adaption.adapt(
+                self.forward_kernel.acceptance_statistic(), Hbar, self.mu, count
+            )
 
             # Update weights
             smc_state = self.weight_updater.update(smc_state)

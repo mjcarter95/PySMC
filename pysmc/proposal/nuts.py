@@ -615,6 +615,16 @@ class UnadjustedNUTSProposal(ProposalBase):
     def set_step_size(self, step_size):
         self.step_size = step_size
 
+    def acceptance_statistic(self):
+        """Acceptance statistic of each particle's latest move, for step-size adaptation.
+
+        The HMC acceptance probability averaged over the latest trajectory (Stan's
+        ``accept_stat__``), whatever the selection rule. It is what dual averaging targets.
+        """
+        if self.last_acceptance_probability is None:
+            raise RuntimeError("acceptance_statistic needs a move: call propose first.")
+        return np.nan_to_num(np.asarray(self.last_acceptance_probability, dtype=float), nan=0.0)
+
 
 class NUTSProposal(UnadjustedNUTSProposal):
     """NUTS used as a pi-invariant MCMC kernel (adjusted NUTS).

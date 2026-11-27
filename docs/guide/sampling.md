@@ -17,7 +17,7 @@ state, stats = sampler.run(num_samples=256, num_iters=50, record_states=False, v
 |---|---|---|---|
 | {class}`~pysmc.MCMCSampler` | RW / HMC / NUTS with accept/reject | equal, no resampling | You want independent MCMC chains run in parallel. |
 | {class}`~pysmc.SMCSampler` | RW / HMC / NUTS without accept/reject | L-kernel | Fixed target, step sizes known. |
-| {class}`~pysmc.AdaptiveSMCSampler` | NUTS without accept/reject | L-kernel | Fixed target, step size and metric tuned for you. |
+| {class}`~pysmc.AdaptiveSMCSampler` | NUTS / HMC without accept/reject | L-kernel | Fixed target, step size and metric tuned for you. |
 | {class}`~pysmc.TemperedSMCSampler` | RW / HMC / NUTS with accept/reject | tempering from prior to posterior | Posterior far from the initial distribution, multimodal targets, $\log Z$. |
 
 The examples below use the `Gaussian` and `LinearRegression` targets from [Building models](models.md).
@@ -26,7 +26,7 @@ The examples below use the `Gaussian` and `LinearRegression` targets from [Build
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `proposal` | `"rw"` | `"rw"`, `"hmc"` or `"nuts"` (not `AdaptiveSMCSampler`). |
+| `proposal` | `"rw"` | `"rw"`, `"hmc"` or `"nuts"`. `AdaptiveSMCSampler`: `"nuts"` (default) or `"hmc"`. |
 | `proposal_args` | see below | Merged over `{"rw": {"cov": 1.0}, "hmc": {"step_size": 0.5, "num_steps": 5}, "nuts": {"step_size": 0.5}}`. |
 | `seed` | `None` | Seed for a reproducible run (for a fixed number of MPI ranks). |
 | `executor` | single process | `MPIExecutor()` to run on several processes (see [Parallel runs](#parallel-runs-with-mpi)). |
@@ -87,13 +87,16 @@ stats.recycled_mean_estimate[-1]
 
 ## AdaptiveSMCSampler
 
-Like `SMCSampler` with NUTS, but a warm-up tunes the step size (per particle) and the diagonal metric before the `num_iters` sampling iterations.
+Like `SMCSampler` with NUTS or HMC, but a warm-up tunes the step size (per particle) and the diagonal metric before the `num_iters` sampling iterations. Dual averaging targets an acceptance statistic of 0.8: for HMC, min(1, exp(−ΔH)) of the trajectory; for NUTS, its average over the trajectory. `step_size` and `inv_metric` in `proposal_args` are only starting values.
 
 ```python
 from pysmc import AdaptiveSMCSampler
 
 sampler = AdaptiveSMCSampler(target, lkernel="reverse_proposal", recycling_scheme="none", seed=1)
 state, stats = sampler.run(num_samples=128, num_iters=20)
+
+# HMC with 10 leapfrog steps per move
+sampler = AdaptiveSMCSampler(target, proposal="hmc", proposal_args={"num_steps": 10}, seed=1)
 
 stats.adaption_K  # iterations spent in warm-up
 stats.K  # warm-up + sampling iterations

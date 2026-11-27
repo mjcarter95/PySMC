@@ -10,7 +10,7 @@ from typing import Any
 import autograd.numpy as np
 from numpy.random import Generator
 
-from pysmc.adaption import FTTuning, ParallelWindowedAdaption, PreTuning, TemperingAdaptation
+from pysmc.adaption import FixedTargetAdaptation, FTTuning, PreTuning, TemperingAdaptation
 from pysmc.adaption.pretuning import proposal_kind
 from pysmc.adaption.tempering import DEFAULT_MAX_MOVES
 from pysmc.executor.sequential import SequentialExecutor
@@ -83,6 +83,10 @@ DEFAULT_PROPOSAL_ARGS: dict[str, dict[str, Any]] = {
     "hmc": {"step_size": 0.5, "num_steps": 5},
     "nuts": {"step_size": 0.5},
 }
+
+
+#: Proposals the adaptive sampler's warm-up can tune (it needs a step size and a metric).
+ADAPTIVE_PROPOSALS = ("nuts", "hmc")
 
 
 def create_proposal(
@@ -446,17 +450,28 @@ class SMCSampler(SamplerBase):
 
 
 class AdaptiveSMCSampler(SamplerBase):
-    """SMC sampler with NUTS moves whose step size and metric are tuned during a warm-up.
+    """SMC sampler with HMC or NUTS moves whose step size and metric are tuned during a warm-up.
 
-    The proposal is fixed: unadjusted NUTS (uniform selection over the trajectory, see
-    :class:`~pysmc.proposal.UnadjustedNUTSProposal`), weighted with an L-kernel. The warm-up
-    uses NUTS's own leapfrog integrator to find an initial step size, then tunes the
-    per-particle step size and the diagonal metric over several windows, before the
-    ``num_iters`` sampling iterations run with the tuned values. The warm-up's iteration count
-    is ``stats.adaption_K``, and its time ``stats.adaption_time``.
+    The proposal is unadjusted NUTS (uniform selection over the trajectory, see
+    :class:`~pysmc.proposal.UnadjustedNUTSProposal`, the default) or unadjusted HMC (see
+    :class:`~pysmc.proposal.UnadjustedHMCProposal`), weighted with an L-kernel. The warm-up
+    (:class:`~pysmc.adaption.FixedTargetAdaptation`) uses the proposal's leapfrog integrator to
+    find an initial step size, then tunes the per-particle step size and the diagonal metric over
+    several windows, before the ``num_iters`` sampling iterations run with the tuned values. The
+    warm-up's iteration count is ``stats.adaption_K``, and its time ``stats.adaption_time``.
 
     Args:
         target: Target distribution.
+        proposal: ``"nuts"`` (the default) or ``"hmc"``.
+        proposal_args: Arguments for the proposal, merged over ``DEFAULT_PROPOSAL_ARGS``. The
+            warm-up sets the step size and the metric, so ``step_size`` and ``inv_metric`` are
+            only starting values. For ``"hmc"``: ``num_steps``, the number of leapfrog steps
+            (default 5), and ``step_size_jitter``, ``num_steps_jitter`` and
+            ``divergence_threshold``. For ``"nuts"``: ``max_tree_depth``, ``selection`` and
+            ``step_size_jitter``. See :class:`SMCSampler`.
+        adaptation_args: Options of the warm-up, the keyword arguments of
+            :class:`~pysmc.adaption.FixedTargetAdaptation`: ``target_acceptance`` (default 0.8)
+            and ``mu_factor`` (default 10 for NUTS, 1 for HMC).
         lkernel: ``"reverse_proposal"``, ``"gaussian_approximation"``,
             ``"gaussian_approximation_loo"`` or ``"gaussian_mixture"`` (see
             :func:`create_lkernel`).
@@ -481,11 +496,20 @@ class AdaptiveSMCSampler(SamplerBase):
         initial_distribution=None,
         resampling_threshold: float = 0.5,
         iteration_selection: str = "all",
+        proposal: str = "nuts",
+        proposal_args: dict[str, Any] | None = None,
+        adaptation_args: dict[str, Any] | None = None,
     ) -> None:
+        if proposal not in ADAPTIVE_PROPOSALS:
+            raise ValueError(
+                f"Invalid proposal {proposal!r} for the adaptive sampler; available: "
+                f"{', '.join(repr(p) for p in ADAPTIVE_PROPOSALS)}."
+            )
         super().__init__(target, executor, seed)
+        proposal_args = {**(proposal_args or {}), "rng": self.rng}
 
-        # The warm-up overwrites the default step size before it is used.
-        self.forward_kernel = create_proposal("nuts", target, {"rng": self.rng})
+        # The warm-up overwrites the step size and metric before the sampling iterations.
+        self.forward_kernel = create_proposal(proposal, target, proposal_args)
         self.lkernel = create_lkernel(lkernel, self.forward_kernel, self.executor, self.rng)
         self.recycling = create_recycling(
             recycling_scheme, self.executor, self.forward_kernel, iteration_selection
@@ -497,7 +521,7 @@ class AdaptiveSMCSampler(SamplerBase):
             rng=self.rng,
             gradients=self.forward_kernel.uses_gradients,
         )
-        self.adaption = ParallelWindowedAdaption(
+        self.adaption = FixedTargetAdaptation(
             target,
             self.forward_kernel,
             self.lkernel,
@@ -505,6 +529,7 @@ class AdaptiveSMCSampler(SamplerBase):
             self.executor,
             self.rng,
             resampling_threshold=resampling_threshold,
+            **(adaptation_args or {}),
         )
         self.engine = SMCS(
             target=target,
