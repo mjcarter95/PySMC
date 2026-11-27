@@ -68,6 +68,28 @@ def check_positive(value, name):
     return float(values) if values.ndim == 0 else values.copy()
 
 
+def check_divergence_threshold(threshold):
+    """Validate a divergence threshold: a positive number (``inf`` turns the check off)."""
+    try:
+        value = float(threshold)
+    except (TypeError, ValueError):
+        value = np.nan
+    if not value > 0:
+        raise ValueError(f"divergence_threshold must be a positive number, got {threshold!r}.")
+    return value
+
+
+def count_divergent(forward_kernel, executor):
+    """Number of divergent moves in the kernel's latest move, over all processes.
+
+    Read from the proposal's ``last_divergent``; 0 for a proposal that doesn't record it.
+    """
+    divergent = getattr(forward_kernel, "last_divergent", None)
+    if divergent is None:
+        return 0
+    return int(executor.sum(np.sum(divergent)))
+
+
 def per_particle(value, num, name):
     """Broadcast a scalar to ``num`` particles, or check that an array has one value each."""
     values = np.asarray(value)
@@ -169,10 +191,13 @@ def hmc_log_acceptance_ratio(smc_state, inv_metric=None):
     def kinetic_energy(r):
         return 0.5 * np.einsum("ij,j,ij->i", r, inv_metric, r)
 
-    # The (negative) Hamiltonian at both ends, at the current temperature
-    H1 = smc_state.log_pdfs - kinetic_energy(smc_state.momenta)
-    H0 = smc_state.log_pdfs_old - kinetic_energy(smc_state.momenta_old)
-    return H1 - H0
+    # The (negative) Hamiltonian at both ends, at the current temperature. The end of a
+    # divergent trajectory is not finite, which gives a NaN or infinite ratio: silenced here,
+    # and handled by the accept/reject step (probability 0) or the weights (weight 0).
+    with np.errstate(over="ignore", invalid="ignore"):
+        H1 = smc_state.log_pdfs - kinetic_energy(smc_state.momenta)
+        H0 = smc_state.log_pdfs_old - kinetic_energy(smc_state.momenta_old)
+        return H1 - H0
 
 
 def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None, return_probability=False):
@@ -238,7 +263,8 @@ def hmc_accept_reject(smc_state, inv_metric=None, rng=None, return_probability=F
     if rng is None:
         rng = np.random.default_rng()
     # Calculate the acceptance ratio and probability, at the current temperature
-    acceptance_ratio = np.exp(hmc_log_acceptance_ratio(smc_state, inv_metric))
+    with np.errstate(over="ignore"):
+        acceptance_ratio = np.exp(hmc_log_acceptance_ratio(smc_state, inv_metric))
     acceptance_probability = np.minimum(1.0, acceptance_ratio)
 
     # Accept or reject the proposed samples

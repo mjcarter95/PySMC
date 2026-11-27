@@ -154,6 +154,8 @@ Implement `propose(state)` and `logpdf(state)`, and set `uses_gradients`. In `pr
 - call `state.update_samples(positions, momenta, log_pdfs=..., log_pdf_grads=...)`, which keeps the previous values as `*_old`;
 - set `state.acceptance_rate`, one value per particle.
 
+Optionally, set `last_cost` (target evaluations per particle, for the tempered statistics) and `last_divergent` (a boolean per particle, counted in `stats.num_divergent`). A proposal without `last_divergent` counts as having no divergent moves.
+
 A move with accept/reject, which leaves `pi_phi` invariant, works with the tempered engine and with the fixed-target engine plus `AsymptoticLKernel` (as `MCMCSampler` does). For example, MALA:
 
 ```python

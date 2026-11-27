@@ -55,6 +55,9 @@ class UnadjustedRWProposal(ProposalBase):
         last_cost: Target evaluations of each particle's latest move (1).
         last_log_acceptance_ratio: Metropolis-Hastings log acceptance ratio of each particle's
             latest proposed move, whether or not it was then accepted.
+        last_divergent: Whether each particle's latest move was divergent: always False, since
+            a random-walk move has no trajectory to diverge. Recorded so that every proposal
+            has it.
     """
 
     def __init__(self, target, cov: float = 1.0, rng=None, *, scale=1.0):
@@ -68,6 +71,7 @@ class UnadjustedRWProposal(ProposalBase):
         self.last_acceptance_probability = None
         self.last_cost = None
         self.last_log_acceptance_ratio = None
+        self.last_divergent = None
 
         # Gaussian steps with covariance np.eye(dim) * cov: variance cov in every dimension (or
         # cov[i] in dimension i, for a vector cov)
@@ -110,6 +114,7 @@ class UnadjustedRWProposal(ProposalBase):
         smc_state.acceptance_rate = np.ones(num)
         self.last_acceptance_probability = np.ones(num)
         self.last_cost = np.ones(num, dtype=int)
+        self.last_divergent = np.zeros(num, dtype=bool)
         self.last_log_acceptance_ratio = rw_log_acceptance_ratio(
             smc_state, self.logpdf(smc_state), self.reverse_logpdf(smc_state)
         )

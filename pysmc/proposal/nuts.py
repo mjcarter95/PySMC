@@ -3,6 +3,7 @@ import autograd.numpy as np
 from pysmc.proposal.base import ProposalBase, require_gradients, stored_gradients
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import (
+    check_divergence_threshold,
     check_inv_metric,
     check_jitter,
     draw_rows,
@@ -33,13 +34,16 @@ class SliceSelection:
     Here the weight is 1 for a point inside the slice, {joint > log u} with
     log u = joint0 - Exp(1), and 0 outside it.
 
+    A point diverges if its joint log density is ``divergence_threshold`` or more below the slice
+    level, or if it is NaN.
+
     Args:
         divergence_threshold: A point diverges if its joint log density is this far or more
             below the slice level. Defaults to 100.
     """
 
     def __init__(self, divergence_threshold=100.0):
-        self.divergence_threshold = _check_threshold(divergence_threshold)
+        self.divergence_threshold = check_divergence_threshold(divergence_threshold)
 
     def reference(self, joint0, rng):
         """The log slice level, log u = joint0 - Exp(1), one value per particle."""
@@ -47,9 +51,9 @@ class SliceSelection:
 
     def leaf(self, joint, reference):
         """Return (log_weight, diverged): 0 inside the slice and -inf outside it, and whether the
-        joint log density is ``divergence_threshold`` or more below the slice level."""
+        joint log density is ``divergence_threshold`` or more below the slice level, or NaN."""
         log_weight = np.where(reference < joint, 0.0, -np.inf)
-        diverged = (reference - self.divergence_threshold) >= joint
+        diverged = np.isnan(joint) | ((reference - self.divergence_threshold) >= joint)
         return log_weight, diverged
 
     def take_subtree(self, log_w_subtree, log_w_tree, rng):
@@ -132,13 +136,6 @@ SELECTIONS = {
 }
 
 
-def _check_threshold(threshold):
-    threshold = float(threshold)
-    if not threshold > 0:
-        raise ValueError(f"divergence_threshold must be positive, got {threshold}.")
-    return threshold
-
-
 def _check_max_tree_depth(max_tree_depth):
     if (
         isinstance(max_tree_depth, bool)
@@ -151,8 +148,13 @@ def _check_max_tree_depth(max_tree_depth):
 
 def _no_u_turn(p_sharp_a, p_sharp_b, rho):
     """Stan's generalised no-U-turn criterion for a stretch of trajectory with momentum sum rho
-    and ends with velocities M^-1 p: true while both ends still move along rho."""
-    return (np.sum(p_sharp_a * rho, axis=1) > 0) & (np.sum(p_sharp_b * rho, axis=1) > 0)
+    and ends with velocities M^-1 p: true while both ends still move along rho.
+
+    It is false where a divergent point has made the momenta non-finite; the overflow and NaN
+    warnings from that are silenced.
+    """
+    with np.errstate(over="ignore", invalid="ignore"):
+        return (np.sum(p_sharp_a * rho, axis=1) > 0) & (np.sum(p_sharp_b * rho, axis=1) > 0)
 
 
 def _make_selection(selection, default="slice"):
@@ -245,6 +247,20 @@ class UnadjustedNUTSProposal(ProposalBase):
             to :meth:`sample_trajectories`.
         last_log_acceptance_ratio: Energy change H(x, r) - H(x', r') from the start of each
             particle's latest trajectory to its selected point.
+        last_divergent: Whether each particle's latest move was divergent: its trajectory
+            stopped because a point diverged under the selection rule (its ``leaf`` method),
+            rather than at a U-turn or the depth limit. Slice and multinomial selection count a
+            point as divergent if its joint log density is NaN or too far below the start's
+            (``divergence_threshold``), uniform selection if it is not finite. A divergent point
+            is never selected. Also set by :meth:`sample_trajectories`.
+
+    A high rate of divergent moves in the final iterations means the step size is too large for
+    part of the target, the metric is a poor match to it, or a region (such as a funnel's neck)
+    can't be explored at this step size. Try a smaller step size, adapting the metric, or a
+    reparameterisation. Divergences early in a run, from particles that start far from where the
+    step size and metric suit, are expected. A divergent trajectory overflows to inf and NaN; the
+    floating-point warnings from that are silenced, while those from the target's own code are
+    not.
     """
 
     uses_gradients = True
@@ -277,6 +293,7 @@ class UnadjustedNUTSProposal(ProposalBase):
         self.last_cost = None
         self.last_trajectory_steps = None
         self.last_log_acceptance_ratio = None
+        self.last_divergent = None
         self.rng = rng
         self.integrator = LeapfrogIntegrator(target)
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
@@ -306,6 +323,7 @@ class UnadjustedNUTSProposal(ProposalBase):
         self.last_proposed_positions = np.array(x_prime, dtype=float)
         self.last_acceptance_probability = np.array(acceptance_rate, dtype=float)
         self.last_cost = self.last_trajectory_steps.copy()
+        self.last_divergent = self.last_divergent.copy()
         self.last_log_acceptance_ratio = hmc_log_acceptance_ratio(smc_state, self.inv_metric)
 
         return smc_state
@@ -328,6 +346,7 @@ class UnadjustedNUTSProposal(ProposalBase):
             step of the trajectory (Stan's ``accept_stat__``, used for step-size adaptation); the
             tree depth, i.e. the number of doublings whose subtree was valid (Stan's
             ``treedepth__``); and the log densities and gradients at the selected positions.
+            Whether each trajectory diverged is stored on ``last_divergent``.
         """
         x0 = np.asarray(x0, dtype=float)
         r0 = np.asarray(r0, dtype=float)
@@ -339,7 +358,7 @@ class UnadjustedNUTSProposal(ProposalBase):
 
         if log_pdf0 is None:
             log_pdf0 = self._logpdf(x0, phi)
-        joint0 = log_pdf0 - self._kinetic(r0)
+        joint0 = self._joint(log_pdf0, r0)
         reference = self.selection.reference(joint0, self.rng)
 
         # Both ends of every trajectory, and the point selected so far
@@ -354,6 +373,7 @@ class UnadjustedNUTSProposal(ProposalBase):
         sum_accept = np.zeros(num)
         num_steps = np.zeros(num, dtype=int)
         running = np.ones(num, dtype=bool)
+        divergent = np.zeros(num, dtype=bool)
 
         for tree_depth in range(self.max_tree_depth):
             idx = np.flatnonzero(running)
@@ -376,6 +396,7 @@ class UnadjustedNUTSProposal(ProposalBase):
             )
             sum_accept[idx] += sub["sum_accept"]
             num_steps[idx] += sub["num_steps"]
+            divergent[idx] |= sub["diverged"]
             valid = ~sub["stopped"]
 
             # Ends and momentum sums of the two halves of the extended trajectory, in time
@@ -407,18 +428,21 @@ class UnadjustedNUTSProposal(ProposalBase):
             log_w[idx] = np.where(valid, np.logaddexp(log_w[idx], sub["log_w"]), log_w[idx])
             depth[idx] += valid
 
-            # No U-turn over the whole trajectory, nor across the join of its two halves
-            rho_new = rho_bck + rho_fwd
-            rho[idx] = np.where(valid[:, None], rho_new, rho[idx])
-            keep_going = (
-                _no_u_turn(inv * p_bck_bck, inv * p_fwd_fwd, rho_new)
-                & _no_u_turn(inv * p_bck_bck, inv * p_fwd_bck, rho_bck + p_fwd_bck)
-                & _no_u_turn(inv * p_bck_fwd, inv * p_fwd_fwd, rho_fwd + p_bck_fwd)
-            )
+            # No U-turn over the whole trajectory, nor across the join of its two halves. After a
+            # divergent point the momenta may not be finite, so the warnings are silenced.
+            with np.errstate(over="ignore", invalid="ignore"):
+                rho_new = rho_bck + rho_fwd
+                rho[idx] = np.where(valid[:, None], rho_new, rho[idx])
+                keep_going = (
+                    _no_u_turn(inv * p_bck_bck, inv * p_fwd_fwd, rho_new)
+                    & _no_u_turn(inv * p_bck_bck, inv * p_fwd_bck, rho_bck + p_fwd_bck)
+                    & _no_u_turn(inv * p_bck_fwd, inv * p_fwd_fwd, rho_fwd + p_bck_fwd)
+                )
             running[idx] = valid & keep_going
 
         acceptance = sum_accept / np.maximum(num_steps, 1)
         self.last_trajectory_steps = num_steps
+        self.last_divergent = divergent
         return x_sel, r_sel, acceptance, depth, lp_sel, g_sel
 
     def _build_subtree(self, x, r, g, signed_step, tree_depth, reference, joint0, phi):
@@ -435,8 +459,9 @@ class UnadjustedNUTSProposal(ProposalBase):
             A dict with the last point reached (``x``, ``r``, ``g``), the momentum at the first
             (``p_first``), the selected point (``x_sel``, ``r_sel``, ``lp_sel``, ``g_sel``),
             the momentum sum ``rho``, the log of the summed weights ``log_w``, whether the
-            subtree is invalid (``stopped``), and the sum and number of the HMC acceptance
-            probabilities (``sum_accept``, ``num_steps``).
+            subtree is invalid (``stopped``), whether it stopped at a divergent point
+            (``diverged``, a subset of ``stopped``), and the sum and number of the HMC
+            acceptance probabilities (``sum_accept``, ``num_steps``).
         """
         num, dim = x.shape
         x, r, g = x.copy(), r.copy(), g.copy()
@@ -444,6 +469,7 @@ class UnadjustedNUTSProposal(ProposalBase):
         lp_sel = np.zeros(num)
         log_w = np.full(num, -np.inf)
         stopped = np.zeros(num, dtype=bool)
+        diverged = np.zeros(num, dtype=bool)
         sum_accept = np.zeros(num)
         num_steps = np.zeros(num, dtype=int)
         p_first = np.zeros((num, dim))
@@ -465,11 +491,13 @@ class UnadjustedNUTSProposal(ProposalBase):
 
             x_a, r_a, g_a, lp_a = self.integrator.step(x[a], r[a], g[a], signed_step[a], phi)
             x[a], r[a], g[a] = x_a, r_a, g_a
-            joint = lp_a - self._kinetic(r_a)
+            joint = self._joint(lp_a, r_a)
             if leaf == 0:
                 p_first[a] = r_a
 
-            log_w_leaf, stop = self.selection.leaf(joint, reference[a])
+            log_w_leaf, leaf_diverged = self.selection.leaf(joint, reference[a])
+            diverged[a] = leaf_diverged
+            stop = np.array(leaf_diverged, dtype=bool)
             with np.errstate(over="ignore", invalid="ignore"):
                 accept_prob = np.exp(joint - joint0[a])
             sum_accept[a] += np.where(np.isnan(accept_prob), 0.0, np.minimum(1.0, accept_prob))
@@ -485,8 +513,10 @@ class UnadjustedNUTSProposal(ProposalBase):
                 sel[a[replace]] = new[replace]
 
             # Merge the blocks that end at this leaf, from the smallest up, summing momenta in
-            # the recursion's order (first half + second half) and checking each merge
-            ps_a = self.inv_metric * r_a
+            # the recursion's order (first half + second half) and checking each merge. After a
+            # divergent point the momenta may not be finite (see _no_u_turn).
+            with np.errstate(over="ignore", invalid="ignore"):
+                ps_a = self.inv_metric * r_a
             total = r_a  # momentum sum of the block (of 1, 2, 4, ... steps) ending here
             merging = True
             for level in range(1, tree_depth + 1):
@@ -506,15 +536,14 @@ class UnadjustedNUTSProposal(ProposalBase):
                 else:
                     # This leaf ends the level's block: merge its two halves
                     rho_init, rho_final = init_rho[level, a], total
-                    total = rho_init + rho_final
+                    with np.errstate(over="ignore", invalid="ignore"):
+                        total = rho_init + rho_final
+                        rho_join_init = rho_init + final_first_p[level, a]
+                        rho_join_final = rho_final + init_end_p[level, a]
                     stop |= ~(
                         _no_u_turn(first_ps[level, a], ps_a, total)
-                        & _no_u_turn(
-                            first_ps[level, a],
-                            final_first_ps[level, a],
-                            rho_init + final_first_p[level, a],
-                        )
-                        & _no_u_turn(init_end_ps[level, a], ps_a, rho_final + init_end_p[level, a])
+                        & _no_u_turn(first_ps[level, a], final_first_ps[level, a], rho_join_init)
+                        & _no_u_turn(init_end_ps[level, a], ps_a, rho_join_final)
                     )
             if merging:
                 rho_sub[a] = total  # this leaf ends the whole subtree
@@ -532,12 +561,22 @@ class UnadjustedNUTSProposal(ProposalBase):
             "rho": rho_sub,
             "log_w": log_w,
             "stopped": stopped,
+            "diverged": diverged,
             "sum_accept": sum_accept,
             "num_steps": num_steps,
         }
 
     def _kinetic(self, r):
-        return 0.5 * np.sum(r * (self.inv_metric * r), axis=1)
+        """Kinetic energy (1/2) r^T M^-1 r of each row of ``r``. A divergent point's momentum
+        may overflow it, or be NaN; the warnings are silenced and the point diverges."""
+        with np.errstate(over="ignore", invalid="ignore"):
+            return 0.5 * np.sum(r * (self.inv_metric * r), axis=1)
+
+    def _joint(self, log_pdf, r):
+        """Joint log density log pi(x) - (1/2) r^T M^-1 r, NaN at a divergent point (silenced)."""
+        kinetic = self._kinetic(r)
+        with np.errstate(invalid="ignore"):
+            return log_pdf - kinetic
 
     def _logpdf(self, x, phi):
         # Some targets (e.g. SciPy frozen distributions) return a scalar for a single row

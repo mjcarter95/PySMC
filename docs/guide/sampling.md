@@ -178,7 +178,7 @@ Every attribute of `stats` has one entry per iteration (first axis of length `st
 | `mean_estimate`, `variance_estimate` | Weighted estimates at each iteration, `(K, dim)`. |
 | `recycled_mean_estimate`, `recycled_variance_estimate` | Estimates combined over iterations by the recycling scheme. Equal to the above with `"none"`. |
 | `log_normalising_constant` | $\log Z$ estimate. |
-| `ess`, `resampled`, `acceptance_rate` | Diagnostics. |
+| `ess`, `resampled`, `acceptance_rate`, `num_divergent` | Diagnostics (see [Assessing performance](performance.md)). |
 | `run_time` | Wall time of the sampling iterations (seconds). |
 | `states` | List of per-iteration states if `record_states=True`, else `None`. |
 

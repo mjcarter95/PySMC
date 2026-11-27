@@ -104,6 +104,48 @@ def test_no_finite_log_weight_raises():
         normalise_weights(np.array([-np.inf, np.nan]))
 
 
+@pytest.mark.parametrize("offset", [-1e110, 1e110, -4e17, -1e15])
+def test_huge_log_weights_still_sum_to_one(offset):
+    """At this magnitude log N is lost to rounding in log Z, so normalising by log Z would give
+    N equal log weights weight 1 each."""
+    weights, _ = normalise_weights(np.full(N, offset))
+    np.testing.assert_allclose(weights, 1 / N, rtol=1e-12)
+
+    log_weights = offset + np.array([0.0, 1e100, -np.inf, 1e100]) * (offset < -1e100)
+    weights, _ = normalise_weights(log_weights)
+    assert np.isclose(np.sum(weights), 1.0) and weights[2] == 0.0
+
+
+def test_ordinary_log_weights_are_normalised_by_log_z():
+    """The usual path is unchanged: exp(log_weights - log Z), to the last bit."""
+    log_weights = np.random.default_rng(0).normal(scale=30.0, size=N) - 500.0
+    weights, log_z = normalise_weights(log_weights)
+    np.testing.assert_array_equal(weights, np.exp(log_weights - log_z))
+
+
+def test_resampling_after_huge_log_weights():
+    """SMC with HMC on a very narrow Gaussian: divergent moves give log weights of about -4e110,
+    equal after resampling, which used to give weights summing to N and crash resampling."""
+
+    class Narrow:
+        dim = 2
+
+        def logpdf(self, x, phi=1.0):
+            return -0.5 * np.sum((np.asarray(x) / 0.01) ** 2, -1)
+
+        def logpdfgrad(self, x, phi=1.0):
+            return -np.asarray(x) / 1e-4
+
+    sampler = pysmc.SMCSampler(
+        Narrow(), proposal="hmc", proposal_args={"step_size": 0.05, "num_steps": 20}, seed=0
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # the target's own overflow
+        state, stats = sampler.run(64, 5)
+    assert np.isclose(np.sum(state.normalised_weights), 1.0)
+    assert stats.resampled.any()
+
+
 # --- 3. Leave-one-out L-kernel scale equivariance --------------------------------------------
 
 

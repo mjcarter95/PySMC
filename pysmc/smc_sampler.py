@@ -6,6 +6,7 @@ from tqdm import tqdm
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.importance_sampling import estimate_moments
 from pysmc.postprocessing.pareto import pareto_khat_of_state
+from pysmc.proposal.utils import count_divergent
 from pysmc.recycling.none import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.weight_updater import WeightUpdater
@@ -38,7 +39,15 @@ class SMCStatistics:
     previous iteration's estimates. ``states`` is the list of per-iteration states when the run
     recorded them (``record_states=True``), and None otherwise. ``pareto_k[k]`` is the Pareto
     k-hat of the importance weights at iteration k (see :mod:`pysmc.postprocessing.pareto`) when
-    the statistics were created with ``pareto_k=True``, and NaN otherwise.
+    the statistics were created with ``pareto_k=True``, and NaN otherwise. ``num_divergent[k]``
+    is the number of divergent moves at iteration k, over all particles on all processes (see
+    the proposals' ``last_divergent``: HMC and NUTS trajectories that diverged, never RW). With
+    the adaptive sampler, the first ``adaption_K`` iterations are its warm-up's.
+
+    Divergences are expected early in a run, while particles are far from where the step size
+    and metric suit. A high count in the final iterations means the step size is too large, the
+    metric is wrong, or part of the target can't be explored: try a smaller step size, adapting
+    the metric, or a reparameterisation.
 
     The per-iteration arrays live in buffers that double in size when full, so recording K
     iterations costs O(K) rather than the O(K^2) of growing an array every iteration; the number
@@ -64,6 +73,9 @@ class SMCStatistics:
     pareto_k = _per_iteration(
         "pareto_k", "Pareto k-hat of the importance weights at each iteration, (K,)."
     )
+    num_divergent = _per_iteration(
+        "num_divergent", "Number of divergent moves at each iteration, over all processes, (K,)."
+    )
 
     def __init__(self, N, dim, executor, capacity=64, pareto_k=False):
         self.N = N
@@ -80,6 +92,7 @@ class SMCStatistics:
             "recycling_constants": np.zeros(capacity),
             "acceptance_rate": np.zeros(capacity),
             "pareto_k": np.full(capacity, np.nan),
+            "num_divergent": np.zeros(capacity, dtype=int),
         }
         self.recycled_mean_estimate = np.zeros((0, dim))
         self.recycled_variance_estimate = np.zeros((0, dim))
@@ -95,7 +108,13 @@ class SMCStatistics:
                 grown[: len(buffer)] = buffer
                 self._buffers[name] = grown
 
-    def update(self, smc_state):
+    def update(self, smc_state, num_divergent=0):
+        """Record an iteration's estimates and diagnostics.
+
+        Args:
+            smc_state: State after the iteration's move and reweighting.
+            num_divergent: Number of divergent moves of the iteration, over all processes.
+        """
         mean, variance = estimate_moments(smc_state, self.executor)
 
         self._make_room()
@@ -107,6 +126,7 @@ class SMCStatistics:
         buffers["recycling_constants"][k] = smc_state.recycling_constant
         buffers["acceptance_rate"][k] = mean_acceptance(smc_state, self.executor)
         buffers["resampled"][k] = smc_state.resampled
+        buffers["num_divergent"][k] = num_divergent
         if self.track_pareto_k:
             buffers["pareto_k"][k] = pareto_khat_of_state(smc_state, self.executor)
         self.K += 1
@@ -180,6 +200,7 @@ class SMCSampler:
 
         # Propose new particles
         smc_state = self.forward_kernel.propose(smc_state)
+        num_divergent = count_divergent(self.forward_kernel, self.executor)
 
         # Update weights
         smc_state = self.weight_updater.update(smc_state)
@@ -188,6 +209,6 @@ class SMCSampler:
         smc_state = self.recycling.calculate_constant(smc_state)
 
         # Estimate moments and diagnostics
-        smc_statistics.update(smc_state)
+        smc_statistics.update(smc_state, num_divergent)
 
         return smc_state, smc_statistics

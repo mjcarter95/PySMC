@@ -9,8 +9,29 @@ An SMC run always returns estimates. This page covers the diagnostics that tell 
 | `stats.ess` | Effective sample size of the weights at each iteration. | A large fraction of N, not collapsing. |
 | `stats.resampled` | Whether the particles were resampled since the previous iteration. | Not every iteration. |
 | `stats.acceptance_rate` | Mean acceptance probability of the moves (1 for unadjusted RW and HMC). | Roughly 0.2–0.4 for RW and 0.6–0.9 for HMC and NUTS. |
+| `stats.num_divergent` | Number of divergent HMC and NUTS moves at each iteration (always 0 for RW). | 0, or close to it, in the final iterations. |
 | `stats.pareto_k` | Pareto $\hat k$: how heavy the tail of the weights is at each iteration. Recorded with `run(..., pareto_k=True)`. | Below 0.5; at most 0.7. |
 | `stats.log_normalising_constant` | $\log \hat Z$ at each iteration. | Stable over the final iterations. |
+
+## Divergent moves
+
+An HMC or NUTS move is divergent when its leapfrog trajectory becomes unstable: the energy error grows without bound, and the position and momentum overflow to infinity and then NaN. PySMC handles these moves. NUTS stops the trajectory and never selects the divergent point, HMC with accept/reject rejects the move, and without accept/reject the particle gets zero weight. It doesn't print the floating-point warnings that the overflow causes. Instead it counts divergent moves in `stats.num_divergent`, over all particles and processes. A tempered iteration with several moves counts all of them, and the adaptive sampler records its warm-up's divergences in its first `stats.adaption_K` iterations.
+
+What counts as divergent:
+
+- **NUTS:** the trajectory stopped because a point diverged, not at a U-turn or the depth limit. With slice or multinomial selection, a point diverges if its joint log density is NaN or more than `divergence_threshold` below the start's (100 for slice, 1000 for multinomial). With uniform selection, it diverges if the density is not finite.
+- **HMC:** the end of the trajectory has a non-finite position, log density or momentum, or its energy error $|H(x', r') - H(x, r)|$ exceeds `divergence_threshold` (default 1000, as in Stan). Set the threshold with `proposal_args={"divergence_threshold": ...}`.
+- **RW:** never, because a random-walk move has no trajectory.
+
+Each proposal's `last_divergent` flags the particles whose latest move diverged.
+
+Divergences are expected early in a run, while the particles are still far from where the step size and metric suit them: from the fixed-target sampler's N(0, I) start, or the tempered sampler's prior. Divergences in the final iterations are a problem. They mean the step size is too large for part of the target, the metric is a poor match to it, or a region (such as the neck of a funnel) can't be explored at this step size, so the estimates may miss it. To fix them, try:
+
+- a smaller step size;
+- adapting the metric (`adaptation="metric"` for the tempered sampler, or the adaptive sampler);
+- a reparameterisation, such as a non-centred one for a hierarchical model.
+
+The other floating-point warnings still appear, so a warning from the target's own code, such as a log density that is NaN where it shouldn't be, isn't hidden.
 
 ## Pareto $\hat k$
 
