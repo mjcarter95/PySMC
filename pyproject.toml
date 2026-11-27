@@ -58,6 +58,8 @@ Issues = "https://github.com/mjcarter95/PySMC/issues"
 test = ["pytest>=8"]
 # Keep in sync with the ruff version pinned in .github/workflows/tests.yml
 lint = ["ruff==0.17.5"]
+# Build the docs: sphinx-build -W docs docs/_build/html
+docs = ["sphinx>=7", "furo", "myst-parser>=3"]
 dev = [{ include-group = "test" }, { include-group = "lint" }]
 
 [tool.hatch.build.targets.wheel]
