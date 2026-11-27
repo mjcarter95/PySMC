@@ -131,7 +131,7 @@ stats.log_normalising_constant[-1]  # log evidence estimate
 - `"adaptive"`: each step chooses `phi` so the ESS after reweighting is half of N. Once it reaches `phi = 1`, the remaining iterations move at the posterior and recycling combines them.
 
 :::{warning}
-With adaptive tempering, `num_iters` is an upper bound on the steps to `phi = 1`, not a guarantee. If it is too small the run ends below `phi = 1`, and the estimates are for a tempered target. Check `stats.phi[-1] == 1`.
+With adaptive tempering, the ESS rule chooses the steps, so `num_iters` may not be enough to reach `phi = 1`. If the run ends below `phi = 1`, the estimates are for a tempered target, and the sampler raises a `UserWarning` giving the final `phi`. Increase `num_iters`, and check `stats.phi` to see how many steps the schedule needed.
 :::
 
 **Initial distribution.** Pass the prior when it is much wider than N(0, I). Otherwise the initial weights degenerate.

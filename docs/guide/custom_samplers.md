@@ -121,7 +121,7 @@ class GeometricTempering(TemperingBase):
         return smc_state
 ```
 
-Clip at 1: the engine calls the scheme once more than there are iterations.
+Clip at 1: the engine calls the scheme once more than there are iterations. If the schedule hasn't reached `phi = 1` by the last iteration, the engine raises a `UserWarning`.
 
 ### Recycling scheme
 
