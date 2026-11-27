@@ -393,6 +393,52 @@ def check_ft_draws(executor, failures):
         failures.append(f"ft: rank {executor.rank} drew only its own values")
 
 
+def check_experimental_lkernels(executor, failures):
+    """The leave-one-out and mixture L-kernels and the Pareto k-hat use every rank's particles:
+    each matches the single-process result on the gathered particles."""
+    from mpi4py import MPI
+
+    from pysmc.lkernel import GaussianApproxLOOLKernel, GaussianMixtureApproxLKernel
+    from pysmc.postprocessing.pareto import pareto_khat_of_state
+    from pysmc.state import SMCState
+
+    comm = MPI.COMM_WORLD
+    rng = np.random.default_rng(300 + executor.rank)
+    state = SMCState(Target(), NUM_SAMPLES, executor)
+    n = state.num_particles_local
+    state.positions_old = rng.normal(size=(n, DIM))
+    state.positions = state.positions_old + 0.3 * rng.normal(size=(n, DIM))
+    state.momenta = rng.normal(size=(n, DIM)) + 0.5 * state.positions
+    state.log_pdfs = Target().logpdf(state.positions)
+    state.log_weights = rng.normal(scale=2.0, size=n)
+    if executor.rank == 0:
+        state.log_pdfs[1] = -np.inf  # excluded from the fits
+
+    sequential = SequentialExecutor()
+    full = SMCState(Target(), NUM_SAMPLES, sequential)
+    for name in ("positions_old", "positions", "momenta", "log_pdfs", "log_weights"):
+        setattr(full, name, np.concatenate(comm.allgather(getattr(state, name))))
+    mine = slice(executor.rank * n, (executor.rank + 1) * n)
+
+    kernels = {
+        "loo": (GaussianApproxLOOLKernel(executor), GaussianApproxLOOLKernel(sequential)),
+        "mixture": (
+            GaussianMixtureApproxLKernel(executor=executor, rng=np.random.default_rng(5)),
+            GaussianMixtureApproxLKernel(executor=sequential, rng=np.random.default_rng(5)),
+        ),
+    }
+    for name, (parallel, single) in kernels.items():
+        for kind in ("rw", "hmc"):
+            got = getattr(parallel, f"calculate_{kind}")(state)
+            expected = getattr(single, f"calculate_{kind}")(full)[mine]
+            if not np.allclose(got, expected, rtol=1e-8, atol=1e-10):
+                failures.append(f"{name} L-kernel ({kind}) differs from one process")
+    if not np.isclose(
+        pareto_khat_of_state(state, executor), pareto_khat_of_state(full, sequential)
+    ):
+        failures.append("pareto k-hat differs from one process")
+
+
 def check(executor):
     from mpi4py import MPI
 
@@ -402,6 +448,7 @@ def check(executor):
     check_weighted_mean_covar(executor, failures)
     check_pretuning_draws(executor, failures)
     check_ft_draws(executor, failures)
+    check_experimental_lkernels(executor, failures)
     for case in CASES:
         state, stats, (mean_err, var_err, log_z_err) = errors(case, executor, seed=1)
 

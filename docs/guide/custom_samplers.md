@@ -8,7 +8,7 @@ The top-level samplers are thin wrappers that pick components and wire them into
 |---|---|---|---|
 | Initialiser | {class}`~pysmc.initialise.InitialiserBase` | `GaussianInitialiser`, `TemperedInitialiser`, `UniformInitialiser` | Draws and weights the initial particles. |
 | Proposal (forward kernel) | {class}`~pysmc.proposal.ProposalBase` | `RWProposal`, `HMCProposal`, `NUTSProposal` and their `Unadjusted*` versions | Moves the particles. |
-| L-kernel | {class}`~pysmc.lkernel.LKernelBase` | `ForwardLKernel`, `GaussianApproxLKernel`, `AsymptoticLKernel` | Backward kernel in the weight update. |
+| L-kernel | {class}`~pysmc.lkernel.LKernelBase` | `ForwardLKernel`, `GaussianApproxLKernel`, `GaussianApproxLOOLKernel`, `GaussianMixtureApproxLKernel`, `AsymptoticLKernel` | Backward kernel in the weight update. |
 | Recycling | {class}`~pysmc.recycling.RecyclingBase` | `NoRecycling`, `ESSRecycling`, `CESSRecycling`, `NCRecycling`, `BNCRecycling` | Combines estimates across iterations. |
 | Tempering | {class}`~pysmc.tempering.TemperingBase` | `LinearTempering`, `AdaptiveTempering` | Chooses each temperature. |
 | Executor | — | `SequentialExecutor`, `MPIExecutor` | Runs the reductions over processes. |
@@ -200,7 +200,7 @@ class MALAProposal(ProposalBase):
 ```
 
 :::{warning}
-**Moves without accept/reject** need an L-kernel, and the weight update chooses how to evaluate it by type: a subclass of `UnadjustedRWProposal` is treated as a move in position space, and anything else as an HMC-style move with `momenta` and a `momentum_proposal`. A custom position-space move should therefore subclass `UnadjustedRWProposal` and override `rvs`, `logpdf` and `reverse_logpdf`. A custom L-kernel must subclass `ForwardLKernel` or `GaussianApproxLKernel` (see `pysmc/weight_updater.py`).
+**Moves without accept/reject** need an L-kernel, and the weight update chooses how to evaluate it by type: a subclass of `UnadjustedRWProposal` is treated as a move in position space, and anything else as an HMC-style move with `momenta` and a `momentum_proposal`. A custom position-space move should therefore subclass `UnadjustedRWProposal` and override `rvs`, `logpdf` and `reverse_logpdf`. A custom L-kernel subclasses `LKernelBase` and implements `calculate_rw` and `calculate_hmc`; every L-kernel other than `AsymptoticLKernel` is used in the weight update (see `pysmc/weight_updater.py`).
 :::
 
 ### Initial distribution
@@ -242,8 +242,10 @@ class MALATemperedSampler(SamplerBase):
         )
         self.lkernel = self.engine.lkernel
 
-    def _new_statistics(self, num_samples, num_iters):
-        return TemperedSMCStatistics(num_samples, num_iters, self.dim, self.executor)
+    def _new_statistics(self, num_samples, num_iters, pareto_k):
+        return TemperedSMCStatistics(
+            num_samples, num_iters, self.dim, self.executor, pareto_k=pareto_k
+        )
 
 
 sampler = MALATemperedSampler(target, step_size=0.1, initial_distribution=prior, seed=1)

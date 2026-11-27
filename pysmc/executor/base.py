@@ -1,3 +1,14 @@
+import numpy as np
+
+
+def gather_all(x, executor):
+    """Concatenate a per-particle array from every process, in rank order."""
+    gathered = executor.gather(np.asarray(x))
+    if isinstance(gathered, list):
+        return np.concatenate([np.atleast_1d(g) for g in gathered])
+    return np.asarray(gathered)
+
+
 class ExecutorBase:
     def __init__(self):
         self.num_procs = 1

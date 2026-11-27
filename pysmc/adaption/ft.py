@@ -36,7 +36,8 @@ every particle, the pool does not need to follow the particles when they are res
 import autograd.numpy as np
 from scipy.stats import truncnorm
 
-from pysmc.adaption.pretuning import draw_from_scores, gather_all
+from pysmc.adaption.pretuning import draw_from_scores
+from pysmc.executor.base import gather_all
 from pysmc.executor.sequential import SequentialExecutor
 
 

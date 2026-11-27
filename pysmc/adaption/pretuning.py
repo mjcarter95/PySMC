@@ -38,6 +38,7 @@ every rank has the same trial range and L_max and draws from the whole sample se
 
 import autograd.numpy as np
 
+from pysmc.executor.base import gather_all
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.nuts import UnadjustedNUTSProposal
@@ -58,14 +59,6 @@ def proposal_kind(forward_kernel):
     raise TypeError(
         f"Pre-tuning supports the RW, HMC and NUTS proposals, not {type(forward_kernel).__name__}."
     )
-
-
-def gather_all(x, executor):
-    """Concatenate a per-particle array from every process, in rank order."""
-    gathered = executor.gather(np.asarray(x))
-    if isinstance(gathered, list):
-        return np.concatenate([np.atleast_1d(g) for g in gathered])
-    return np.asarray(gathered)
 
 
 def weighted_median(values, weights):

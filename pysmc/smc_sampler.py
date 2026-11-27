@@ -5,6 +5,7 @@ from tqdm import tqdm
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.importance_sampling import estimate_moments
+from pysmc.postprocessing.pareto import pareto_khat_of_state
 from pysmc.recycling.none import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.weight_updater import WeightUpdater
@@ -35,7 +36,9 @@ class SMCStatistics:
     NUTS's own acceptance statistic, and 1 for the unadjusted RW and HMC proposals, whose moves
     are always taken. ``resampled[k]`` is whether the particles were resampled since the
     previous iteration's estimates. ``states`` is the list of per-iteration states when the run
-    recorded them (``record_states=True``), and None otherwise.
+    recorded them (``record_states=True``), and None otherwise. ``pareto_k[k]`` is the Pareto
+    k-hat of the importance weights at iteration k (see :mod:`pysmc.postprocessing.pareto`) when
+    the statistics were created with ``pareto_k=True``, and NaN otherwise.
 
     The per-iteration arrays live in buffers that double in size when full, so recording K
     iterations costs O(K) rather than the O(K^2) of growing an array every iteration; the number
@@ -58,12 +61,16 @@ class SMCStatistics:
     acceptance_rate = _per_iteration(
         "acceptance_rate", "Mean acceptance probability at each iteration, (K,)."
     )
+    pareto_k = _per_iteration(
+        "pareto_k", "Pareto k-hat of the importance weights at each iteration, (K,)."
+    )
 
-    def __init__(self, N, dim, executor, capacity=64):
+    def __init__(self, N, dim, executor, capacity=64, pareto_k=False):
         self.N = N
         self.K = 0
         self.dim = dim
         self.executor = executor
+        self.track_pareto_k = pareto_k
         self._buffers = {
             "mean_estimate": np.zeros((capacity, dim)),
             "variance_estimate": np.zeros((capacity, dim)),
@@ -72,6 +79,7 @@ class SMCStatistics:
             "ess": np.zeros(capacity),
             "recycling_constants": np.zeros(capacity),
             "acceptance_rate": np.zeros(capacity),
+            "pareto_k": np.full(capacity, np.nan),
         }
         self.recycled_mean_estimate = np.zeros((0, dim))
         self.recycled_variance_estimate = np.zeros((0, dim))
@@ -82,7 +90,8 @@ class SMCStatistics:
         """Double every buffer that is full."""
         for name, buffer in self._buffers.items():
             if len(buffer) <= self.K:
-                grown = np.zeros((max(2 * len(buffer), 1), *buffer.shape[1:]), buffer.dtype)
+                fill = np.nan if name == "pareto_k" else 0
+                grown = np.full((max(2 * len(buffer), 1), *buffer.shape[1:]), fill, buffer.dtype)
                 grown[: len(buffer)] = buffer
                 self._buffers[name] = grown
 
@@ -98,6 +107,8 @@ class SMCStatistics:
         buffers["recycling_constants"][k] = smc_state.recycling_constant
         buffers["acceptance_rate"][k] = mean_acceptance(smc_state, self.executor)
         buffers["resampled"][k] = smc_state.resampled
+        if self.track_pareto_k:
+            buffers["pareto_k"][k] = pareto_khat_of_state(smc_state, self.executor)
         self.K += 1
 
 

@@ -3,8 +3,7 @@
 Each example reads ``PYSMC_EXAMPLE_QUICK=1`` and shrinks its particle and iteration counts. The
 scripts run in a subprocess from a temporary directory, so the plots they save don't land in the
 repository. An example whose optional dependencies (plotting, Stan, MPI) aren't installed is
-skipped, not failed. ``examples/functionality/`` is excluded: those research scripts don't run
-against the current API (see the overhaul plan).
+skipped, not failed.
 
 These tests are opt-in: ``pytest -m examples``.
 """
@@ -20,7 +19,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = REPO / "examples"
-SCRIPTS = sorted(p for p in EXAMPLES.rglob("*.py") if "functionality" not in p.parts)
+SCRIPTS = sorted(EXAMPLES.rglob("*.py"))
 
 # Names imported from pysmc that need an optional dependency.
 PYSMC_EXTRAS = {

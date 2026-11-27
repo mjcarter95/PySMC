@@ -57,8 +57,8 @@ class BNCRecycling(RecyclingBase):
 
     log_constants = True
 
-    def __init__(self, forward_kernel, executor=None):
-        super().__init__(executor)
+    def __init__(self, forward_kernel, executor=None, iteration_selection=None):
+        super().__init__(executor, iteration_selection)
         if not bnc_supports(forward_kernel):
             raise ValueError(
                 "BNC recycling needs the proposal density q(x_k | x_{k-1}), which is available "

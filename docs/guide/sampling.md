@@ -79,8 +79,10 @@ state, stats = sampler.run(num_samples=128, num_iters=30)
 stats.recycled_mean_estimate[-1]
 ```
 
-- `lkernel`: `"reverse_proposal"` (default) or `"gaussian_approximation"`, a Gaussian fit to the optimal L-kernel.
+- `lkernel`: `"reverse_proposal"` (default); `"gaussian_approximation"`, a Gaussian fit to the optimal L-kernel; `"gaussian_approximation_loo"`, the same fit with each particle left out of its own, which removes most of the Gaussian fit's upward bias in the normalising constant (all of it for HMC and NUTS); or `"gaussian_mixture"`, a two-component mixture fitted by EM at every iteration, which is much slower and overfits at small N.
 - `recycling_scheme`: `"none"`, `"ess"`, `"cess"`, `"nc"` or `"bnc"` (BNC: random walk only). Recycling combines the estimates of every iteration into `stats.recycled_*`.
+- `iteration_selection` (keyword): `"all"` (default) to recycle every iteration, or `"change_point"` to drop the iterations before the recycling constants change level, such as a transient from a poor start.
+- `run(..., pareto_k=True)` records the Pareto k-hat of the importance weights at every iteration in `stats.pareto_k`. Below 0.5 the weights are well behaved; above 0.7 that iteration's estimates are unreliable.
 - NUTS defaults to `selection="uniform"`, which gives an exact L-kernel weight. `"slice"` and `"multinomial"` give biased estimates here and are for comparison only.
 
 ## AdaptiveSMCSampler

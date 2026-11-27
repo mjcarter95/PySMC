@@ -44,6 +44,7 @@ print(stats.mean_estimate[-1])
 guide/models
 guide/sampling
 guide/custom_samplers
+guide/performance
 api
 ```
 
