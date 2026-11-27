@@ -71,6 +71,7 @@ def test_samplers_share_the_base_class_and_run_signature(api):
         "num_iters",
         "record_states",
         "verbose",
+        "pareto_k",
     ]
 
 

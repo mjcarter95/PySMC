@@ -1,0 +1,82 @@
+# Assessing performance
+
+An SMC run always returns estimates. This page covers the diagnostics that tell you whether to trust them, and how to compare samplers. The examples use the `Gaussian` target from [Building models](models.md).
+
+## The diagnostics
+
+| Statistic | What it measures | Healthy |
+|---|---|---|
+| `stats.ess` | Effective sample size of the weights at each iteration. | A large fraction of N, not collapsing. |
+| `stats.resampled` | Whether the particles were resampled since the previous iteration. | Not every iteration. |
+| `stats.acceptance_rate` | Mean acceptance probability of the moves (1 for unadjusted RW and HMC). | Roughly 0.2–0.4 for RW and 0.6–0.9 for HMC and NUTS. |
+| `stats.pareto_k` | Pareto $\hat k$: how heavy the tail of the weights is at each iteration. Recorded with `run(..., pareto_k=True)`. | Below 0.5; at most 0.7. |
+| `stats.log_normalising_constant` | $\log \hat Z$ at each iteration. | Stable over the final iterations. |
+
+## Pareto $\hat k$
+
+The ESS is computed from the weights you happened to draw. When the weights have a heavy tail, the extreme weights usually haven't been drawn yet, so the ESS looks healthy until one arrives and dominates. $\hat k$ estimates the tail itself: it is the shape of a generalised Pareto distribution fitted to the largest weights, as in Pareto smoothed importance sampling (Vehtari et al., 2024). Roughly, the ESS says how many effective particles you have, and $\hat k$ says whether to believe that number.
+
+| $\hat k$ | Weights | Estimates from that iteration |
+|---|---|---|
+| < 0.5 | finite variance | reliable; error shrinks like $1/\sqrt{N}$ |
+| 0.5–0.7 | finite mean, infinite variance | usable, but converge slowly |
+| > 0.7 | very heavy tail | unreliable at any practical N |
+| > 1 | no finite mean | $\hat Z$ and weighted estimates are meaningless |
+
+With few particles, use the stricter threshold $1 - 1/\log_{10} N$ (about 0.58 at N = 256 and 0.67 at N = 1000). Two special values: $-\infty$ means the largest weights are tied, for example all equal, which is the best case; $\infty$ means there are too few particles to fit a tail.
+
+In an SMC sampler the weights at iteration k come from the move and the L-kernel, so a high $\hat k$ means that pair approximates the target poorly at that iteration. Common causes:
+
+- a transient: the particles are still far from the target, typically in the first iterations;
+- a poor L-kernel: the reverse-proposal L-kernel can give much heavier tails than the Gaussian approximations;
+- a step size that is too large, or a degenerate fit (for example a collapsed component of the Gaussian-mixture L-kernel).
+
+```python
+import numpy as np
+from pysmc import SMCSampler
+
+target = Gaussian(np.array([-4.0, -2.0, 0.0, 2.0, 4.0]), np.eye(5))
+sampler = SMCSampler(target, proposal="rw", proposal_args={"cov": 0.3}, seed=1)
+state, stats = sampler.run(num_samples=256, num_iters=40, pareto_k=True)
+stats.pareto_k  # one value per iteration
+```
+
+Recording $\hat k$ costs a sort of the weights at every iteration; under MPI it also gathers every particle's log weight. It doesn't change the run: the estimates are identical with and without it. For the weights of any state, use {func}`~pysmc.postprocessing.pareto.pareto_khat` directly.
+
+## Summarising a run
+
+A single iteration's $\hat k$ is noisy: at N = 256 the tail fit uses 48 weights, and $\hat k$ moves by about ±0.3 between iterations. Judge a run by summaries over the iterations after the transient:
+
+```python
+N = 256
+threshold = min(0.7, 1 - 1 / np.log10(N))
+settled = stats.pareto_k[stats.K // 4 :]  # skip the transient
+
+summary = {
+    "fraction unreliable": np.mean(settled > threshold),
+    "median k-hat": np.median(settled),
+    "worst k-hat": np.max(settled),
+    "final k-hat": stats.pareto_k[-1],
+    "final ESS / N": stats.ess[-1] / N,
+}
+```
+
+- **Final estimate.** `stats.mean_estimate[-1]` uses the last iteration's weights, so check the final $\hat k$.
+- **Recycled estimate.** `stats.recycled_mean_estimate[-1]` combines iterations with the coefficients `sampler.recycling.combination_weights(stats.recycling_constants)`. Check $\hat k$ for the iterations that carry most of that weight.
+- **Normalising constant.** $\hat Z$ multiplies the weight means of every iteration, so a single iteration with $\hat k > 1$ makes it unreliable.
+
+## Comparing samplers
+
+To choose between proposals, L-kernels or recycling schemes, run each one on the same target and seed, and compare:
+
+1. **The diagnostics:** the fraction of unreliable iterations and the median $\hat k$ after the transient. Lower is better.
+2. **The error, when reference values exist** (the `.params` files of the Stan models in `stan_models/`): the RMSE of the mean and SD estimates over the iterations.
+3. **The cost:** `stats.run_time`, or the number of target evaluations for tempered runs (`stats.num_evaluations`).
+
+A single run can be lucky, so for a firm comparison repeat over several seeds and compare the spread. `examples/stan/stan_lkernel_comparison.py` compares the L-kernels this way, and `examples/stan/stan_recycling_selection.py` plots $\hat k$ alongside the recycled RMSE.
+
+## What these diagnostics cannot see
+
+- **Missed modes.** $\hat k$ and the ESS judge the weights only. If no particle reaches a mode, the weights can look perfect while the estimates are wrong. Compare with reference values, or with runs from different initial distributions.
+- **Resampling.** Straight after resampling the weights reflect a single move, so $\hat k$ there describes one step, not the whole run.
+- **Known estimator biases.** The Gaussian L-kernel's $\hat Z$ is biased upwards by O(1/N) however good the weights look; the leave-one-out variant removes most of it.

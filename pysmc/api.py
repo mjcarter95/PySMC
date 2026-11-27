@@ -15,7 +15,14 @@ from pysmc.adaption.pretuning import proposal_kind
 from pysmc.adaption.tempering import DEFAULT_MAX_MOVES
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.initialise import GaussianInitialiser, TemperedInitialiser, UniformInitialiser
-from pysmc.lkernel import AsymptoticLKernel, ForwardLKernel, GaussianApproxLKernel, LKernelBase
+from pysmc.lkernel import (
+    AsymptoticLKernel,
+    ForwardLKernel,
+    GaussianApproxLKernel,
+    GaussianApproxLOOLKernel,
+    GaussianMixtureApproxLKernel,
+    LKernelBase,
+)
 from pysmc.proposal import (
     HMCProposal,
     NUTSProposal,
@@ -33,6 +40,7 @@ from pysmc.recycling import (
     NoRecycling,
     RecyclingBase,
 )
+from pysmc.recycling.selection import create_iteration_selection
 from pysmc.smc_sampler import SMCSampler as SMCS
 from pysmc.smc_sampler import SMCStatistics
 from pysmc.state import SMCState, check_num_particles
@@ -108,42 +116,67 @@ def create_lkernel(
     lkernel: str,
     forward_kernel: ProposalBase,
     executor=None,
+    rng=None,
 ) -> LKernelBase:
     """Create the L-kernel of a sampler whose moves have no accept/reject step.
 
-    ``"reverse_proposal"`` (the forward proposal run backwards) and ``"gaussian_approximation"``
-    (a Gaussian fit to the optimal L-kernel) are available. The asymptotic L-kernel is not
-    offered here: it is only valid with pi-invariant (accept/reject) moves, so the samplers that
-    use them, ``MCMCSampler`` and ``TemperedSMCSampler``, select it themselves.
+    - ``"reverse_proposal"``: the forward proposal run backwards.
+    - ``"gaussian_approximation"``: a Gaussian fitted to the joint sample, conditioned on the new
+      position (:class:`~pysmc.lkernel.GaussianApproxLKernel`).
+    - ``"gaussian_approximation_loo"``: the same, but each particle's density uses the fit to the
+      other particles (:class:`~pysmc.lkernel.GaussianApproxLOOLKernel`).
+    - ``"gaussian_mixture"``: a two-component Gaussian mixture fitted by EM at every iteration
+      (:class:`~pysmc.lkernel.GaussianMixtureApproxLKernel`), seeded from ``rng``. Much slower.
+
+    The asymptotic L-kernel is not offered here: it is only valid with pi-invariant
+    (accept/reject) moves, so the samplers that use them, ``MCMCSampler`` and
+    ``TemperedSMCSampler``, select it themselves.
     """
     if executor is None:
         executor = SequentialExecutor()
-    available_lkernels = ["reverse_proposal", "gaussian_approximation"]
+    available_lkernels = [
+        "reverse_proposal",
+        "gaussian_approximation",
+        "gaussian_approximation_loo",
+        "gaussian_mixture",
+    ]
     if lkernel == "reverse_proposal":
         return ForwardLKernel(forward_kernel=forward_kernel)
     elif lkernel == "gaussian_approximation":
         return GaussianApproxLKernel(executor=executor)
+    elif lkernel == "gaussian_approximation_loo":
+        return GaussianApproxLOOLKernel(executor=executor)
+    elif lkernel == "gaussian_mixture":
+        return GaussianMixtureApproxLKernel(executor=executor, rng=rng)
     else:
         raise ValueError(
             f"Invalid L-kernel, available L-kernels are: {', '.join(available_lkernels)}."
         )
 
 
-def create_recycling(recycling_scheme: str, executor=None, forward_kernel=None) -> RecyclingBase:
-    """Create a recycling scheme. BNC also needs the sampler's ``forward_kernel``."""
+def create_recycling(
+    recycling_scheme: str, executor=None, forward_kernel=None, iteration_selection: str = "all"
+) -> RecyclingBase:
+    """Create a recycling scheme. BNC also needs the sampler's ``forward_kernel``.
+
+    ``iteration_selection`` is ``"all"`` to recycle every iteration, or ``"change_point"`` to
+    drop the iterations before the recycling constants change level
+    (:class:`~pysmc.recycling.ChangePointSelection`).
+    """
     if executor is None:
         executor = SequentialExecutor()
+    selection = create_iteration_selection(iteration_selection)
     available_recycling_schemes = ["none", "ess", "cess", "nc", "bnc"]
     if recycling_scheme == "none":
         return NoRecycling(executor=executor)
     elif recycling_scheme == "ess":
-        return ESSRecycling(executor=executor)
+        return ESSRecycling(executor=executor, iteration_selection=selection)
     elif recycling_scheme == "cess":
-        return CESSRecycling(executor=executor)
+        return CESSRecycling(executor=executor, iteration_selection=selection)
     elif recycling_scheme == "nc":
-        return NCRecycling(executor=executor)
+        return NCRecycling(executor=executor, iteration_selection=selection)
     elif recycling_scheme == "bnc":
-        return BNCRecycling(forward_kernel, executor=executor)
+        return BNCRecycling(forward_kernel, executor=executor, iteration_selection=selection)
     else:
         raise ValueError(
             "Invalid recycling scheme, available recycling schemes are: "
@@ -227,6 +260,8 @@ class SamplerBase:
         num_iters: int,
         record_states: bool = False,
         verbose: bool = False,
+        *,
+        pareto_k: bool = False,
     ) -> tuple[SMCState, Statistics]:
         """Run the sampler.
 
@@ -237,6 +272,9 @@ class SamplerBase:
             record_states: Whether to store a copy of the state after every iteration on
                 ``stats.states``.
             verbose: Whether to show a progress bar.
+            pareto_k: Whether to record the Pareto k-hat of the importance weights at every
+                iteration on ``stats.pareto_k`` (see :mod:`pysmc.postprocessing.pareto`).
+                Under MPI this gathers every particle's log weight at every iteration.
 
         Returns:
             ``(state, stats)``: the final state and the statistics of the run. ``stats.states``
@@ -244,15 +282,20 @@ class SamplerBase:
         """
         check_num_particles(num_samples, self.executor, name="num_samples")
         check_num_iters(num_iters)
-        return self._run(num_samples, num_iters, record_states, verbose)
+        return self._run(num_samples, num_iters, record_states, verbose, pareto_k)
 
-    def _new_statistics(self, num_samples: int, num_iters: int) -> Statistics:
-        return SMCStatistics(num_samples, self.dim, self.executor)
+    def _new_statistics(self, num_samples: int, num_iters: int, pareto_k: bool) -> Statistics:
+        return SMCStatistics(num_samples, self.dim, self.executor, pareto_k=pareto_k)
 
     def _run(
-        self, num_samples: int, num_iters: int, record_states: bool, verbose: bool
+        self,
+        num_samples: int,
+        num_iters: int,
+        record_states: bool,
+        verbose: bool,
+        pareto_k: bool,
     ) -> tuple[SMCState, Statistics]:
-        smc_statistics = self._new_statistics(num_samples, num_iters)
+        smc_statistics = self._new_statistics(num_samples, num_iters, pareto_k)
         initial_state = self.initialiser.init(num_samples, num_iters)
         return self.engine.sample(initial_state, smc_statistics, num_iters, record_states, verbose)
 
@@ -344,10 +387,13 @@ class SMCSampler(SamplerBase):
 
             See :class:`~pysmc.proposal.UnadjustedHMCProposal` and
             :class:`~pysmc.proposal.UnadjustedNUTSProposal` for the details.
-        lkernel: ``"reverse_proposal"`` or ``"gaussian_approximation"`` (see
+        lkernel: ``"reverse_proposal"``, ``"gaussian_approximation"``,
+            ``"gaussian_approximation_loo"`` or ``"gaussian_mixture"`` (see
             :func:`create_lkernel`).
         recycling_scheme: ``"none"``, ``"ess"``, ``"cess"``, ``"nc"`` or ``"bnc"``
             (random walk only).
+        iteration_selection: ``"all"`` or ``"change_point"``: which iterations the recycling
+            scheme combines (see :func:`create_recycling`).
         executor: Executor to run on. Defaults to a single process.
         seed: Seed for the run (see :func:`set_seed`).
         initial_distribution: Distribution the initial particles are drawn from and
@@ -369,13 +415,16 @@ class SMCSampler(SamplerBase):
         *,
         initial_distribution=None,
         resampling_threshold: float = 0.5,
+        iteration_selection: str = "all",
     ) -> None:
         super().__init__(target, executor, seed)
         proposal_args = {**(proposal_args or {}), "rng": self.rng}
 
         self.forward_kernel = create_proposal(proposal, target, proposal_args)
-        self.lkernel = create_lkernel(lkernel, self.forward_kernel, self.executor)
-        self.recycling = create_recycling(recycling_scheme, self.executor, self.forward_kernel)
+        self.lkernel = create_lkernel(lkernel, self.forward_kernel, self.executor, self.rng)
+        self.recycling = create_recycling(
+            recycling_scheme, self.executor, self.forward_kernel, iteration_selection
+        )
         self.initialiser = GaussianInitialiser(
             target,
             initial_distribution,
@@ -406,9 +455,12 @@ class AdaptiveSMCSampler(SamplerBase):
 
     Args:
         target: Target distribution.
-        lkernel: ``"reverse_proposal"`` or ``"gaussian_approximation"`` (see
+        lkernel: ``"reverse_proposal"``, ``"gaussian_approximation"``,
+            ``"gaussian_approximation_loo"`` or ``"gaussian_mixture"`` (see
             :func:`create_lkernel`).
         recycling_scheme: ``"none"``, ``"ess"``, ``"cess"`` or ``"nc"``.
+        iteration_selection: ``"all"`` or ``"change_point"``: which iterations the recycling
+            scheme combines (see :func:`create_recycling`).
         executor: Executor to run on. Defaults to a single process.
         seed: Seed for the run (see :func:`set_seed`).
         initial_distribution: As for :class:`SMCSampler`. Defaults to N(0, I).
@@ -426,13 +478,16 @@ class AdaptiveSMCSampler(SamplerBase):
         *,
         initial_distribution=None,
         resampling_threshold: float = 0.5,
+        iteration_selection: str = "all",
     ) -> None:
         super().__init__(target, executor, seed)
 
         # The warm-up overwrites the default step size before it is used.
         self.forward_kernel = create_proposal("nuts", target, {"rng": self.rng})
-        self.lkernel = create_lkernel(lkernel, self.forward_kernel, self.executor)
-        self.recycling = create_recycling(recycling_scheme, self.executor, self.forward_kernel)
+        self.lkernel = create_lkernel(lkernel, self.forward_kernel, self.executor, self.rng)
+        self.recycling = create_recycling(
+            recycling_scheme, self.executor, self.forward_kernel, iteration_selection
+        )
         self.initialiser = GaussianInitialiser(
             target,
             initial_distribution,
@@ -460,9 +515,14 @@ class AdaptiveSMCSampler(SamplerBase):
         )
 
     def _run(
-        self, num_samples: int, num_iters: int, record_states: bool, verbose: bool
+        self,
+        num_samples: int,
+        num_iters: int,
+        record_states: bool,
+        verbose: bool,
+        pareto_k: bool,
     ) -> tuple[SMCState, SMCStatistics]:
-        smc_statistics = self._new_statistics(num_samples, num_iters)
+        smc_statistics = self._new_statistics(num_samples, num_iters, pareto_k)
         initial_state = self.initialiser.init(num_samples, num_iters)
 
         # Tune the step size and metric of the forward kernel in place
@@ -506,6 +566,8 @@ class TemperedSMCSampler(SamplerBase):
             :class:`~pysmc.proposal.NUTSProposal` for the details.
         tempering_scheme: ``"linear"`` or ``"adaptive"``.
         recycling_scheme: ``"none"``, ``"ess"``, ``"cess"`` or ``"nc"``.
+        iteration_selection: ``"all"`` or ``"change_point"``: which iterations the recycling
+            scheme combines (see :func:`create_recycling`).
         executor: Executor to run on. Defaults to a single process.
         seed: Seed for the run (see :func:`set_seed`).
         initial_distribution: Distribution the initial particles are drawn from and
@@ -573,6 +635,7 @@ class TemperedSMCSampler(SamplerBase):
         *,
         initial_distribution=None,
         resampling_threshold: float = 0.5,
+        iteration_selection: str = "all",
         adaptation: str | None = None,
         moves: int | str = 1,
         max_moves: int | None = None,
@@ -628,7 +691,9 @@ class TemperedSMCSampler(SamplerBase):
                 step_size_tuning=step_size_tuning,
             )
         self.tempering = create_tempering(tempering_scheme, self.executor, tempering_args)
-        self.recycling = create_recycling(recycling_scheme, self.executor)
+        self.recycling = create_recycling(
+            recycling_scheme, self.executor, iteration_selection=iteration_selection
+        )
         self.initialiser = TemperedInitialiser(
             target,
             initial_distribution,
@@ -649,5 +714,9 @@ class TemperedSMCSampler(SamplerBase):
         )
         self.lkernel = self.engine.lkernel
 
-    def _new_statistics(self, num_samples: int, num_iters: int) -> TemperedSMCStatistics:
-        return TemperedSMCStatistics(num_samples, num_iters, self.dim, self.executor)
+    def _new_statistics(
+        self, num_samples: int, num_iters: int, pareto_k: bool
+    ) -> TemperedSMCStatistics:
+        return TemperedSMCStatistics(
+            num_samples, num_iters, self.dim, self.executor, pareto_k=pareto_k
+        )

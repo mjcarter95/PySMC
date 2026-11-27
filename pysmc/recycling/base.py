@@ -15,16 +15,24 @@ class RecyclingBase:
     - with log constants (``log_constants = True``, e.g. NC and BNC, whose constants are log
       normalising-constant estimates), lambda_i = exp(c_i) / sum_j exp(c_j), computed stably.
 
-    Iterations whose constant is not finite get zero weight. If no iteration up to k has positive
-    weight, the recycled estimate at k is the estimate from iteration k alone.
+    Iterations whose constant is not finite get zero weight. With an ``iteration_selection``,
+    the iterations it leaves out of the first k + 1 also get zero weight in the estimate at k
+    (see :class:`~pysmc.recycling.selection.ChangePointSelection`). If no iteration up to k has
+    positive weight, the recycled estimate at k is the estimate from iteration k alone.
+
+    Args:
+        executor: Executor to run on. Defaults to a single process.
+        iteration_selection: Callable mapping the constants of iterations 0..k to a boolean
+            mask of the iterations to recycle, or None to recycle them all.
     """
 
     log_constants = False
 
-    def __init__(self, executor=None):
+    def __init__(self, executor=None, iteration_selection=None):
         if executor is None:
             executor = SequentialExecutor()
         self.executor = executor
+        self.iteration_selection = iteration_selection
 
     def calculate_constant(self, smc_state):
         """Set ``smc_state.recycling_constant`` for the current iteration."""
@@ -35,6 +43,8 @@ class RecyclingBase:
         """Recycling coefficients lambda_i for the iterations with the given constants."""
         constants = np.asarray(constants, dtype=float)
         finite = np.isfinite(constants)
+        if self.iteration_selection is not None:
+            finite &= np.asarray(self.iteration_selection(constants), dtype=bool)
         weights = np.zeros_like(constants)
         if self.log_constants:
             if finite.any():

@@ -33,10 +33,18 @@ from pysmc.initialise.tempered import TemperedInitialiser
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
 from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.lkernel.gaussian_lkernel import GaussianApproxLKernel
+from pysmc.lkernel.gaussian_lkernel_loo import GaussianApproxLOOLKernel
+from pysmc.lkernel.gaussian_mixture_lkernel import GaussianMixtureApproxLKernel
 from pysmc.proposal.hmc import HMCProposal, UnadjustedHMCProposal
 from pysmc.proposal.nuts import NUTSProposal, UnadjustedNUTSProposal
 from pysmc.proposal.rw import RWProposal, UnadjustedRWProposal
-from pysmc.recycling import BNCRecycling, ESSRecycling, NCRecycling, NoRecycling
+from pysmc.recycling import (
+    BNCRecycling,
+    ChangePointSelection,
+    ESSRecycling,
+    NCRecycling,
+    NoRecycling,
+)
 from pysmc.smc_sampler import SMCSampler, SMCStatistics
 from pysmc.tempered_smc_sampler import TemperedSMCSampler, TemperedSMCStatistics
 from pysmc.tempering import LinearTempering
@@ -119,14 +127,18 @@ class Case:
     num_particles: int
     num_iters: int
     num_replicates: int
-    # L-kernel for fixed-target runs without accept/reject: "forward" (reverse proposal) or
-    # "gaussian" (Gaussian approximation to the optimal L-kernel).
+    # L-kernel for fixed-target runs without accept/reject: "forward" (reverse proposal),
+    # "gaussian" (Gaussian approximation to the optimal L-kernel), "gaussian-loo" (its
+    # leave-one-out variant) or "gaussian-mixture" (a two-component mixture approximation).
     lkernel: str = "forward"
     # HMC/NUTS metric: "identity", or "diagonal" for inv_metric=INV_METRIC.
     metric: str = "identity"
     # Recycling scheme: "none", "ess", "nc" or "bnc". With recycling, the tests check the recycled
     # mean and variance estimates instead of the final iteration's.
     recycling: str = "none"
+    # Iterations to recycle: "all", or "change_point" to drop those before the recycling
+    # constants change level (ChangePointSelection).
+    iteration_selection: str = "all"
     # NUTS point selection: None for the proposal's default (uniform for UnadjustedNUTSProposal,
     # slice for NUTSProposal), or "uniform", "slice" or "multinomial".
     selection: str | None = None
@@ -151,6 +163,8 @@ class Case:
             suffix += f"-{self.metric}-metric"
         if self.recycling != "none":
             suffix += f"-{self.recycling}-recycling"
+        if self.iteration_selection != "all":
+            suffix += f"-{self.iteration_selection}"
         if self.selection is not None:
             suffix += f"-{self.selection}"
         if self.steps != "scalar":
@@ -207,9 +221,13 @@ def make_proposal(case, target, rng, num_particles=None):
 
 
 def make_recycling(case, proposal):
+    selection = ChangePointSelection() if case.iteration_selection == "change_point" else None
+    if case.recycling == "none":
+        return NoRecycling()
     if case.recycling == "bnc":
-        return BNCRecycling(proposal)
-    return {"none": NoRecycling, "ess": ESSRecycling, "nc": NCRecycling}[case.recycling]()
+        return BNCRecycling(proposal, iteration_selection=selection)
+    cls = {"ess": ESSRecycling, "nc": NCRecycling}[case.recycling]
+    return cls(iteration_selection=selection)
 
 
 def run_once(case, seed):
@@ -268,6 +286,10 @@ def run_once(case, seed):
             lkernel = AsymptoticLKernel()
         elif case.lkernel == "gaussian":
             lkernel = GaussianApproxLKernel()
+        elif case.lkernel == "gaussian-loo":
+            lkernel = GaussianApproxLOOLKernel()
+        elif case.lkernel == "gaussian-mixture":
+            lkernel = GaussianMixtureApproxLKernel(rng=rng)
         else:
             lkernel = ForwardLKernel(proposal)
         sampler = SMCSampler(target, proposal, lkernel, recycling=recycling, rng=rng)
@@ -333,6 +355,24 @@ FIXED_CASES = [
     Case("rw", False, False, 1000, 20, 40, lkernel="gaussian", recycling="nc"),
     Case("rw", False, False, 1000, 20, 40, lkernel="gaussian", recycling="bnc"),
     Case("hmc", False, False, 1000, 20, 40, recycling="nc"),
+    # Recycling only the iterations after the constants change level (none, from this start)
+    Case(
+        "rw",
+        False,
+        False,
+        1000,
+        20,
+        40,
+        lkernel="gaussian",
+        recycling="ess",
+        iteration_selection="change_point",
+    ),
+    Case("hmc", False, False, 1000, 20, 40, recycling="nc", iteration_selection="change_point"),
+    # Leave-one-out Gaussian L-kernel. RW needs more replicates to detect its smaller Z bias.
+    Case("rw", False, False, 1000, 20, 160, lkernel="gaussian-loo"),
+    Case("hmc", False, False, 1000, 20, 40, lkernel="gaussian-loo"),
+    # Gaussian-mixture L-kernel (two components, refitted by EM at every iteration)
+    Case("rw", False, False, 1000, 20, 40, lkernel="gaussian-mixture"),
     # HMC with jittered, and with per-particle, step sizes and numbers of steps.
     Case("hmc", False, False, 1000, 20, 40, steps="jitter"),
     Case("hmc", True, False, 1000, 20, 40, steps="jitter"),
@@ -350,6 +390,10 @@ FIXED_CASES = [
     # NUTS step-size jitter, where NUTS is a pi-invariant kernel
     Case("nuts", True, False, 400, 8, 20, steps="jitter"),
     Case("nuts", False, False, 400, 8, 20, lkernel="gaussian"),
+    Case("nuts", False, False, 400, 8, 20, lkernel="gaussian-loo"),
+    # At N = 400 the mixture overfits so badly that single runs are too heavy-tailed to test,
+    # and the variance is ~15% high (~6% at N = 1600, under 1% at 6400)
+    Case("nuts", False, False, 1600, 8, 20, lkernel="gaussian-mixture"),
     Case("nuts", False, False, 400, 8, 20, lkernel="gaussian", selection="slice"),
     Case("nuts", False, False, 400, 8, 20, lkernel="gaussian", selection="multinomial"),
 ]
@@ -435,6 +479,23 @@ GAUSSIAN_LKERNEL_NC = (
     "Z_hat / Z ~1.40 at N = 1000 and ~1.09 at N = 4000."
 )
 
+GAUSSIAN_LOO_LKERNEL_RW_NC = (
+    "Leaving each particle out of its own fit removes most of the Gaussian L-kernel's Z bias "
+    "(Z_hat / Z ~1.11 at N = 1000 and ~1.03 at N = 4000, against ~1.39 and ~1.09), but not "
+    "for RW: the RW L-kernel is over the old positions, which resampling duplicates, so a "
+    "particle's siblings, with the same old position, stay in its fit. Without resampling "
+    "Z_hat / Z is 1.005 +- 0.009, and the bias grows with how often the run resamples. HMC and "
+    "NUTS fit fresh momenta and pass."
+)
+
+GAUSSIAN_MIXTURE_LKERNEL_NC = (
+    "The mixture has about twice the Gaussian's parameters, refitted to the particles it "
+    "weights, so its in-sample bias in Z_hat is larger, and a component can collapse onto a "
+    "cluster of resampled particles: median log(Z_hat / Z) ~0.9 at N = 1000 for RW (0.12 at "
+    "N = 4000), and ~2.2 at N = 400 for NUTS (0.29 at 1600, 0.05 at 6400), with occasional "
+    "runs off by 10-30 nats."
+)
+
 KNOWN_FAILURES = {
     ("fixed-rw-no-ar", "variance"): RW_REVERSE_PROPOSAL,
     ("fixed-nuts-no-ar-slice", "variance"): NUTS_FORWARD_DENSITY,
@@ -457,6 +518,16 @@ KNOWN_FAILURES = {
         )
         for scheme in ("ess", "nc", "bnc")
     },
+    ("fixed-rw-no-ar-gaussian-lkernel-ess-recycling-change_point", "normalising_constant"): (
+        GAUSSIAN_LKERNEL_NC
+    ),
+    ("fixed-rw-no-ar-gaussian-loo-lkernel", "normalising_constant"): GAUSSIAN_LOO_LKERNEL_RW_NC,
+    ("fixed-rw-no-ar-gaussian-mixture-lkernel", "normalising_constant"): (
+        GAUSSIAN_MIXTURE_LKERNEL_NC
+    ),
+    ("fixed-nuts-no-ar-gaussian-mixture-lkernel", "normalising_constant"): (
+        GAUSSIAN_MIXTURE_LKERNEL_NC
+    ),
 }
 
 

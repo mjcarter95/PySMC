@@ -8,6 +8,7 @@ from pysmc.adaption.tempering import move_cost
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.importance_sampling import estimate_moments_tempered
 from pysmc.lkernel.asymptotic_lkernel import AsymptoticLKernel
+from pysmc.postprocessing.pareto import pareto_khat_of_state
 from pysmc.recycling import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.smc_sampler import mean_acceptance
@@ -18,9 +19,9 @@ from pysmc.weight_updater import WeightUpdater
 class TemperedSMCStatistics:
     """Per-iteration estimates and diagnostics of a tempered SMC run.
 
-    ``acceptance_rate``, ``resampled`` and ``states`` follow the same conventions as in
-    :class:`pysmc.smc_sampler.SMCStatistics`; ``acceptance_rate[k]`` is that of the last move of
-    iteration k.
+    ``acceptance_rate``, ``resampled``, ``pareto_k`` and ``states`` follow the same conventions
+    as in :class:`pysmc.smc_sampler.SMCStatistics`; ``acceptance_rate[k]`` is that of the last
+    move of iteration k.
 
     ``num_moves[k]`` is the number of moves at iteration k, ``max_moves_hit[k]`` whether
     adaptive moves stopped at their cap, and ``num_evaluations[k]`` the target evaluations
@@ -40,7 +41,7 @@ class TemperedSMCStatistics:
     False) without step-size tuning.
     """
 
-    def __init__(self, N, K, dim, executor):
+    def __init__(self, N, K, dim, executor, pareto_k=False):
         self.N = N
         self.K = K
         self.dim = dim
@@ -55,6 +56,8 @@ class TemperedSMCStatistics:
         self.phi = np.zeros(K)
         self.recycling_constants = np.zeros(K)
         self.acceptance_rate = np.zeros(K)
+        self.track_pareto_k = pareto_k
+        self.pareto_k = np.full(K, np.nan)
         self.num_moves = np.zeros(K, dtype=int)
         self.max_moves_hit = np.zeros(K, dtype=bool)
         self.num_evaluations = np.zeros(K, dtype=int)
@@ -77,6 +80,8 @@ class TemperedSMCStatistics:
         self.log_normalising_constant[k] = smc_state.log_normalising_constant
         self.acceptance_rate[k] = mean_acceptance(smc_state, self.executor)
         self.resampled[k] = smc_state.resampled
+        if self.track_pareto_k:
+            self.pareto_k[k] = pareto_khat_of_state(smc_state, self.executor)
 
     def update_moves(self, k, num_moves, num_evaluations, max_moves_hit=False, metric=None):
         """Record iteration k's moves, and its adapted metric if there is one."""

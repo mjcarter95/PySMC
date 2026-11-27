@@ -7,7 +7,7 @@ import pytest
 
 import pysmc
 from pysmc.importance_sampling import normalise_weights
-from pysmc.lkernel import GaussianApproxLKernel, gaussian_lkernel_loo
+from pysmc.lkernel import GaussianApproxLKernel, GaussianApproxLOOLKernel
 from pysmc.lkernel.gaussian_lkernel import RELATIVE_RIDGE, add_relative_ridge
 from pysmc.state import SMCState
 from pysmc.tempering import AdaptiveTempering
@@ -104,27 +104,18 @@ def test_no_finite_log_weight_raises():
         normalise_weights(np.array([-np.inf, np.nan]))
 
 
-# --- 3. Leave-one-out L-kernel log determinant ---------------------------------------------------
+# --- 3. Leave-one-out L-kernel scale equivariance --------------------------------------------
 
 
-class OneProcessComm:
-    rank = 0
-
-    def allgather(self, x):
-        return [x]
-
-
-def test_loo_l_kernel_raises_on_a_covariance_that_is_not_positive_definite(monkeypatch):
-    lkernel = gaussian_lkernel_loo.GaussianApproxLOOLKernel(
-        StandardNormal(), N, None, OneProcessComm()
-    )
-    state = moved_state()
-    values = lkernel.calculate_rw(state.positions_old, state.positions)
-    assert np.all(np.isfinite(values))
-
-    monkeypatch.setattr(gaussian_lkernel_loo.np.linalg, "slogdet", lambda cov: (-1.0, 0.5))
-    with pytest.raises(np.linalg.LinAlgError, match="not positive definite"):
-        lkernel.calculate_rw(state.positions_old, state.positions)
+@pytest.mark.parametrize("scale", [1e-4, 1e4])
+def test_loo_l_kernel_is_finite_and_scale_equivariant(scale):
+    # The leave-one-out covariance is a rank-1 downdate of a ridged, Cholesky-factored fit, so
+    # it stays positive definite and the density shifts by -dim log(scale) like the Gaussian's.
+    lkernel = GaussianApproxLOOLKernel()
+    unscaled = lkernel.calculate_rw(moved_state(1.0))
+    scaled = lkernel.calculate_rw(moved_state(scale))
+    assert np.all(np.isfinite(unscaled))
+    np.testing.assert_allclose(scaled, unscaled - DIM * np.log(scale), rtol=1e-6)
 
 
 # --- 4. Adaptive tempering's linearity check -----------------------------------------------------
