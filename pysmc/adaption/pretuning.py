@@ -11,11 +11,11 @@ values:
 
 1. **Trial range.** Trial step sizes are drawn from U(0, eps_max), and for HMC numbers of steps
    from U{1, ..., L_max}.
-2. **Fit.** A median regression through the origin, |log acceptance ratio| = a * eps^2, gives
-   eps* = sqrt(|log target| / a), the step size whose median trial move has the target acceptance
+2. **Fit.** A median regression through the origin, abs(log acceptance ratio) = a * eps^2, gives
+   eps* = sqrt(abs(log target) / a), the step size whose median trial move has the target acceptance
    probability (0.9 for HMC and NUTS, 0.234 for RW). The next trial range is
-   eps_max = max(eps*, the largest trial step size whose |log acceptance ratio| was below
-   |log target|), as in the code.
+   eps_max = max(eps*, the largest trial step size whose abs(log acceptance ratio) was below
+   abs(log target)), as in the code.
 3. **Choice.** Each particle's values for the real move are drawn from all N trial values, with
    probabilities proportional to their scores: the squared jump in units of the particles' spread
    times the acceptance probability, divided by the move's cost (Eq. 6).
@@ -25,7 +25,7 @@ values:
 From the paper's text: the HMC target (0.9) and the RW target (0.234; the code uses 0.3). From
 the code: the fit through the origin (the paper writes a0 + a1 eps^2), the trial range rule, the
 L_max rule and its start (25; the paper says 100), the initial trial range (0.1, or 0.01 above 70
-dimensions, for HMC; 1 for RW), and clipping |log acceptance ratio| at 1e6.
+dimensions, for HMC; 1 for RW), and clipping abs(log acceptance ratio) at 1e6.
 
 Ours: the NUTS version, which fits -log of NUTS's acceptance statistic (the HMC acceptance
 probability averaged over the trajectory), because the point NUTS selects is biased towards low
@@ -82,7 +82,7 @@ def weighted_median(values, weights):
 def fit_through_origin(x, y, weights):
     """Least-absolute-deviation fit of y = a * x through the origin, for x > 0.
 
-    Minimising sum_i w_i |y_i - a x_i| = sum_i (w_i x_i) |y_i / x_i - a| gives the weighted
+    Minimising sum_i w_i abs(y_i - a x_i) = sum_i (w_i x_i) abs(y_i / x_i - a) gives the weighted
     median of y_i / x_i with weights w_i x_i, so no regression package is needed.
     """
     x, y, weights = np.asarray(x, float), np.asarray(y, float), np.asarray(weights, float)
@@ -161,7 +161,7 @@ class PreTuning:
         raise_fraction: L_max rises when more than this fraction of the chosen numbers of steps
             equal the largest of them (default 0.1).
         lower_fraction: L_max falls when fewer than this fraction do (default 0.05).
-        log_ratio_clip: |log acceptance ratio| values are clipped at this before the fit
+        log_ratio_clip: abs(log acceptance ratio) values are clipped at this before the fit
             (default 1e6), so diverging trial moves can't dominate it.
         trial_max_tree_depth: NUTS only: a cap on the trial moves' tree depth (default None, no
             cap beyond the kernel's own). Trial step sizes near zero build deep trees, so the
@@ -181,7 +181,7 @@ class PreTuning:
             a fallback was used).
         last_trial: The latest trials over all processes, for diagnostics: ``step`` (trial step
             sizes or scales), ``num_steps`` (HMC, else None), ``response`` (the fit's clipped
-            |log acceptance ratio|, or -log of NUTS's acceptance statistic), ``weights`` (the
+            abs(log acceptance ratio), or -log of NUTS's acceptance statistic), ``weights`` (the
             particles' weights), ``score`` (scores times the particles' weights) and ``index``
             (each local particle's chosen trial).
     """
@@ -234,7 +234,7 @@ class PreTuning:
 
     @property
     def target_log_ratio(self):
-        """|log target_acceptance|, the fit's target value."""
+        """abs(log target_acceptance), the fit's target value."""
         return abs(np.log(self.target_acceptance))
 
     def tune(self, smc_state, forward_kernel):

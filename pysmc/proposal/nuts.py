@@ -95,8 +95,8 @@ class UniformSelection(SliceSelection):
 
     Its use is with an L-kernel. From any point of a trajectory exactly one sequence of
     directions of the same length rebuilds that trajectory (the reversibility NUTS relies on),
-    so the move from (x0, r0) to (x', r') has density N(r0; 0, M) 2^-J / |T| and the reverse
-    move N(r'; 0, M) 2^-J / |T|, for J doublings and |T| points. Leapfrog preserves volume, so
+    so the move from (x0, r0) to (x', r') has density N(r0; 0, M) 2^-J / abs(T) and the reverse
+    move N(r'; 0, M) 2^-J / abs(T), for J doublings and abs(T) points. Leapfrog preserves volume, so
     the forward L-kernel weight pi(x') N(-r'; 0, M) / (pi(x0) N(r0; 0, M)) is exact, as for
     unadjusted HMC. Slice or multinomial selection already accounts for the energy change, so
     with them this weight counts it twice.

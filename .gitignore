@@ -22,3 +22,6 @@ env
 # Submodules
 bridgestan
 papers/stan_test_suite
+# Sphinx docs build
+docs/_build
+docs/_autosummary
