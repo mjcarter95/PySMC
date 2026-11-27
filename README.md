@@ -54,6 +54,17 @@ Examples whose optional dependencies aren't installed are skipped. To run one ex
 - The [BridgeStan](https://github.com/roualdes/bridgestan) Pythonic interface to Stan must be installed in order to sample from Stan models.
 - MPI must be installed on your system to run in parallel. Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module. If this module is not installed, resampling will occur centrally on rank zero.
 
+## Documentation
+
+The `docs/` folder has guides on building models (custom Python and Stan), sampling with each interface and building a custom sampler from components, plus an API reference generated from the docstrings. To build them, run this from the repository root:
+
+```
+pip install --group docs
+sphinx-build -W docs docs/_build/html
+```
+
+Then open `docs/_build/html/index.html` in a browser. `pip install --group` needs pip 25.1 or later; with an older pip, run `pip install sphinx furo myst-parser` instead.
+
 ## Using PySMC
 
 A number of example problems are provided in the `examples` folder.
