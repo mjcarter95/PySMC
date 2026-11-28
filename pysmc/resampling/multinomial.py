@@ -3,6 +3,7 @@ import warnings
 import autograd.numpy as np
 
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.random import Site
 from pysmc.resampling.base import ResamplingBase, pack, unpack
 
 try:
@@ -23,7 +24,8 @@ except ImportError:
 class MultinomialResampling(ResamplingBase):
     """Multinomial resampling: N ancestors drawn independently in proportion to the weights.
 
-    On one process the ancestors are drawn with ``rng.choice``. Under MPI, with SMCComponents
+    Slot j's ancestor is drawn by the inverse CDF of the weights at a uniform keyed by j (see
+    :mod:`pysmc.random`). Under MPI, with SMCComponents
     installed, the number of copies of each particle is drawn in parallel and the particles are
     redistributed between processes (Varsi et al.); without it, the particles are gathered to
     rank 0, resampled there and scattered back. Under MPI all the per-particle arrays are stacked
@@ -31,25 +33,31 @@ class MultinomialResampling(ResamplingBase):
     """
 
     def _move(self, smc_state, fields):
+        # Every process moves to the next draw event, whichever path it takes
+        k = self.rng.advance()
         if isinstance(self.executor, SequentialExecutor):
-            return self._move_sequential(smc_state, fields)
+            return self._move_sequential(smc_state, fields, k)
         if smccomponents_available:
-            return self._move_distributed(smc_state, fields)
-        return self._move_gathered(smc_state, fields)
+            return self._move_distributed(smc_state, fields, k)
+        return self._move_gathered(smc_state, fields, k)
 
-    def _draw_ancestors(self, weights):
-        num_particles = len(weights)
-        indices = np.linspace(0, num_particles - 1, num_particles, dtype=int)
-        return self.rng.choice(indices, size=num_particles, replace=True, p=weights)
+    def _draw_ancestors(self, weights, k):
+        """Ancestor of every slot j: the inverse CDF of ``weights`` at slot j's uniform."""
+        cdf = np.cumsum(weights)
+        u = self.rng.uniform(np.arange(len(weights)), k, Site.RESAMPLE) * cdf[-1]
+        return np.minimum(np.searchsorted(cdf, u, side="right"), len(weights) - 1)
 
-    def _move_sequential(self, smc_state, fields):
-        ancestors = self._draw_ancestors(smc_state.normalised_weights)
+    def _move_sequential(self, smc_state, fields, k):
+        ancestors = self._draw_ancestors(smc_state.normalised_weights, k)
         return [f[ancestors] for f in fields]
 
-    def _move_distributed(self, smc_state, fields):
+    def _move_distributed(self, smc_state, fields, k):
         comm = self.executor.comm
         n_copies = get_ncopies(
-            smc_state.normalised_weights, smc_state.num_particles, comm, self.rng
+            smc_state.normalised_weights,
+            smc_state.num_particles,
+            comm,
+            _PopulationUniform(self.rng, k),
         )
         n_copies = check_stability(
             n_copies, smc_state.num_particles, smc_state.num_particles_local, comm
@@ -57,7 +65,7 @@ class MultinomialResampling(ResamplingBase):
         packed = pack(fields, smc_state.num_particles_local)
         return unpack(fixed_size_redistribution(packed, n_copies), fields)
 
-    def _move_gathered(self, smc_state, fields):
+    def _move_gathered(self, smc_state, fields, k):
         comm = self.executor.comm
         root = self.executor.rank == 0
         packed = pack(fields, smc_state.num_particles_local)
@@ -70,7 +78,18 @@ class MultinomialResampling(ResamplingBase):
         comm.Gather(weights, all_weights, root=0)
 
         if root:
-            all_packed = np.ascontiguousarray(all_packed[self._draw_ancestors(all_weights)])
+            all_packed = np.ascontiguousarray(all_packed[self._draw_ancestors(all_weights, k)])
         comm.Scatter(all_packed, packed, root=0)
 
         return unpack(packed, fields)
+
+
+class _PopulationUniform:
+    """The ``rng.uniform(0, 1)`` that SMCComponents' ``get_ncopies`` draws on rank 0, as the
+    event's population uniform, so it is the same on every process."""
+
+    def __init__(self, rand, k):
+        self.rand, self.k = rand, k
+
+    def uniform(self, low=0.0, high=1.0):
+        return low + (high - low) * float(self.rand.population_uniform(self.k, Site.RESAMPLE))

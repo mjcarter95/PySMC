@@ -11,6 +11,7 @@ from pysmc.proposal.utils import (
     hmc_log_acceptance_ratio,
     jitter_step_size,
 )
+from pysmc.random import Site, as_particle_random
 
 #: Default maximum tree depth, as in Stan: the trajectory doubles at most this many times, so it
 #: has at most ``2 ** MAX_TREE_DEPTH - 1`` leapfrog steps.
@@ -45,9 +46,9 @@ class SliceSelection:
     def __init__(self, divergence_threshold=100.0):
         self.divergence_threshold = check_divergence_threshold(divergence_threshold)
 
-    def reference(self, joint0, rng):
+    def reference(self, joint0, draws):
         """The log slice level, log u = joint0 - Exp(1), one value per particle."""
-        return joint0 - rng.exponential(1.0, size=joint0.shape)
+        return joint0 - draws.exponential(Site.NUTS_SLICE)
 
     def leaf(self, joint, reference):
         """Return (log_weight, diverged): 0 inside the slice and -inf outside it, and whether the
@@ -56,10 +57,10 @@ class SliceSelection:
         diverged = np.isnan(joint) | ((reference - self.divergence_threshold) >= joint)
         return log_weight, diverged
 
-    def take_subtree(self, log_w_subtree, log_w_tree, rng):
+    def take_subtree(self, log_w_subtree, log_w_tree, draws):
         """Biased progressive sampling: take the new subtree's point with probability
         min(1, W_subtree / W_tree), where W are the summed weights."""
-        return _take(rng, log_w_subtree, log_w_tree)
+        return _take(draws, log_w_subtree, log_w_tree)
 
 
 class MultinomialSelection(SliceSelection):
@@ -77,7 +78,7 @@ class MultinomialSelection(SliceSelection):
     def __init__(self, divergence_threshold=1000.0):
         super().__init__(divergence_threshold)
 
-    def reference(self, joint0, rng):
+    def reference(self, joint0, draws):
         """The joint log density at the start, joint0."""
         return joint0
 
@@ -113,7 +114,7 @@ class UniformSelection(SliceSelection):
     def __init__(self):
         self.divergence_threshold = np.inf
 
-    def reference(self, joint0, rng):
+    def reference(self, joint0, draws):
         """No reference: the weights don't depend on the start. Zeros, one per particle."""
         return np.zeros_like(joint0)
 
@@ -123,10 +124,10 @@ class UniformSelection(SliceSelection):
         bad = ~np.isfinite(joint)
         return np.where(bad, -np.inf, 0.0), bad
 
-    def take_subtree(self, log_w_subtree, log_w_tree, rng):
+    def take_subtree(self, log_w_subtree, log_w_tree, draws):
         """Uniform progressive sampling: take the new subtree's point with probability
         n_subtree / (n_tree + n_subtree)."""
-        return _take(rng, log_w_subtree, np.logaddexp(log_w_tree, log_w_subtree))
+        return _take(draws, log_w_subtree, np.logaddexp(log_w_tree, log_w_subtree))
 
 
 SELECTIONS = {
@@ -136,13 +137,21 @@ SELECTIONS = {
 }
 
 
+#: Largest supported ``max_tree_depth``: the leaves of the last subtree, up to 2 ** 16, key the
+#: random draws (see :mod:`pysmc.random`). A trajectory of 2 ** 17 leapfrog steps is far beyond use.
+LARGEST_TREE_DEPTH = 17
+
+
 def _check_max_tree_depth(max_tree_depth):
     if (
         isinstance(max_tree_depth, bool)
         or not isinstance(max_tree_depth, (int, np.integer))
-        or max_tree_depth < 1
+        or not 1 <= max_tree_depth <= LARGEST_TREE_DEPTH
     ):
-        raise ValueError(f"max_tree_depth must be a positive integer, got {max_tree_depth!r}.")
+        raise ValueError(
+            f"max_tree_depth must be an integer in [1, {LARGEST_TREE_DEPTH}], got "
+            f"{max_tree_depth!r}."
+        )
     return int(max_tree_depth)
 
 
@@ -170,12 +179,15 @@ def _make_selection(selection, default="slice"):
     return selection
 
 
-def _take(rng, log_weight, log_total):
+def _take(draws, log_weight, log_total):
     """Draw, per particle, whether to take a point with probability
-    min(1, exp(log_weight - log_total)); never when log_weight is -inf."""
+    min(1, exp(log_weight - log_total)); never when log_weight is -inf.
+
+    ``draws`` is bound to the particles, and to the tree depth (``sub``) and leaf (``step``)
+    the choice is made at."""
     with np.errstate(invalid="ignore"):
         prob = np.exp(np.minimum(0.0, log_weight - log_total))
-    return (log_weight > -np.inf) & (rng.uniform(size=log_weight.shape) < prob)
+    return (log_weight > -np.inf) & (draws.uniform(Site.NUTS_SELECT) < prob)
 
 
 class UnadjustedNUTSProposal(ProposalBase):
@@ -226,7 +238,8 @@ class UnadjustedNUTSProposal(ProposalBase):
             an auxiliary variable with the same distribution in the forward and reverse moves,
             so its density cancels: with uniform selection the forward L-kernel weight stays
             exact, and with slice or multinomial selection the move stays pi-invariant.
-        rng: Random number generator.
+        rng: Keyed random numbers: a :class:`~pysmc.random.ParticleRandom`, or a seed or
+            Generator for one.
 
     Attributes:
         inv_metric: Diagonal of M^-1. Change it with :meth:`set_metric`.
@@ -280,8 +293,6 @@ class UnadjustedNUTSProposal(ProposalBase):
         rng=None,
     ):
         require_gradients(target, type(self).__name__)
-        if rng is None:
-            rng = np.random.default_rng()
         self.target = target
         self.step_size = step_size
         self.selection = _make_selection(selection, self.default_selection)
@@ -294,15 +305,16 @@ class UnadjustedNUTSProposal(ProposalBase):
         self.last_trajectory_steps = None
         self.last_log_acceptance_ratio = None
         self.last_divergent = None
-        self.rng = rng
+        self.rng = as_particle_random(rng)
         self.integrator = LeapfrogIntegrator(target)
         self.set_metric(np.ones(target.dim) if inv_metric is None else inv_metric)
 
     def propose(self, smc_state):
         num = smc_state.num_particles_local
-        smc_state.momenta = draw_rows(self.momentum_proposal, num, self.target.dim, self.rng)
+        draws = self.rng.draws(smc_state.particle_ids)
+        smc_state.momenta = draw_rows(self.momentum_proposal, draws, Site.MOMENTUM, self.target.dim)
         step_size = np.broadcast_to(np.asarray(self.step_size, dtype=float), (num,))
-        step_size = jitter_step_size(step_size, self.step_size_jitter, self.rng)
+        step_size = jitter_step_size(step_size, self.step_size_jitter, draws)
         self.last_step_size = step_size
 
         # The state holds the log densities and gradients at the current temperature (see
@@ -316,6 +328,7 @@ class UnadjustedNUTSProposal(ProposalBase):
             smc_state.phi,
             log_pdf0=np.asarray(smc_state.log_pdfs, dtype=float),
             step_size=step_size,
+            draws=draws,
         )
 
         smc_state.update_samples(x_prime, r_prime, log_pdfs=log_pdfs, log_pdf_grads=grads)
@@ -328,7 +341,9 @@ class UnadjustedNUTSProposal(ProposalBase):
 
         return smc_state
 
-    def sample_trajectories(self, x0, r0, grad0, phi=1.0, log_pdf0=None, step_size=None):
+    def sample_trajectories(
+        self, x0, r0, grad0, phi=1.0, log_pdf0=None, step_size=None, draws=None
+    ):
         """Run one NUTS move for every particle, in lockstep.
 
         Args:
@@ -339,6 +354,10 @@ class UnadjustedNUTSProposal(ProposalBase):
             log_pdf0: Log densities at ``x0``, shape (N,). Evaluated if not given.
             step_size: Step size of each particle, shape (N,), or a scalar. Defaults to the
                 proposal's ``step_size`` (without jitter).
+            draws: The move's :class:`~pysmc.random.Draws` for the N particles. Defaults to
+                the next draw event, for particle ids 0 .. N - 1. Each particle's direction and
+                selection draws are keyed by its tree depth and leaf, so they don't depend on
+                which other trajectories are still running.
 
         Returns:
             (x, r, acceptance, depth, log_pdf, grad): the selected positions and momenta; the
@@ -355,11 +374,13 @@ class UnadjustedNUTSProposal(ProposalBase):
             step_size = self.step_size
         step = np.broadcast_to(np.asarray(step_size, dtype=float), (num,))
         inv = self.inv_metric
+        if draws is None:
+            draws = self.rng.draws(np.arange(num))
 
         if log_pdf0 is None:
             log_pdf0 = self._logpdf(x0, phi)
         joint0 = self._joint(log_pdf0, r0)
-        reference = self.selection.reference(joint0, self.rng)
+        reference = self.selection.reference(joint0, draws)
 
         # Both ends of every trajectory, and the point selected so far
         x_minus, r_minus, g_minus = x0.copy(), r0.copy(), np.array(grad0, dtype=float)
@@ -381,7 +402,8 @@ class UnadjustedNUTSProposal(ProposalBase):
                 break
 
             # Extend each trajectory backwards (-1) or forwards (+1) by 2 ** tree_depth steps
-            direction = np.where(self.rng.uniform(size=idx.size) < 0.5, 1, -1)
+            level = draws[idx].at(sub=tree_depth, step=0)
+            direction = np.where(level.uniform(Site.NUTS_DIRECTION) < 0.5, 1, -1)
             back = direction == -1
             col = back[:, None]
             sub = self._build_subtree(
@@ -393,6 +415,7 @@ class UnadjustedNUTSProposal(ProposalBase):
                 reference[idx],
                 joint0[idx],
                 phi,
+                level,
             )
             sum_accept[idx] += sub["sum_accept"]
             num_steps[idx] += sub["num_steps"]
@@ -417,7 +440,7 @@ class UnadjustedNUTSProposal(ProposalBase):
 
             # Progressive sampling between the trajectory so far and a valid subtree (biased for
             # slice and multinomial selection, uniform for uniform selection)
-            take = valid & self.selection.take_subtree(sub["log_w"], log_w[idx], self.rng)
+            take = valid & self.selection.take_subtree(sub["log_w"], log_w[idx], level)
             for sel, key in (
                 (x_sel, "x_sel"),
                 (r_sel, "r_sel"),
@@ -445,7 +468,7 @@ class UnadjustedNUTSProposal(ProposalBase):
         self.last_divergent = divergent
         return x_sel, r_sel, acceptance, depth, lp_sel, g_sel
 
-    def _build_subtree(self, x, r, g, signed_step, tree_depth, reference, joint0, phi):
+    def _build_subtree(self, x, r, g, signed_step, tree_depth, reference, joint0, phi, draws):
         """Take 2 ** tree_depth leapfrog steps from (x, r, g) for a batch of particles.
 
         This is Stan's recursive ``build_tree`` unrolled into a loop over the leaves. A subtree
@@ -454,6 +477,9 @@ class UnadjustedNUTSProposal(ProposalBase):
         whole block, or across the join of its two halves (each half extended by the nearest
         point of the other). The point is drawn in proportion to the selection rule's weights by
         reservoir sampling, which has the distribution of the recursion's merges.
+
+        The reservoir draw at leaf j (j >= 1) is keyed by ``step = j`` of ``draws``, which is
+        bound to the batch and the tree depth.
 
         Returns:
             A dict with the last point reached (``x``, ``r``, ``g``), the momentum at the first
@@ -508,7 +534,7 @@ class UnadjustedNUTSProposal(ProposalBase):
             if leaf == 0:
                 replace = np.ones(a.size, dtype=bool)
             else:
-                replace = _take(self.rng, log_w_leaf, log_w[a])
+                replace = _take(draws[a].at(step=leaf), log_w_leaf, log_w[a])
             for sel, new in ((x_sel, x_a), (r_sel, r_a), (lp_sel, lp_a), (g_sel, g_a)):
                 sel[a[replace]] = new[replace]
 

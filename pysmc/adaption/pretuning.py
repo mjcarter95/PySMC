@@ -43,6 +43,7 @@ from pysmc.executor.sequential import SequentialExecutor
 from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.nuts import UnadjustedNUTSProposal
 from pysmc.proposal.rw import UnadjustedRWProposal
+from pysmc.random import Site, as_particle_random
 
 #: Target acceptance probability of the median trial move, by proposal kind.
 DEFAULT_TARGET_ACCEPTANCE = {"rw": 0.234, "hmc": 0.9, "nuts": 0.9}
@@ -82,19 +83,25 @@ def fit_through_origin(x, y, weights):
     return weighted_median(y / x, weights * x)
 
 
-def draw_from_scores(scores, num, rng):
-    """Indices of ``num`` draws from ``range(len(scores))``, with probabilities proportional to
-    ``scores``, or uniform over all of them if no score is positive.
+def draw_from_scores(scores, draws, site):
+    """One draw per particle of ``draws`` from ``range(len(scores))``, with probabilities
+    proportional to ``scores``, or uniform over all of them if no score is positive.
+
+    ``scores`` must be the same array on every process (e.g. gathered in rank order), so each
+    particle's draw, by the inverse CDF of its own uniform at ``site``, doesn't depend on the
+    process.
 
     Returns:
         ``(index, uniform)``: the indices, and whether the draws were uniform because no score
         was positive.
     """
     scores = np.asarray(scores, dtype=float)
-    total = np.sum(scores)
+    cdf = np.cumsum(scores)
+    total = cdf[-1] if cdf.size else 0.0
     if not total > 0:
-        return rng.integers(0, scores.size, size=num), True
-    return rng.choice(scores.size, size=num, p=scores / total), False
+        return draws.integers(site, 0, scores.size), True
+    index = np.searchsorted(cdf, draws.uniform(site) * total, side="right")
+    return np.minimum(index, scores.size - 1), False
 
 
 def update_max_num_steps(chosen, current, change, raise_fraction, lower_fraction):
@@ -144,7 +151,8 @@ class PreTuning:
         kind: ``"rw"``, ``"hmc"`` or ``"nuts"`` (see :func:`proposal_kind`).
         dim: Dimension of the target.
         executor: Executor the sampler runs on. Defaults to a single process.
-        rng: Random number generator for the trial values and the draws.
+        rng: Keyed random numbers (a :class:`~pysmc.random.ParticleRandom`, or a seed or
+            Generator for one) for the trial values and the draws.
         target_acceptance: Acceptance probability of the median trial move. Defaults to 0.234
             for RW and 0.9 for HMC and NUTS.
         initial_trial_max: First upper end of the trial range (eps_max, or the RW s_max).
@@ -199,15 +207,13 @@ class PreTuning:
             raise ValueError(f"kind must be 'rw', 'hmc' or 'nuts', got {kind!r}.")
         if executor is None:
             executor = SequentialExecutor()
-        if rng is None:
-            rng = np.random.default_rng()
         if target_acceptance is None:
             target_acceptance = DEFAULT_TARGET_ACCEPTANCE[kind]
         if initial_trial_max is None:
             initial_trial_max = 1.0 if kind == "rw" else (0.1 if dim <= 70 else 0.01)
         self.kind = kind
         self.executor = executor
-        self.rng = rng
+        self.rng = as_particle_random(rng)
         self.target_acceptance = _check_target(target_acceptance)
         self.trial_max = _check_positive_float(initial_trial_max, "initial_trial_max")
         self.max_num_steps = _check_positive_int(max_num_steps, "max_num_steps")
@@ -233,14 +239,16 @@ class PreTuning:
     def tune(self, smc_state, forward_kernel):
         """Run the trial moves and set ``forward_kernel``'s per-particle values for the move."""
         executor = self.executor
-        num = smc_state.num_particles_local
         weights = np.asarray(smc_state.normalised_weights, dtype=float)
         trial_max, max_num_steps = self.trial_max, self.max_num_steps
 
         # 1. Trial values: step sizes in (0, trial_max], numbers of steps in {1, ..., L_max}
-        step = trial_max * (1.0 - self.rng.uniform(size=num))
+        draws = self.rng.draws(smc_state.particle_ids)
+        step = trial_max * draws.uniform(Site.PRETUNE_STEP)
         num_steps = (
-            self.rng.integers(1, max_num_steps + 1, size=num) if self.kind == "hmc" else None
+            draws.integers(Site.PRETUNE_NUM_STEPS, 1, max_num_steps + 1)
+            if self.kind == "hmc"
+            else None
         )
         self._set(forward_kernel, step, num_steps)
         self._trial_moves(smc_state, forward_kernel)
@@ -296,7 +304,7 @@ class PreTuning:
         # 3. Each particle's values for the move, drawn from all N trials in proportion to their
         # scores (and the particles' weights)
         all_score = gather_all(score * weights, executor)
-        index, uniform = draw_from_scores(all_score, num, self.rng)
+        index, uniform = draw_from_scores(all_score, draws, Site.PRETUNE_POOL)
         fallback = fallback or uniform
         chosen_step = all_step[index]
         all_num_steps = gather_all(num_steps, executor) if self.kind == "hmc" else None

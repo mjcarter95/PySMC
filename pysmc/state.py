@@ -295,6 +295,17 @@ class SMCState:
             value = value.astype(field.dtype)
         return value
 
+    @property
+    def particle_ids(self):
+        """Global ids of this process's particles: their slots ``rank * N_local + i``.
+
+        Every process holds an equal, contiguous block of slots, and resampling refills the
+        slots in place, so a slot's id never changes. Random draws are keyed by these ids (see
+        :mod:`pysmc.random`), which keeps them independent of the number of processes.
+        """
+        n = self.num_particles_local
+        return self.executor.rank * n + np.arange(n)
+
     def resampled_fields(self):
         """Names of the fields that resampling moves with the particles."""
         return [name for name, field in self._fields.items() if field.resample]

@@ -29,6 +29,7 @@ from pysmc.proposal.nuts import (
     UnadjustedNUTSProposal,
     UniformSelection,
 )
+from pysmc.random import ParticleRandom
 
 DIM = 3
 NUM_PARTICLES = 200
@@ -62,6 +63,21 @@ class ConstantRNG:
 
     def exponential(self, scale=1.0, size=None):
         return scale * self.e if size is None else np.full(size, scale * self.e)
+
+
+class ConstantParticleRandom(ParticleRandom):
+    """Keyed random numbers whose every uniform draw is ``u`` and exponential draw ``e``, so the
+    proposal makes the same choices as the reference driven by :class:`ConstantRNG`."""
+
+    def __init__(self, u, e=0.7):
+        super().__init__(0)
+        self.u, self.e = u, e
+
+    def uniform(self, ids, k, site, sub=0, size=(), step=0):
+        return np.full((len(ids), *np.atleast_1d(size).astype(int)), self.u)
+
+    def exponential(self, ids, k, site, sub=0, size=(), step=0):
+        return np.full((len(ids), *np.atleast_1d(size).astype(int)), self.e)
 
 
 def stan_nuts(
@@ -224,7 +240,7 @@ def test_lockstep_matches_stan(selection, u, step_size, metric, max_depth):
         inv_metric=inv_metric,
         selection=selection,
         max_tree_depth=max_depth,
-        rng=ConstantRNG(u),
+        rng=ConstantParticleRandom(u),
     )
     x, r, acceptance, depth = nuts.sample_trajectories(x0, r0, grad0)[:4]
 
@@ -269,10 +285,11 @@ def test_uniform_progressive_sampling_is_in_proportion_to_the_numbers_of_points(
     """Taking a subtree of 4 points over a trajectory of 4 has probability 1/2 (biased
     progressive sampling would take it with probability 1)."""
     rule = UniformSelection()
-    rng = np.random.default_rng(0)
-    take = rule.take_subtree(np.full(200_000, np.log(4.0)), np.full(200_000, np.log(4.0)), rng)
+    draws = ParticleRandom(0).draws(np.arange(200_000))
+    take = rule.take_subtree(np.full(200_000, np.log(4.0)), np.full(200_000, np.log(4.0)), draws)
     assert abs(take.mean() - 0.5) < 0.005
-    take = rule.take_subtree(np.full(200_000, np.log(1.0)), np.full(200_000, np.log(3.0)), rng)
+    draws = ParticleRandom(0).draws(np.arange(200_000))
+    take = rule.take_subtree(np.full(200_000, np.log(1.0)), np.full(200_000, np.log(3.0)), draws)
     assert abs(take.mean() - 0.25) < 0.005
 
 
@@ -304,7 +321,9 @@ def test_cases_cover_early_stops_and_long_trajectories():
     grad0 = target.logpdfgrad(x0)
     depths = {}
     for step in (0.05, 1.5):
-        nuts = UnadjustedNUTSProposal(target, step, selection="slice", rng=ConstantRNG(0.0))
+        nuts = UnadjustedNUTSProposal(
+            target, step, selection="slice", rng=ConstantParticleRandom(0.0)
+        )
         depths[step] = nuts.sample_trajectories(x0, r0, grad0)[3]
     assert depths[0.05].max() >= 5
     assert depths[1.5].min() == 0  # diverged on the first step: no valid doubling

@@ -411,7 +411,8 @@ TEMPERED_CASES = [
     Case("rw", True, True, 2000, 10, 40, adaptation="metric", moves="adaptive"),
     Case("hmc", True, True, 4000, 20, 40, adaptation="metric"),
     Case("hmc", True, True, 2000, 10, 40, adaptation="metric", moves="adaptive"),
-    Case("nuts", True, True, 300, 8, 24, adaptation="metric"),
+    # 32 replicates: at 24 the mean's power check sits at its limit (0.034-0.058)
+    Case("nuts", True, True, 300, 8, 32, adaptation="metric"),
     Case("nuts", True, True, 300, 8, 32, adaptation="metric", moves="adaptive"),
     # Step sizes (RW scales, HMC numbers of steps) chosen by pre-tuning, with one move and with
     # adaptive moves per temperature
@@ -452,6 +453,25 @@ NUTS_MULTINOMIAL_FORWARD_DENSITY = (
     "Multinomial NUTS selects x' in proportion to exp(joint), so like slice NUTS it has already "
     "accounted for the energy change, and dividing by N(r0) accounts for it again. With the "
     "forward L-kernel the mean and Z_hat pass; the variance is 13-16% low (t = 9-10 at step 0.5)."
+)
+
+NUTS_FORWARD_DENSITY_NC = (
+    "The same double count (see NUTS_FORWARD_DENSITY) biases Z_hat by ~9% for slice and "
+    "multinomial selection: over 12 sets of 20 replicates, t = 2.6-6.6, above 4 in 4 of them, "
+    "before and after the keyed random numbers. Not strict: whether a seed passes is luck."
+)
+
+NUTS_GAUSSIAN_MIXTURE_LKERNEL_VARIANCE = (
+    "At N = 1600 the mixture's in-sample fit leaves the variance a few per cent high (see the "
+    "case's comment): over 12 sets of 20 replicates, t = 2.3-5.6, above 4 in 7 of them, before "
+    "and after the keyed random numbers. Not strict: whether a seed passes is luck."
+)
+
+RW_GAUSSIAN_MIXTURE_LKERNEL_MEAN = (
+    "An occasional run whose mixture collapses onto a cluster of resampled particles has a "
+    "mean far off, so the replicate spread is heavy-tailed: the smallest detectable bias over "
+    "12 sets of 40 replicates is 0.02-0.03, or 0.08-0.13 when a set holds such a run, before "
+    "and after the keyed random numbers. Not strict: whether a seed has one is luck."
 )
 
 NUTS_GAUSSIAN_LKERNEL_VARIANCE = (
@@ -530,12 +550,25 @@ KNOWN_FAILURES = {
     ),
 }
 
+#: Known failures that a seed passes or fails by luck: marked xfail, but not strict.
+MARGINAL_FAILURES = {
+    ("fixed-nuts-no-ar-slice", "normalising_constant"): NUTS_FORWARD_DENSITY_NC,
+    ("fixed-nuts-no-ar-multinomial", "normalising_constant"): NUTS_FORWARD_DENSITY_NC,
+    ("fixed-nuts-no-ar-gaussian-mixture-lkernel", "variance"): (
+        NUTS_GAUSSIAN_MIXTURE_LKERNEL_VARIANCE
+    ),
+    ("fixed-rw-no-ar-gaussian-mixture-lkernel", "mean"): RW_GAUSSIAN_MIXTURE_LKERNEL_MEAN,
+}
+
 
 def cases_for(quantity):
     params = []
     for case in CASES:
         reason = KNOWN_FAILURES.get((case.id, quantity))
         marks = [pytest.mark.xfail(strict=True, reason=reason)] if reason else []
+        marginal = MARGINAL_FAILURES.get((case.id, quantity))
+        if marginal:
+            marks.append(pytest.mark.xfail(strict=False, reason=marginal))
         params.append(pytest.param(case, id=case.id, marks=marks))
     return params
 

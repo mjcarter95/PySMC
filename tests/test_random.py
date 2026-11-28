@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from pysmc.random import POPULATION_ID, ParticleRandom, Site, philox4x32
+from pysmc.random import FIRST_USER_SITE, POPULATION_ID, ParticleRandom, Site, philox4x32
 
 # Known-answer vectors of Philox4x32-10, from the Random123 distribution (kat_vectors).
 KNOWN_ANSWERS = [
@@ -183,7 +183,7 @@ def test_population_draws_are_the_reserved_id():
 def test_sites_are_unique_and_fit_in_16_bits():
     values = [s.value for s in Site]
     assert len(set(values)) == len(values)
-    assert all(0 <= v < 2**16 for v in values)
+    assert all(0 <= v < FIRST_USER_SITE for v in values)
 
 
 def test_generator_is_keyed():

@@ -6,6 +6,7 @@ import pytest
 from pysmc import MCMCSampler, TemperedSMCSampler
 from pysmc.proposal.hmc import UnadjustedHMCProposal
 from pysmc.proposal.utils import hmc_accept_reject, rw_accept_reject
+from pysmc.random import ParticleRandom, Site
 from pysmc.state import SMCState
 
 DIM = 2
@@ -52,13 +53,14 @@ def test_accept_reject_uses_the_current_temperature_at_both_ends(accept_reject):
     log_ratio = target.logpdf(state.positions, phi=phi) - target.logpdf(
         state.positions_old, phi=phi
     )
+    draws = ParticleRandom(1).draws(state.particle_ids)
     if accept_reject == "rw":
-        accepted = rw_accept_reject(state, 0.0, 0.0, rng=np.random.default_rng(1))
+        accepted = rw_accept_reject(state, 0.0, 0.0, draws)
     else:
         log_ratio += kinetic(state.momenta_old) - kinetic(state.momenta)
-        accepted = hmc_accept_reject(state, rng=np.random.default_rng(1))
+        accepted = hmc_accept_reject(state, draws)
 
-    uniforms = np.random.default_rng(1).uniform(size=state.num_particles_local)
+    uniforms = draws.uniform(Site.ACCEPT)
     np.testing.assert_array_equal(accepted, np.log(uniforms) < log_ratio)
 
 
@@ -131,7 +133,7 @@ class FixedMomentum:
     def __init__(self, momenta):
         self.momenta = momenta
 
-    def rvs(self, size, random_state=None):
+    def from_normal(self, z):
         return self.momenta.copy()
 
 

@@ -34,11 +34,11 @@ every particle, the pool does not need to follow the particles when they are res
 """
 
 import autograd.numpy as np
-from scipy.stats import truncnorm
 
 from pysmc.adaption.pretuning import draw_from_scores
 from pysmc.executor.base import gather_all
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.random import Site, as_particle_random
 
 
 def _check_positive_float(value, name):
@@ -53,17 +53,20 @@ def _check_positive_int(value, name):
     return int(value)
 
 
-def perturb_positive(values, sd, rng):
-    """``values`` plus normal noise with standard deviation ``sd``, truncated to (0, inf)."""
+def perturb_positive(values, sd, draws):
+    """``values`` plus normal noise with standard deviation ``sd``, truncated to (0, inf); one
+    per particle of ``draws``."""
     values = np.asarray(values, dtype=float)
-    lower = (0.0 - values) / sd  # truncnorm's standardised lower bound
-    return truncnorm.rvs(lower, np.inf, loc=values, scale=sd, random_state=rng)
+    draw = draws.truncated_normal(Site.FT_STEP_PERTURB, values, sd, 0.0)
+    # The inverse CDF can round to the bound itself; keep the values positive.
+    return np.where(draw > 0, draw, np.nextafter(0.0, 1.0))
 
 
-def perturb_num_steps(num_steps, low, high, rng):
-    """``num_steps`` moved by -1, 0 or +1 with probability 1/3 each, kept within [low, high]."""
+def perturb_num_steps(num_steps, low, high, draws):
+    """``num_steps`` moved by -1, 0 or +1 with probability 1/3 each, kept within [low, high];
+    one per particle of ``draws``."""
     num_steps = np.asarray(num_steps, dtype=int)
-    return np.clip(num_steps + rng.integers(-1, 2, size=num_steps.shape), low, high)
+    return np.clip(num_steps + draws.integers(Site.FT_NUM_STEPS_PERTURB, -1, 2), low, high)
 
 
 class FTTuning:
@@ -78,7 +81,8 @@ class FTTuning:
             :func:`pysmc.adaption.pretuning.proposal_kind`).
         dim: Dimension of the target.
         executor: Executor the sampler runs on. Defaults to a single process.
-        rng: Random number generator for the initial values, draws and perturbations.
+        rng: Keyed random numbers (a :class:`~pysmc.random.ParticleRandom`, or a seed or
+            Generator for one) for the initial values, draws and perturbations.
         initial_max: Upper end of the initial step sizes (or RW scales), drawn from
             U(0, initial_max). Defaults to 1 for RW, and for HMC and NUTS to 0.1, or 0.01
             above 70 dimensions.
@@ -118,13 +122,11 @@ class FTTuning:
             raise ValueError(f"kind must be 'rw', 'hmc' or 'nuts', got {kind!r}.")
         if executor is None:
             executor = SequentialExecutor()
-        if rng is None:
-            rng = np.random.default_rng()
         if initial_max is None:
             initial_max = 1.0 if kind == "rw" else (0.1 if dim <= 70 else 0.01)
         self.kind = kind
         self.executor = executor
-        self.rng = rng
+        self.rng = as_particle_random(rng)
         self.initial_max = _check_positive_float(initial_max, "initial_max")
         self.step_size_sd = _check_positive_float(step_size_sd, "step_size_sd")
         self.min_num_steps = _check_positive_int(min_num_steps, "min_num_steps")
@@ -141,27 +143,29 @@ class FTTuning:
 
     def tune(self, smc_state, forward_kernel):
         """Set the forward kernel's per-particle values for this temperature's moves."""
-        num = smc_state.num_particles_local
         fallback = False
         mean_score = np.nan
         self.last_index = None
+        draws = self.rng.draws(smc_state.particle_ids)
         if self.pool is None:
             # First temperature: nothing scored yet, so draw from the initial distribution
-            step = self.initial_max * (1.0 - self.rng.uniform(size=num))  # in (0, initial_max]
+            step = self.initial_max * draws.uniform(Site.FT_INIT_STEP)  # in (0, initial_max)
             num_steps = (
-                self.rng.integers(self.min_num_steps, self.initial_num_steps + 1, size=num)
+                draws.integers(
+                    Site.FT_INIT_NUM_STEPS, self.min_num_steps, self.initial_num_steps + 1
+                )
                 if self.kind == "hmc"
                 else None
             )
         else:
             # Resample from the scored pool, then perturb
-            index, fallback = draw_from_scores(self.pool["score"], num, self.rng)
+            index, fallback = draw_from_scores(self.pool["score"], draws, Site.FT_POOL)
             self.last_index = index
-            step = perturb_positive(self.pool["step"][index], self.step_size_sd, self.rng)
+            step = perturb_positive(self.pool["step"][index], self.step_size_sd, draws)
             num_steps = None
             if self.kind == "hmc":
                 num_steps = perturb_num_steps(
-                    self.pool["num_steps"][index], self.min_num_steps, self.max_num_steps, self.rng
+                    self.pool["num_steps"][index], self.min_num_steps, self.max_num_steps, draws
                 )
             mean_score = self.pool["mean_score"]
 

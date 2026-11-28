@@ -3,6 +3,7 @@ from tqdm import tqdm
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.proposal.utils import count_divergent, draw_rows
+from pysmc.random import Site, as_particle_random
 from pysmc.recycling import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
 from pysmc.state import Field
@@ -20,13 +21,11 @@ class StepSizeAdaption:
     ):
         if executor is None:
             executor = SequentialExecutor()
-        if rng is None:
-            rng = np.random.default_rng()
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
         self.executor = executor
-        self.rng = rng
+        self.rng = as_particle_random(rng)
 
         # Adaption parameters
         self.t0 = 10
@@ -35,18 +34,28 @@ class StepSizeAdaption:
 
     def find_reasonable_epsilon(self, smc_state):
         step_size = np.ones(smc_state.num_particles_local)
+        draws = self.rng.draws(smc_state.particle_ids)
 
         for i in range(smc_state.num_particles_local):
             epsilon = 1.0
+            # Each trial step draws a fresh momentum, keyed by the particle and the trial number
+            particle = draws[i : i + 1]
+            trial = 0
 
             # Double the step size while the energy error is small, or halve it while it is
             # large, until the acceptance probability crosses 1/2.
-            delta_H = self.CheckEpsilon(smc_state.positions[i], smc_state.log_pdf_grads[i], epsilon)
+            delta_H = self.CheckEpsilon(
+                smc_state.positions[i], smc_state.log_pdf_grads[i], epsilon, particle.at(step=trial)
+            )
             direction = 1 if delta_H > np.log(0.5) else -1
 
             while True:
+                trial += 1
                 delta_H = self.CheckEpsilon(
-                    smc_state.positions[i], smc_state.log_pdf_grads[i], epsilon
+                    smc_state.positions[i],
+                    smc_state.log_pdf_grads[i],
+                    epsilon,
+                    particle.at(step=trial),
                 )
 
                 if np.isnan(delta_H):
@@ -64,16 +73,20 @@ class StepSizeAdaption:
 
         self.forward_kernel.set_step_size(step_size)
 
-    def CheckEpsilon(self, x, grad_x, epsilon):
+    def CheckEpsilon(self, x, grad_x, epsilon, draws=None):
         """Energy change ``H(x', r') - H(x, r)`` of one leapfrog step from ``x``, as a float.
 
         ``x`` and ``grad_x`` are one particle's position and gradient, of shape ``(dim,)``.
+        The momentum comes from ``draws``, bound to that particle (by default, the next draw
+        event for particle id 0).
         """
         dim = self.target.dim
         x = np.reshape(x, (dim,))
+        if draws is None:
+            draws = self.rng.draws([0])
 
         # Sample a new momentum, of shape (dim,) even when dim == 1
-        r = draw_rows(self.forward_kernel.momentum_proposal, 1, dim, self.rng)[0]
+        r = draw_rows(self.forward_kernel.momentum_proposal, draws, Site.WARMUP_MOMENTUM, dim)[0]
 
         # Take a leapfrog step with momentum r, using the proposal's integrator and metric
         _, r_prime, _, log_pdf_prime = self.forward_kernel.integrator.step(
@@ -117,13 +130,11 @@ class MassMatrixAdaption:
     ):
         if executor is None:
             executor = SequentialExecutor()
-        if rng is None:
-            rng = np.random.default_rng()
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
         self.executor = executor
-        self.rng = rng
+        self.rng = as_particle_random(rng)
 
     def adapt(self, smc_state):
         mean = self.executor.weighted_sum(smc_state.positions, smc_state.normalised_weights)
@@ -167,19 +178,19 @@ class ParallelWindowedAdaption:
             recycling = NoRecycling()
         if executor is None:
             executor = SequentialExecutor()
-        if rng is None:
-            rng = np.random.default_rng()
         self.target = target
         self.forward_kernel = forward_kernel
         self.lkernel = lkernel
         self.recycling = recycling
         self.executor = executor
-        self.rng = rng
+        self.rng = as_particle_random(rng)
 
         # Initialize the step size adaption and mass matrix adaption objects
-        self.step_size_adaption = StepSizeAdaption(target, forward_kernel, lkernel, executor, rng)
+        self.step_size_adaption = StepSizeAdaption(
+            target, forward_kernel, lkernel, executor, self.rng
+        )
         self.mass_matrix_adaption = MassMatrixAdaption(
-            target, forward_kernel, lkernel, executor, rng
+            target, forward_kernel, lkernel, executor, self.rng
         )
 
         # Sampler components

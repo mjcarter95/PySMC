@@ -2,10 +2,35 @@ from abc import ABC, abstractmethod
 
 import autograd.numpy as np
 from scipy.stats import multivariate_normal
+from scipy.stats._multivariate import multivariate_normal_frozen
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.importance_sampling import normalise_weights
+from pysmc.random import Site, as_particle_random
 from pysmc.state import SMCState
+
+
+def keyed_draws(distribution, draws, dim):
+    """Draws of ``distribution`` for the particles of ``draws``, from keyed numbers, if it is a
+    kind that maps uniforms or normals to its draws; None otherwise.
+
+    The kinds are: an object with ``from_uniform(u)`` or ``from_normal(z)``, taking an array of
+    shape (N, dim); and SciPy's frozen ``multivariate_normal``, as mean + L z with L the
+    Cholesky factor of its covariance.
+    """
+    if callable(getattr(distribution, "from_uniform", None)):
+        return np.reshape(
+            distribution.from_uniform(draws.uniform(Site.INIT, size=(dim,))), (-1, dim)
+        )
+    if callable(getattr(distribution, "from_normal", None)):
+        return np.reshape(distribution.from_normal(draws.normal(Site.INIT, size=(dim,))), (-1, dim))
+    if isinstance(distribution, multivariate_normal_frozen):
+        mean = np.asarray(distribution.mean, dtype=float)
+        cov = np.asarray(distribution.cov, dtype=float)
+        if mean.shape == (dim,) and cov.shape == (dim, dim):
+            z = draws.normal(Site.INIT, size=(dim,))
+            return mean + z @ np.linalg.cholesky(cov).T
+    return None
 
 
 class InitialiserBase(ABC):
@@ -18,7 +43,8 @@ class InitialiserBase(ABC):
             works, for example a frozen SciPy distribution. Initialisers that importance-weight
             the draws also need ``logpdf(x)``. Defaults to :meth:`default_distribution`.
         executor: Executor the sampler runs on. Defaults to a single process.
-        rng: Random number generator for the draws.
+        rng: Keyed random numbers (a :class:`~pysmc.random.ParticleRandom`, or a seed or
+            Generator for one) for the draws.
         gradients: Whether the state keeps the gradients of the log density (see
             :class:`~pysmc.state.SMCState`). The samplers pass ``proposal.uses_gradients``.
     """
@@ -29,15 +55,13 @@ class InitialiserBase(ABC):
     def __init__(self, target, distribution=None, executor=None, rng=None, *, gradients=True):
         if executor is None:
             executor = SequentialExecutor()
-        if rng is None:
-            rng = np.random.default_rng()
         if distribution is None:
             distribution = self.default_distribution(target)
         check_distribution(distribution, self.requires_logpdf)
         self.target = target
         self.distribution = distribution
         self.executor = executor
-        self.rng = rng
+        self.rng = as_particle_random(rng)
         self.gradients = gradients
 
     def default_distribution(self, target):
@@ -56,13 +80,26 @@ class InitialiserBase(ABC):
     def _draw(self, smc_state):
         """Draw this process's initial positions, with shape (local particles, dim)."""
         shape = (smc_state.num_particles_local, self.target.dim)
-        draws = self.distribution.rvs(size=smc_state.num_particles_local, random_state=self.rng)
-        if np.size(draws) != shape[0] * shape[1]:
-            raise ValueError(
-                f"initial_distribution.rvs(size={shape[0]}) returned {np.size(draws)} values, "
-                f"expected {shape[0]} draws of dimension {shape[1]}."
-            )
-        return np.reshape(draws, shape)
+        # Each particle's draw is keyed by the event and its id, so it doesn't depend on how the
+        # particles are split across processes. Known distributions are drawn vectorised from
+        # keyed uniforms or normals; any other is drawn from a generator per particle, a loop
+        # over the particles in Python, but only once per run.
+        draws = self.rng.draws(smc_state.particle_ids)
+        vectorised = keyed_draws(self.distribution, draws, shape[1])
+        if vectorised is not None:
+            return vectorised
+        k = draws.k
+        rows = []
+        for particle_id in smc_state.particle_ids:
+            generator = self.rng.generator(Site.INIT, k, particle_id)
+            draw = self.distribution.rvs(size=1, random_state=generator)
+            if np.size(draw) != shape[1]:
+                raise ValueError(
+                    f"initial_distribution.rvs(size=1) returned {np.size(draw)} values, "
+                    f"expected one draw of dimension {shape[1]}."
+                )
+            rows.append(np.reshape(draw, (shape[1],)))
+        return np.reshape(np.array(rows, dtype=float), shape)
 
     def _importance_weight(self, smc_state, phi=None):
         """Weight the particles by pi_phi(x) / q(x), with q the initial distribution.

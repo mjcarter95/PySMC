@@ -112,8 +112,8 @@ def estimate_moments_tempered(
         recycling: Recycling scheme. Defaults to :class:`~pysmc.recycling.NoRecycling`.
         executor: Executor. Defaults to :class:`~pysmc.executor.sequential.SequentialExecutor`.
         resampler: Resampling scheme used in step 1. Defaults to
-            :class:`~pysmc.resampling.MultinomialResampling` with a fresh generator; pass the
-            sampler's own resampler for reproducible results.
+            :class:`~pysmc.resampling.MultinomialResampling` with fresh random numbers; pass
+            the sampler's own resampler for reproducible results.
 
     [1] Nguyen, T. L. T., Septier, F., Peters, G. W. and Delignon, Y. (2016). Efficient
     sequential Monte-Carlo samplers for Bayesian inference. IEEE Transactions on Signal
@@ -125,7 +125,7 @@ def estimate_moments_tempered(
     if executor is None:
         executor = SequentialExecutor()
     if resampler is None:
-        resampler = MultinomialResampling(executor=executor, rng=np.random.default_rng())
+        resampler = MultinomialResampling(executor=executor)
 
     for k, smc_state in enumerate(smc_states):
         # Resample from the SMC weights W_t. ``copy`` copies every array, so the recorded

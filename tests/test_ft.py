@@ -8,6 +8,7 @@ from pysmc import TemperedSMCSampler
 from pysmc.adaption import FTTuning, TemperingAdaptation
 from pysmc.adaption.ft import perturb_num_steps, perturb_positive
 from pysmc.proposal import HMCProposal, NUTSProposal, RWProposal
+from pysmc.random import ParticleRandom
 from pysmc.state import SMCState
 
 DIM = 3
@@ -77,22 +78,23 @@ def kernel(kind, target, rng):
 
 
 def test_step_size_perturbation_is_a_positive_truncated_normal():
-    rng = np.random.default_rng(0)
-    far = perturb_positive(np.full(100_000, 0.5), 0.015, rng)
+    rand = ParticleRandom(0)
+    far = perturb_positive(np.full(100_000, 0.5), 0.015, rand.draws(np.arange(100_000)))
     assert abs(far.mean() - 0.5) < 2e-4 and abs(far.std() - 0.015) < 2e-4
 
-    near = perturb_positive(np.full(100_000, 0.005), 0.015, rng)
+    near = perturb_positive(np.full(100_000, 0.005), 0.015, rand.draws(np.arange(100_000)))
     assert np.all(near > 0)
     expected = truncnorm(-0.005 / 0.015, np.inf, loc=0.005, scale=0.015)
     assert abs(near.mean() - expected.mean()) < 3 * expected.std() / np.sqrt(near.size)
 
 
 def test_num_steps_perturbation():
-    rng = np.random.default_rng(0)
-    moved = perturb_num_steps(np.full(90_000, 10), 1, 200, rng) - 10
+    rand = ParticleRandom(0)
+    moved = perturb_num_steps(np.full(90_000, 10), 1, 200, rand.draws(np.arange(90_000))) - 10
     np.testing.assert_allclose(np.bincount(moved + 1, minlength=3) / 90_000, 1 / 3, atol=0.01)
-    assert set(perturb_num_steps(np.ones(1000, dtype=int), 1, 200, rng)) == {1, 2}
-    assert set(perturb_num_steps(np.full(1000, 200), 1, 200, rng)) == {199, 200}
+    draws = rand.draws(np.arange(1000))
+    assert set(perturb_num_steps(np.ones(1000, dtype=int), 1, 200, draws)) == {1, 2}
+    assert set(perturb_num_steps(np.full(1000, 200), 1, 200, draws)) == {199, 200}
 
 
 # --- Initial values ----------------------------------------------------------------------------

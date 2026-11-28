@@ -36,13 +36,14 @@ prior = multivariate_normal(np.zeros(3), 100 * np.eye(3))
 ```python
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.initialise import GaussianInitialiser
+from pysmc.random import ParticleRandom
 from pysmc.lkernel import GaussianApproxLKernel
 from pysmc.proposal import UnadjustedHMCProposal
 from pysmc.recycling import ESSRecycling
 from pysmc.smc_sampler import SMCSampler as SMCEngine, SMCStatistics
 
 executor = SequentialExecutor()
-rng = np.random.default_rng(42)  # share one generator between components
+rng = ParticleRandom(42)  # keyed random numbers, shared by the components
 
 proposal = UnadjustedHMCProposal(target, step_size=0.02, num_steps=10, rng=rng)
 lkernel = GaussianApproxLKernel(executor=executor)
@@ -152,7 +153,8 @@ Implement `propose(state)` and `logpdf(state)`, and set `uses_gradients`. In `pr
 - start from `state.positions`, `state.log_pdfs` and (if `uses_gradients`) `state.log_pdf_grads`, all at the current `state.phi`;
 - evaluate the target at `phi=state.phi`;
 - call `state.update_samples(positions, momenta, log_pdfs=..., log_pdf_grads=...)`, which keeps the previous values as `*_old`;
-- set `state.acceptance_rate`, one value per particle.
+- set `state.acceptance_rate`, one value per particle;
+- draw random numbers from `self.rng.draws(state.particle_ids)`, once per move, at your own draw sites (integers from `pysmc.random.FIRST_USER_SITE` up). Each particle's draws are then keyed by its global id, so they don't depend on how the particles are split across processes. Don't draw for a subset of the particles from a separate call: index the move's draws instead (`draws[active]`), and tell repeated draws at one site apart with `sub` and `step`.
 
 Optionally, set `last_cost` (target evaluations per particle, for the tempered statistics) and `last_divergent` (a boolean per particle, counted in `stats.num_divergent`). A proposal without `last_divergent` counts as having no divergent moves.
 
@@ -160,6 +162,9 @@ A move with accept/reject, which leaves `pi_phi` invariant, works with the tempe
 
 ```python
 from pysmc.proposal import ProposalBase
+from pysmc.random import FIRST_USER_SITE, as_particle_random
+
+MALA_STEP, MALA_ACCEPT = FIRST_USER_SITE, FIRST_USER_SITE + 1  # this component's draw sites
 
 
 class MALAProposal(ProposalBase):
@@ -168,7 +173,7 @@ class MALAProposal(ProposalBase):
     def __init__(self, target, step_size, rng=None):
         self.target = target
         self.step_size = step_size
-        self.rng = np.random.default_rng() if rng is None else rng
+        self.rng = as_particle_random(rng)
         self.last_cost = None  # target evaluations per particle, for the tempered statistics
 
     def _log_q(self, x_to, x_from, grad_from):
@@ -178,12 +183,14 @@ class MALAProposal(ProposalBase):
     def propose(self, smc_state):
         x, lp, g = smc_state.positions, smc_state.log_pdfs, smc_state.log_pdf_grads
         n = len(x)
-        x_new = x + 0.5 * self.step_size**2 * g + self.step_size * self.rng.standard_normal(x.shape)
+        draws = self.rng.draws(smc_state.particle_ids)  # this move's draws, keyed by particle
+        z = draws.normal(MALA_STEP, size=(x.shape[1],))
+        x_new = x + 0.5 * self.step_size**2 * g + self.step_size * z
         lp_new = self.target.logpdf(x_new, phi=smc_state.phi)
         g_new = self.target.logpdfgrad(x_new, phi=smc_state.phi)
 
         log_alpha = lp_new - lp + self._log_q(x, x_new, g_new) - self._log_q(x_new, x, g)
-        accept = np.log(self.rng.uniform(size=n)) < log_alpha
+        accept = np.log(draws.uniform(MALA_ACCEPT)) < log_alpha
 
         smc_state.update_samples(
             np.where(accept[:, None], x_new, x),

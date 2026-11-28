@@ -110,9 +110,9 @@ def test_mean_acceptance_averages_over_all_processes():
 # --- Resampling --------------------------------------------------------------------------------
 
 
-def run_fixed(proposal, threshold=0.5, num_iters=10):
+def run_fixed(proposal, threshold=0.5, num_iters=10, seed=0):
     sampler = pysmc.SMCSampler(
-        ShiftedNormal(), proposal=proposal, seed=0, resampling_threshold=threshold
+        ShiftedNormal(), proposal=proposal, seed=seed, resampling_threshold=threshold
     )
     _, stats = sampler.run(NUM_SAMPLES, num_iters)
     return stats
@@ -120,7 +120,7 @@ def run_fixed(proposal, threshold=0.5, num_iters=10):
 
 @pytest.mark.parametrize("proposal", ["rw", "hmc"])
 def test_resampled_follows_the_ess_of_the_previous_iteration(proposal):
-    stats = run_fixed(proposal, num_iters=20)
+    stats = run_fixed(proposal, num_iters=20, seed=1)
     # Resampling before iteration k happens exactly when the ESS at k - 1 was below N / 2.
     np.testing.assert_array_equal(stats.resampled[1:], stats.ess[:-1] < 0.5 * NUM_SAMPLES)
     assert stats.resampled.any() and not stats.resampled.all()  # the test needs both outcomes

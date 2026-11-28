@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 import autograd.numpy as np
 
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.random import as_particle_random
 from pysmc.state import SMCState
 
 
@@ -41,7 +42,8 @@ class ResamplingBase(ABC):
         resampling_threshold: Fraction of the number of particles below which the ESS triggers
             resampling in :meth:`resample_if_required`.
         executor: Executor the sampler runs on. Defaults to a single process.
-        rng: Random number generator for the ancestor draws.
+        rng: Keyed random numbers for the ancestor draws: a
+            :class:`~pysmc.random.ParticleRandom`, or a seed or Generator for one.
     """
 
     def __init__(self, resampling_threshold=0.5, executor=None, rng=None):
@@ -52,11 +54,9 @@ class ResamplingBase(ABC):
             )
         if executor is None:
             executor = SequentialExecutor()
-        if rng is None:
-            rng = np.random.default_rng()
         self.resampling_threshold = resampling_threshold
         self.executor = executor
-        self.rng = rng
+        self.rng = as_particle_random(rng)
 
     def resample_if_required(self, smc_state, *arrays) -> tuple[SMCState, tuple]:
         """Resample if the ESS is below ``resampling_threshold`` times the number of particles.

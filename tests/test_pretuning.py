@@ -14,6 +14,7 @@ from pysmc.adaption.pretuning import (
     weighted_median,
 )
 from pysmc.proposal import HMCProposal, NUTSProposal, RWProposal
+from pysmc.random import ParticleRandom, Site
 from pysmc.state import SMCState
 
 DIM = 3
@@ -104,12 +105,12 @@ def test_fit_through_origin_minimises_absolute_deviation_and_resists_outliers():
 
 
 def test_draw_from_scores():
-    rng = np.random.default_rng(0)
+    rand = ParticleRandom(0)
     scores = np.array([0.0, 1.0, 3.0, 6.0])
-    index, uniform = draw_from_scores(scores, 100_000, rng)
+    index, uniform = draw_from_scores(scores, rand.draws(np.arange(100_000)), Site.PRETUNE_POOL)
     assert not uniform
     np.testing.assert_allclose(np.bincount(index, minlength=4) / 1e5, scores / 10, atol=0.005)
-    index, uniform = draw_from_scores(np.zeros(5), 1000, rng)
+    index, uniform = draw_from_scores(np.zeros(5), rand.draws(np.arange(1000)), Site.PRETUNE_POOL)
     assert uniform and set(index) == set(range(5))
 
 

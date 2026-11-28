@@ -6,6 +6,8 @@ import pytest
 import pysmc
 from pysmc.api import set_seed
 from pysmc.executor.sequential import SequentialExecutor
+from pysmc.random import ParticleRandom, Site
+from pysmc.state import SMCState
 from pysmc.target.base import TargetBase
 
 
@@ -29,36 +31,36 @@ class FakeRankExecutor(SequentialExecutor):
         self.num_procs = num_procs
 
 
-@pytest.mark.parametrize("seed", [0, 1, 12345])
+@pytest.mark.parametrize("seed", [0, 1, 12345, 2**64 - 1])
 def test_set_seed_is_deterministic(seed):
-    assert np.array_equal(set_seed(seed).uniform(size=8), set_seed(seed).uniform(size=8))
+    ids = np.arange(8)
+    a = set_seed(seed).draws(ids).uniform(Site.ACCEPT)
+    b = set_seed(seed).draws(ids).uniform(Site.ACCEPT)
+    assert set_seed(seed).seed == seed
+    assert np.array_equal(a, b)
 
 
 def test_set_seed_zero_is_seeded():
     # seed=0 used to fall through to a time-based seed.
-    assert np.array_equal(set_seed(0).uniform(size=8), np.random.default_rng(0).uniform(size=8))
+    assert set_seed(0).seed == 0
 
 
 def test_set_seed_none_is_unseeded():
-    assert not np.array_equal(set_seed(None).uniform(size=8), set_seed(None).uniform(size=8))
+    ids = np.arange(8)
+    a, b = set_seed(None), set_seed(None)
+    assert a.seed != b.seed
+    assert not np.array_equal(a.draws(ids).uniform(Site.ACCEPT), b.draws(ids).uniform(Site.ACCEPT))
 
 
-def test_set_seed_single_process_matches_default_rng():
-    # A single process keeps the plain default_rng(seed) stream, so sequential results are
-    # unchanged by per-rank seeding.
-    expected = np.random.default_rng(7).uniform(size=8)
-    assert np.array_equal(set_seed(7, SequentialExecutor()).uniform(size=8), expected)
-
-
-def test_set_seed_gives_each_rank_its_own_reproducible_stream():
-    draws = [set_seed(0, FakeRankExecutor(rank)).uniform(size=8) for rank in range(4)]
-    again = [set_seed(0, FakeRankExecutor(rank)).uniform(size=8) for rank in range(4)]
-
-    for a, b in zip(draws, again, strict=True):
-        assert np.array_equal(a, b)
-    for i in range(4):
-        for j in range(i + 1, 4):
-            assert not np.array_equal(draws[i], draws[j])
+def test_every_rank_shares_the_seed_and_draws_by_particle_id():
+    # The draws are keyed by global particle id, so one seed serves every rank: rank 2 of 4
+    # holds particles 8..11 and draws what a single process draws for them.
+    assert all(set_seed(0, FakeRankExecutor(rank)).seed == 0 for rank in range(4))
+    state = SMCState(StandardNormal(), 16, FakeRankExecutor(rank=2))
+    np.testing.assert_array_equal(state.particle_ids, np.arange(8, 12))
+    on_rank = set_seed(0, FakeRankExecutor(2)).draws(state.particle_ids).normal(Site.MOMENTUM)
+    alone = set_seed(0).draws(np.arange(16)).normal(Site.MOMENTUM)
+    np.testing.assert_array_equal(on_rank, alone[8:12])
 
 
 @pytest.mark.parametrize(
@@ -73,13 +75,8 @@ def test_set_seed_gives_each_rank_its_own_reproducible_stream():
 )
 def test_samplers_seed_through_set_seed(make_sampler):
     sampler = make_sampler()
-    assert np.array_equal(sampler.rng.uniform(size=8), set_seed(0).uniform(size=8))
-
-
-def test_samplers_seed_by_rank():
-    sampler = pysmc.SMCSampler(StandardNormal(), executor=FakeRankExecutor(rank=2), seed=0)
-    expected = set_seed(0, FakeRankExecutor(rank=2)).uniform(size=8)
-    assert np.array_equal(sampler.rng.uniform(size=8), expected)
+    assert isinstance(sampler.rng, ParticleRandom)
+    assert sampler.rng.seed == 0
 
 
 def test_adaptive_sampler_seed_zero_is_reproducible():
