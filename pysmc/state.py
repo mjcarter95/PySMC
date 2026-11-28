@@ -6,8 +6,8 @@ import autograd.numpy as np
 
 from pysmc.executor.sequential import SequentialExecutor
 
-#: The roles a per-particle field can play; see :class:`Field`.
-FIELD_KINDS = ("core", "cache", "inherited", "auxiliary")
+#: The roles a per-particle attribute can play; see :class:`ParticleAttribute`.
+ATTRIBUTE_KINDS = ("core", "cache", "inherited", "auxiliary")
 
 
 def check_num_particles(num_particles, executor=None, name="num_particles"):
@@ -36,21 +36,21 @@ def check_num_particles(num_particles, executor=None, name="num_particles"):
 
 
 @dataclass(frozen=True)
-class Field:
+class ParticleAttribute:
     """A named per-particle quantity held by :class:`SMCState`.
 
-    The state stores each field as one array whose first axis is this process's particles, so
+    The state stores each attribute as one array whose first axis is this process's particles, so
     the particles stay vectorised (structure of arrays).
 
     Args:
-        name: Key of the field in the state, e.g. ``"step_size"``.
+        name: Key of the attribute in the state, e.g. ``"step_size"``.
         shape: Shape of one particle's value: ``()`` for a scalar, ``(dim,)`` for a vector.
         dtype: NumPy dtype of the values.
-        resample: Whether resampling moves the field with the particles. Fields that resampling
-            resets (the weights) or that only describe the latest move are not moved.
+        resample: Whether resampling moves the attribute with the particles. Attributes that
+            resampling resets (the weights) or that only describe the latest move are not moved.
         keep_old: Whether the state keeps the previous value, in ``state.old[name]``, when
             :meth:`SMCState.update_samples` or :meth:`SMCState.update_weights` replaces it.
-        kind: The field's role, which decides how a move may use it:
+        kind: The attribute's role, which decides how a move may use it:
 
             - ``"core"``: the particle itself and its weight (position, weights).
             - ``"cache"``: a deterministic function of the position, computed once at each
@@ -69,22 +69,22 @@ class Field:
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name:
-            raise ValueError(f"Field name must be a non-empty string, got {self.name!r}.")
+            raise ValueError(f"Attribute name must be a non-empty string, got {self.name!r}.")
         object.__setattr__(self, "shape", tuple(int(s) for s in self.shape))
         object.__setattr__(self, "dtype", np.dtype(self.dtype))
-        if self.kind not in FIELD_KINDS:
-            raise ValueError(f"Field kind must be one of {FIELD_KINDS}, got {self.kind!r}.")
+        if self.kind not in ATTRIBUTE_KINDS:
+            raise ValueError(f"Attribute kind must be one of {ATTRIBUTE_KINDS}, got {self.kind!r}.")
 
     def empty(self, num):
-        """An array for ``num`` particles: NaN for floating-point fields, zero otherwise."""
+        """An array for ``num`` particles: NaN for floating-point attributes, zero otherwise."""
         fill = np.nan if np.issubdtype(self.dtype, np.inexact) else 0
         return np.full((num, *self.shape), fill, dtype=self.dtype)
 
 
 class Particle(Mapping):
-    """Read-only view of one particle: maps each field name to that particle's value.
+    """Read-only view of one particle: maps each attribute name to that particle's value.
 
-    Values are views onto the state's arrays (scalars for scalar fields), marked read-only, so
+    Values are views onto the state's arrays (scalars for scalar attributes), marked read-only, so
     they reflect the state at the time of access and can't change it.
     """
 
@@ -100,17 +100,17 @@ class Particle(Mapping):
         return value
 
     def __iter__(self):
-        return iter(self._state.fields)
+        return iter(self._state.attributes)
 
     def __len__(self):
-        return len(self._state.fields)
+        return len(self._state.attributes)
 
     def __repr__(self):
-        return f"Particle({self._index}, fields={list(self)})"
+        return f"Particle({self._index}, attributes={list(self)})"
 
 
 class _OldValues(Mapping):
-    """``state.old``: the previous values of the fields registered with ``keep_old=True``."""
+    """``state.old``: the previous values of the attributes registered with ``keep_old=True``."""
 
     def __init__(self, state):
         self._state = state
@@ -129,7 +129,7 @@ class _OldValues(Mapping):
 
 
 def _legacy(name, old=False, doc=""):
-    """A property for one of the original attribute names, over a registered field."""
+    """A property for one of the original property names, over a registered attribute."""
 
     if old:
 
@@ -152,13 +152,14 @@ def _legacy(name, old=False, doc=""):
 class SMCState:
     """The particles of an SMC run and their associated quantities.
 
-    **Fields.** Every per-particle quantity is a registered :class:`Field`, stored as one array
-    over this process's particles and read or written as ``state[name]``. The core fields are
+    **Particle attributes.** Every per-particle quantity is a registered
+    :class:`ParticleAttribute`, stored as one array over this process's particles and read or
+    written as ``state[name]``. The core attributes are
     ``position``, ``momentum``, ``log_pdf``, ``grad``, ``log_weight`` and
     ``normalised_weight``. A component that needs more per-particle state registers it with
     :meth:`register`; resampling, :meth:`copy` and MPI then handle it with no further code.
     ``state[i]`` is a read-only :class:`Particle` view of particle ``i``, and ``state.old[name]``
-    the previous value of a field registered with ``keep_old=True``. The original attribute
+    the previous value of an attribute registered with ``keep_old=True``. The original property
     names (``positions``, ``log_pdfs``, ``positions_old``, ...) remain as properties.
 
     **Temperature convention.** ``phi`` is the temperature of the target the particles are
@@ -186,19 +187,19 @@ class SMCState:
         self.num_particles_local = self.num_particles // self.executor.num_procs
         self.gradients = gradients
 
-        self._fields = {}
+        self._attributes = {}
         self._data = {}
         self._old = {}
         dim = (target.dim,)
-        for field in (
-            Field("position", dim, resample=True, keep_old=True, kind="core"),
-            Field("momentum", dim, resample=True, keep_old=True, kind="auxiliary"),
-            Field("log_pdf", resample=True, keep_old=True, kind="cache"),
-            Field("grad", dim, resample=True, keep_old=True, kind="cache"),
-            Field("log_weight", resample=False, kind="core"),
-            Field("normalised_weight", resample=False, keep_old=True, kind="core"),
+        for attribute in (
+            ParticleAttribute("position", dim, resample=True, keep_old=True, kind="core"),
+            ParticleAttribute("momentum", dim, resample=True, keep_old=True, kind="auxiliary"),
+            ParticleAttribute("log_pdf", resample=True, keep_old=True, kind="cache"),
+            ParticleAttribute("grad", dim, resample=True, keep_old=True, kind="cache"),
+            ParticleAttribute("log_weight", resample=False, kind="core"),
+            ParticleAttribute("normalised_weight", resample=False, keep_old=True, kind="core"),
         ):
-            self.register(field)
+            self.register(attribute)
 
         # Current state
         self.k = 0
@@ -215,84 +216,89 @@ class SMCState:
         self.acceptance_rate = np.ones(self.num_particles_local)
         self.resampled = False
 
-    # ------------------------------------------------------------------ field registry
+    # ------------------------------------------------------------------ attribute registry
 
-    def register(self, field, value=None):
-        """Add a per-particle field, and return it.
+    def register(self, attribute, value=None):
+        """Add a per-particle attribute, and return it.
 
-        The new field starts at ``value`` (broadcast to every particle) or, if ``value`` is
-        None, at NaN (floating-point) or zero (other dtypes). Registering a field that is
+        The new attribute starts at ``value`` (broadcast to every particle) or, if ``value`` is
+        None, at NaN (floating-point) or zero (other dtypes). Registering an attribute that is
         already registered with the same definition does nothing beyond setting ``value``, so
-        components can register their fields every time they run; a different definition under
+        components can register their attributes every time they run; a different definition under
         the same name raises a ValueError.
         """
-        if not isinstance(field, Field):
-            raise TypeError(f"register expects a Field, got {type(field).__name__}.")
-        existing = self._fields.get(field.name)
-        if existing is not None and existing != field:
+        if not isinstance(attribute, ParticleAttribute):
+            raise TypeError(
+                f"register expects a ParticleAttribute, got {type(attribute).__name__}."
+            )
+        existing = self._attributes.get(attribute.name)
+        if existing is not None and existing != attribute:
             raise ValueError(
-                f"Field {field.name!r} is already registered as {existing}; cannot register "
-                f"it again as {field}."
+                f"Attribute {attribute.name!r} is already registered as {existing}; cannot "
+                f"register it again as {attribute}."
             )
         if existing is None:
-            self._fields[field.name] = field
-            self._data[field.name] = field.empty(self.num_particles_local)
-            if field.keep_old:
-                self._old[field.name] = field.empty(self.num_particles_local)
+            self._attributes[attribute.name] = attribute
+            self._data[attribute.name] = attribute.empty(self.num_particles_local)
+            if attribute.keep_old:
+                self._old[attribute.name] = attribute.empty(self.num_particles_local)
         if value is not None:
-            full = (self.num_particles_local, *field.shape)
-            self[field.name] = np.array(np.broadcast_to(value, full), dtype=field.dtype)
-        return field
+            full = (self.num_particles_local, *attribute.shape)
+            self[attribute.name] = np.array(np.broadcast_to(value, full), dtype=attribute.dtype)
+        return attribute
 
     @property
-    def fields(self):
-        """The registered fields, by name, in registration order."""
-        return dict(self._fields)
+    def attributes(self):
+        """The registered attributes, by name, in registration order."""
+        return dict(self._attributes)
 
     @property
     def old(self):
-        """Previous values of the fields registered with ``keep_old=True``, by name."""
+        """Previous values of the attributes registered with ``keep_old=True``, by name."""
         return _OldValues(self)
 
     def __contains__(self, name):
-        return name in self._fields
+        return name in self._attributes
 
     def __getitem__(self, key):
-        """``state[name]`` is a field's array; ``state[i]`` is a view of particle ``i``."""
+        """``state[name]`` is an attribute's array; ``state[i]`` is a view of particle ``i``."""
         if isinstance(key, str):
             try:
                 return self._data[key]
             except KeyError:
-                raise KeyError(f"No field {key!r}; registered: {list(self._fields)}.") from None
+                raise KeyError(
+                    f"No attribute {key!r}; registered: {list(self._attributes)}."
+                ) from None
         if isinstance(key, (int, np.integer)) and not isinstance(key, bool):
             n = self.num_particles_local
             if not -n <= key < n:
                 raise IndexError(f"Particle index {key} out of range for {n} particles.")
             return Particle(self, int(key) % n)
-        raise TypeError(f"State keys are field names or particle indices, got {key!r}.")
+        raise TypeError(f"State keys are attribute names or particle indices, got {key!r}.")
 
     def __setitem__(self, name, value):
         self._data[name] = self._checked(name, value)
 
     def _checked(self, name, value):
-        """``value`` as an array of the field's shape and dtype, or raise."""
+        """``value`` as an array of the attribute's shape and dtype, or raise."""
         try:
-            field = self._fields[name]
+            attribute = self._attributes[name]
         except KeyError:
-            raise KeyError(f"No field {name!r}; register it first.") from None
+            raise KeyError(f"No attribute {name!r}; register it first.") from None
         value = np.asarray(value)
-        expected = (self.num_particles_local, *field.shape)
+        expected = (self.num_particles_local, *attribute.shape)
         if value.shape != expected:
             raise ValueError(
-                f"Field {name!r} must have shape {expected} (this process's particles, then "
-                f"{field.shape}), got {value.shape}."
+                f"Attribute {name!r} must have shape {expected} (this process's particles, then "
+                f"{attribute.shape}), got {value.shape}."
             )
-        if value.dtype != field.dtype:
-            if not np.can_cast(value.dtype, field.dtype, casting="same_kind"):
+        if value.dtype != attribute.dtype:
+            if not np.can_cast(value.dtype, attribute.dtype, casting="same_kind"):
                 raise TypeError(
-                    f"Field {name!r} has dtype {field.dtype}; cannot store {value.dtype} in it."
+                    f"Attribute {name!r} has dtype {attribute.dtype}; "
+                    f"cannot store {value.dtype} in it."
                 )
-            value = value.astype(field.dtype)
+            value = value.astype(attribute.dtype)
         return value
 
     @property
@@ -306,9 +312,9 @@ class SMCState:
         n = self.num_particles_local
         return self.executor.rank * n + np.arange(n)
 
-    def resampled_fields(self):
-        """Names of the fields that resampling moves with the particles."""
-        return [name for name, field in self._fields.items() if field.resample]
+    def resampled_attributes(self):
+        """Names of the attributes that resampling moves with the particles."""
+        return [name for name, attribute in self._attributes.items() if attribute.resample]
 
     # ------------------------------------------------------------------ original names
 
@@ -334,7 +340,7 @@ class SMCState:
     def _shift(self, name, value):
         """Keep the current value of ``name`` as its old value, then set it to ``value``."""
         value = self._checked(name, value)
-        if self._fields[name].keep_old:
+        if self._attributes[name].keep_old:
             self._old[name] = self._data[name]
         self._data[name] = value
 
@@ -372,7 +378,7 @@ class SMCState:
     def copy(self):
         """Return a snapshot of the state that does not share any arrays with it.
 
-        Every field, every old value and every other NumPy array attribute is copied, so
+        Every attribute, every old value and every other NumPy array on the state is copied, so
         changing this state in place afterwards leaves the snapshot unchanged. ``target`` and
         ``executor`` are kept shared rather than deep-copied: the target may wrap a compiled
         model and the executor an MPI communicator.
@@ -381,7 +387,7 @@ class SMCState:
         for name, value in vars(self).items():
             if isinstance(value, np.ndarray):
                 setattr(new, name, value.copy())
-        new._fields = dict(self._fields)
+        new._attributes = dict(self._attributes)
         new._data = {name: value.copy() for name, value in self._data.items()}
         new._old = {name: value.copy() for name, value in self._old.items()}
         return new

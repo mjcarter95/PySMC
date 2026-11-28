@@ -6,7 +6,7 @@ from pysmc.proposal.utils import count_divergent, draw_rows
 from pysmc.random import Site, as_particle_random
 from pysmc.recycling import NoRecycling
 from pysmc.resampling.multinomial import MultinomialResampling
-from pysmc.state import Field
+from pysmc.state import ParticleAttribute
 from pysmc.weight_updater import WeightUpdater
 
 
@@ -147,11 +147,11 @@ class MassMatrixAdaption:
         self.forward_kernel.set_metric(var)
 
 
-#: Per-particle fields of the warm-up's dual-averaging step-size adaptation. They are
+#: Per-particle attributes of the warm-up's dual-averaging step-size adaptation. They are
 #: ``inherited``: set before each move and frozen during it, and moved with the particles.
-STEP_SIZE = Field("step_size", kind="inherited")
-DUAL_AVERAGING_HBAR = Field("dual_averaging_hbar", kind="inherited")
-DUAL_AVERAGING_MU = Field("dual_averaging_mu", kind="inherited")
+STEP_SIZE = ParticleAttribute("step_size", kind="inherited")
+DUAL_AVERAGING_HBAR = ParticleAttribute("dual_averaging_hbar", kind="inherited")
+DUAL_AVERAGING_MU = ParticleAttribute("dual_averaging_mu", kind="inherited")
 
 
 class ParallelWindowedAdaption:
@@ -160,7 +160,7 @@ class ParallelWindowedAdaption:
     Args:
         resampling_threshold: Resample when the ESS falls below this fraction of the number of
             particles. Each particle's step-size adaptation state (step size, ``Hbar`` and
-            ``mu``) is held in the state's fields ``step_size``, ``dual_averaging_hbar`` and
+            ``mu``) is held in the state's attributes ``step_size``, ``dual_averaging_hbar`` and
             ``dual_averaging_mu``, so it moves with the particle when they are resampled.
     """
 
@@ -218,7 +218,7 @@ class ParallelWindowedAdaption:
         self.step_size_adaption.find_reasonable_epsilon(smc_state)
         end_phase()
 
-        # Set adaption parameters. They are per-particle fields of the state, so resampling
+        # Set adaption parameters. They are per-particle attributes of the state, so resampling
         # moves them with their particles.
         Hbar = np.zeros(smc_state.num_particles_local)
         count = 0
@@ -280,7 +280,7 @@ class ParallelWindowedAdaption:
             # Estimate moments and diagnostics
             adaption_statistics.update(smc_state, num_divergent)
 
-            # Resample if needed. Each particle's step size, Hbar and mu are fields of the
+            # Resample if needed. Each particle's step size, Hbar and mu are attributes of the
             # state, so they move with it.
             ess = smc_state.ess
             smc_state[STEP_SIZE.name] = self.forward_kernel.step_size

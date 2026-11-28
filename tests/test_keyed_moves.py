@@ -77,9 +77,9 @@ def test_moves_do_not_depend_on_the_split(name, num_procs):
 
     whole = run(0, 1)
     parts = [run(rank, num_procs) for rank in range(num_procs)]
-    for field in ("positions", "momenta", "log_pdfs", "acceptance_rate"):
-        expected = getattr(whole, field)
-        np.testing.assert_array_equal(np.concatenate([getattr(p, field) for p in parts]), expected)
+    for name in ("positions", "momenta", "log_pdfs", "acceptance_rate"):
+        expected = getattr(whole, name)
+        np.testing.assert_array_equal(np.concatenate([getattr(p, name) for p in parts]), expected)
 
 
 def test_ft_tuning_does_not_depend_on_the_split():

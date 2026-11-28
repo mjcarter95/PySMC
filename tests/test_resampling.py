@@ -92,10 +92,10 @@ def test_extra_array_with_the_wrong_length_raises():
 
 def test_pack_and_unpack_round_trip():
     rng = np.random.default_rng(0)
-    fields = [rng.normal(size=(5, 2)), rng.normal(size=5), rng.normal(size=(5, 2, 3))]
-    matrix = pack(fields, 5)
+    arrays = [rng.normal(size=(5, 2)), rng.normal(size=5), rng.normal(size=(5, 2, 3))]
+    matrix = pack(arrays, 5)
     assert matrix.shape == (5, 2 + 1 + 6)
-    for original, restored in zip(fields, unpack(matrix, fields), strict=True):
+    for original, restored in zip(arrays, unpack(matrix, arrays), strict=True):
         np.testing.assert_array_equal(original, restored)
 
 

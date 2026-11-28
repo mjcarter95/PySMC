@@ -1,4 +1,4 @@
-"""The per-particle field registry: register a field once; resampling, copying and MPI follow."""
+"""Per-particle attributes: register one once; resampling, copying and MPI then follow."""
 
 import numpy as np
 import pytest
@@ -6,7 +6,7 @@ import pytest
 from pysmc.importance_sampling import normalise_weights
 from pysmc.resampling.base import pack, unpack
 from pysmc.resampling.multinomial import MultinomialResampling
-from pysmc.state import Field, Particle, SMCState
+from pysmc.state import Particle, ParticleAttribute, SMCState
 
 DIM, N = 3, 32
 
@@ -30,9 +30,9 @@ def weighted_state(seed=0):
     return state
 
 
-def test_core_fields_are_registered_with_their_roles():
-    fields = SMCState(Normal(), N).fields
-    assert list(fields) == [
+def test_core_attributes_are_registered_with_their_roles():
+    attributes = SMCState(Normal(), N).attributes
+    assert list(attributes) == [
         "position",
         "momentum",
         "log_pdf",
@@ -40,13 +40,13 @@ def test_core_fields_are_registered_with_their_roles():
         "log_weight",
         "normalised_weight",
     ]
-    assert fields["position"].shape == (DIM,) and fields["position"].kind == "core"
-    assert fields["momentum"].kind == "auxiliary"
-    assert fields["log_pdf"].kind == "cache" and fields["grad"].kind == "cache"
-    assert not fields["log_weight"].resample and not fields["normalised_weight"].resample
+    assert attributes["position"].shape == (DIM,) and attributes["position"].kind == "core"
+    assert attributes["momentum"].kind == "auxiliary"
+    assert attributes["log_pdf"].kind == "cache" and attributes["grad"].kind == "cache"
+    assert not attributes["log_weight"].resample and not attributes["normalised_weight"].resample
 
 
-def test_original_attribute_names_are_the_fields():
+def test_original_property_names_are_the_attributes():
     state = weighted_state()
     assert state.positions is state["position"]
     assert state.log_pdfs is state["log_pdf"]
@@ -68,17 +68,17 @@ def test_update_samples_keeps_old_values():
 
 def test_register_fills_and_validates():
     state = SMCState(Normal(), N)
-    state.register(Field("step_size", kind="inherited"), 0.25)
+    state.register(ParticleAttribute("step_size", kind="inherited"), 0.25)
     np.testing.assert_array_equal(state["step_size"], np.full(N, 0.25))
-    state.register(Field("count", dtype=np.int64))
+    state.register(ParticleAttribute("count", dtype=np.int64))
     assert state["count"].dtype == np.int64 and np.all(state["count"] == 0)
-    assert np.all(np.isnan(state.register(Field("h", (DIM,))).empty(2)))
+    assert np.all(np.isnan(state.register(ParticleAttribute("h", (DIM,))).empty(2)))
 
     # The same definition again is a no-op that may set the value; a different one is an error.
-    state.register(Field("step_size", kind="inherited"), 0.5)
+    state.register(ParticleAttribute("step_size", kind="inherited"), 0.5)
     np.testing.assert_array_equal(state["step_size"], 0.5)
     with pytest.raises(ValueError, match="already registered"):
-        state.register(Field("step_size", kind="cache"))
+        state.register(ParticleAttribute("step_size", kind="cache"))
 
 
 def test_set_checks_shape_and_dtype():
@@ -87,7 +87,7 @@ def test_set_checks_shape_and_dtype():
         state["position"] = np.zeros((N, DIM + 1))
     with pytest.raises(KeyError, match="register"):
         state["unknown"] = np.zeros(N)
-    state.register(Field("count", dtype=np.int64))
+    state.register(ParticleAttribute("count", dtype=np.int64))
     with pytest.raises(TypeError, match="cannot store"):
         state["count"] = np.full(N, 0.5)
     state["log_pdf"] = np.arange(N)  # integers are stored as floats
@@ -95,16 +95,16 @@ def test_set_checks_shape_and_dtype():
 
 
 @pytest.mark.parametrize("bad", [dict(kind="other"), dict(name="")])
-def test_field_rejects_bad_definitions(bad):
+def test_attribute_rejects_bad_definitions(bad):
     with pytest.raises(ValueError):
-        Field(**{"name": "x", **bad})
+        ParticleAttribute(**{"name": "x", **bad})
 
 
 def test_particle_view_is_read_only():
     state = weighted_state()
     particle = state[3]
     assert isinstance(particle, Particle)
-    assert set(particle) == set(state.fields)
+    assert set(particle) == set(state.attributes)
     np.testing.assert_array_equal(particle["position"], state.positions[3])
     assert particle["log_pdf"] == state.log_pdfs[3]
     with pytest.raises(ValueError):
@@ -114,13 +114,15 @@ def test_particle_view_is_read_only():
         state[N]
 
 
-def test_resampling_moves_every_registered_field_exactly():
+def test_resampling_moves_every_registered_attribute_exactly():
     state = weighted_state()
     big = np.arange(N, dtype=np.int64) + 2**60  # loses bits if cast through float64
-    state.register(Field("label", dtype=np.int64), big)
-    state.register(Field("flag", dtype=bool), np.arange(N) % 3 == 0)
-    state.register(Field("hessian", (DIM, DIM)), np.arange(N)[:, None, None] * np.eye(DIM))
-    state.register(Field("diagnostic", resample=False), np.arange(N, dtype=float))
+    state.register(ParticleAttribute("label", dtype=np.int64), big)
+    state.register(ParticleAttribute("flag", dtype=bool), np.arange(N) % 3 == 0)
+    state.register(
+        ParticleAttribute("hessian", (DIM, DIM)), np.arange(N)[:, None, None] * np.eye(DIM)
+    )
+    state.register(ParticleAttribute("diagnostic", resample=False), np.arange(N, dtype=float))
     first_coordinate = state.positions[:, 0].copy()
 
     state, _ = MultinomialResampling(rng=np.random.default_rng(1)).resample(state)
@@ -133,16 +135,16 @@ def test_resampling_moves_every_registered_field_exactly():
     np.testing.assert_array_equal(state["diagnostic"], np.arange(N))  # not moved
 
 
-def test_copy_copies_registered_fields_and_old_values():
+def test_copy_copies_registered_attributes_and_old_values():
     state = weighted_state()
-    state.register(Field("step_size", kind="inherited"), 0.1)
+    state.register(ParticleAttribute("step_size", kind="inherited"), 0.1)
     snapshot = state.copy()
     state["step_size"][:] = 9.0
     state.old["position"][:] = 9.0
     np.testing.assert_array_equal(snapshot["step_size"], 0.1)
     assert not np.any(snapshot.old["position"] == 9.0)
     # Registering on the snapshot leaves the original alone.
-    snapshot.register(Field("extra"))
+    snapshot.register(ParticleAttribute("extra"))
     assert "extra" in snapshot and "extra" not in state
 
 
@@ -150,16 +152,16 @@ def test_pack_is_byte_exact_for_any_dtype():
     rng = np.random.default_rng(0)
     floats = rng.normal(size=(5, 2))
     floats[0, 0], floats[1, 1], floats[2, 0] = np.nan, np.inf, -np.inf
-    fields = [
+    arrays = [
         floats,
         np.arange(5, dtype=np.int64) + 2**62 + 1,
         np.array([True, False, True, True, False]),
         rng.integers(0, 100, size=(5, 3)).astype(np.int32),
         rng.normal(size=(5, 2, 2)).astype(np.float32),
     ]
-    matrix = pack(fields, 5)
+    matrix = pack(arrays, 5)
     assert matrix.dtype == np.int64
-    for original, restored in zip(fields, unpack(matrix, fields), strict=True):
+    for original, restored in zip(arrays, unpack(matrix, arrays), strict=True):
         assert restored.dtype == original.dtype and restored.shape == original.shape
         assert original.tobytes() == restored.tobytes()
 
@@ -168,5 +170,5 @@ def test_pack_is_byte_exact_for_any_dtype():
     mask = np.array([1, 0, 1, 1, 0])[:, None]
     moved = matrix * mask + matrix[::-1] * (1 - mask)
     expected = np.where(mask.astype(bool), matrix, matrix[::-1])
-    for a, b in zip(unpack(moved, fields), unpack(expected, fields), strict=True):
+    for a, b in zip(unpack(moved, arrays), unpack(expected, arrays), strict=True):
         assert a.tobytes() == b.tobytes()
