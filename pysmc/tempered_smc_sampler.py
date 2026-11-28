@@ -12,7 +12,7 @@ from pysmc.postprocessing.pareto import pareto_khat_of_state
 from pysmc.proposal.utils import count_divergent
 from pysmc.random import as_particle_random
 from pysmc.recycling import NoRecycling
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 from pysmc.smc_sampler import mean_acceptance
 from pysmc.tempering import LinearTempering
 from pysmc.weight_updater import WeightUpdater
@@ -147,7 +147,7 @@ class TemperedSMCSampler:
         self.rng = as_particle_random(rng)
         self.adaptation = adaptation  # Metric and number of moves, or None
 
-        self.resample_method = MultinomialResampling(
+        self.resample_method = SystematicResampling(
             resampling_threshold=resampling_threshold, executor=self.executor, rng=self.rng
         )
         self.lkernel = AsymptoticLKernel()

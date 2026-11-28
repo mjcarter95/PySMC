@@ -6,7 +6,7 @@ import pytest
 import pysmc
 from pysmc.importance_sampling import normalise_weights
 from pysmc.resampling.base import pack, unpack
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 from pysmc.state import SMCState
 
 DIM, N = 2, 64
@@ -52,7 +52,7 @@ def test_extra_arrays_move_with_their_particles():
     before = state.positions.copy()
     one_d, two_d = labels(state)
 
-    state, (one_d, two_d) = MultinomialResampling(rng=np.random.default_rng(1)).resample(
+    state, (one_d, two_d) = SystematicResampling(rng=np.random.default_rng(1)).resample(
         state, one_d, two_d
     )
 
@@ -67,7 +67,7 @@ def test_log_densities_move_with_the_particles_without_evaluating_the_target():
     state = weighted_state()
     CountingTarget.calls = 0
 
-    state, _ = MultinomialResampling(rng=np.random.default_rng(1)).resample(state)
+    state, _ = SystematicResampling(rng=np.random.default_rng(1)).resample(state)
 
     assert CountingTarget.calls == 0
     target = CountingTarget()
@@ -78,7 +78,7 @@ def test_log_densities_move_with_the_particles_without_evaluating_the_target():
 def test_resample_if_required_returns_extra_arrays_unchanged_when_not_resampling():
     state = weighted_state()
     extra = np.arange(N, dtype=float)
-    state, (same,) = MultinomialResampling(resampling_threshold=0.0).resample_if_required(
+    state, (same,) = SystematicResampling(resampling_threshold=0.0).resample_if_required(
         state, extra
     )
     assert same is extra
@@ -87,7 +87,7 @@ def test_resample_if_required_returns_extra_arrays_unchanged_when_not_resampling
 
 def test_extra_array_with_the_wrong_length_raises():
     with pytest.raises(ValueError, match="first axis must be this process's 64 particles"):
-        MultinomialResampling().resample(weighted_state(), np.zeros(N - 1))
+        SystematicResampling().resample(weighted_state(), np.zeros(N - 1))
 
 
 def test_pack_and_unpack_round_trip():
@@ -125,3 +125,54 @@ def test_adaptive_warm_up_honours_the_resampling_threshold(threshold):
     if threshold == 0.9:
         # Some iteration resampled that the old hard-coded N / 2 would not have.
         assert np.any((stats.ess[: k - 1] >= 0.5 * N) & stats.resampled[1:k])
+
+
+# --- Systematic copy counts ---------------------------------------------------------------------
+
+
+def reference_systematic(weights, u):
+    """Textbook systematic resampling in floating point: points (j + u) / N against the CDF."""
+    n = len(weights)
+    cdf = np.cumsum(weights)
+    points = (np.arange(n) + u) / n
+    ancestors = np.minimum(np.searchsorted(cdf, points, side="right"), n - 1)
+    return np.bincount(ancestors, minlength=n)
+
+
+@pytest.mark.parametrize("n", [1, 2, 7, 64, 1000])
+def test_systematic_copies_sum_to_n_and_match_the_float_reference(n):
+    from pysmc.executor.sequential import SequentialExecutor
+    from pysmc.resampling.systematic import systematic_copies
+
+    rng = np.random.default_rng(n)
+    for _ in range(50):
+        w = rng.dirichlet(np.full(n, 0.5))
+        u = rng.uniform()
+        copies = systematic_copies(w, u, n, SequentialExecutor())
+        assert copies.dtype == np.int64 and copies.sum() == n and np.all(copies >= 0)
+        # Systematic: each particle gets floor(N w) or ceil(N w) copies
+        assert np.all(np.abs(copies - n * w) < 1 + 1e-9)
+        # The integer counts are the float ones, up to points that land within rounding of a
+        # boundary (the two place the shared offset slightly differently)
+        assert np.abs(copies - reference_systematic(w, 1 - u)).sum() <= 2
+
+
+def test_systematic_copies_are_unbiased():
+    from pysmc.executor.sequential import SequentialExecutor
+    from pysmc.resampling.systematic import systematic_copies
+
+    rng = np.random.default_rng(0)
+    w = rng.dirichlet(np.ones(10))
+    mean = np.mean(
+        [systematic_copies(w, u, 10, SequentialExecutor()) for u in rng.uniform(size=20000)],
+        axis=0,
+    )
+    np.testing.assert_allclose(mean, 10 * w, atol=0.02)
+
+
+def test_systematic_resampling_keeps_copies_of_an_ancestor_together():
+    state = weighted_state()
+    state.positions[:, 0] = np.arange(N)  # each particle's own index
+    state, _ = SystematicResampling(rng=1).resample(state)
+    ancestors = state.positions[:, 0]
+    assert np.all(np.diff(ancestors) >= 0)

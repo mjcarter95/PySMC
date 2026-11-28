@@ -111,7 +111,7 @@ class ResamplingBase(ABC):
         """
 
 
-# Signed, so that SMCComponents' masking (multiplying by int64 or bool arrays, then adding)
+# Signed, so that the redistribution's masking (multiplying by int64 or bool arrays, then adding)
 # keeps the words integer; uint64 times int64 would promote to float64 and lose bits.
 _WORD = np.dtype(np.int64)
 

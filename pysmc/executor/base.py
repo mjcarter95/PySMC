@@ -31,6 +31,10 @@ class ExecutorBase:
         """Elementwise sum of ``x`` over the processes."""
         pass
 
+    def exscan(self, x):
+        """Sum of ``x`` over the processes before this one (0 on the first)."""
+        pass
+
     def gather(self, x):
         pass
 

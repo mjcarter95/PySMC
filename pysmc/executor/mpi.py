@@ -19,6 +19,10 @@ class MPIExecutor(ExecutorBase):
     def sum(self, x):
         return self.comm.allreduce(x, op=MPI.SUM)
 
+    def exscan(self, x):
+        result = self.comm.exscan(x, op=MPI.SUM)
+        return 0 * x if result is None else result
+
     def gather(self, x):
         return self.comm.allgather(x)
 

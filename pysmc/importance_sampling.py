@@ -2,7 +2,7 @@ import autograd.numpy as np
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.recycling.none import NoRecycling
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 
 
 def normalise_weights(log_weights, executor=None):
@@ -112,7 +112,7 @@ def estimate_moments_tempered(
         recycling: Recycling scheme. Defaults to :class:`~pysmc.recycling.NoRecycling`.
         executor: Executor. Defaults to :class:`~pysmc.executor.sequential.SequentialExecutor`.
         resampler: Resampling scheme used in step 1. Defaults to
-            :class:`~pysmc.resampling.MultinomialResampling` with fresh random numbers; pass
+            :class:`~pysmc.resampling.SystematicResampling` with fresh random numbers; pass
             the sampler's own resampler for reproducible results.
 
     [1] Nguyen, T. L. T., Septier, F., Peters, G. W. and Delignon, Y. (2016). Efficient
@@ -125,7 +125,7 @@ def estimate_moments_tempered(
     if executor is None:
         executor = SequentialExecutor()
     if resampler is None:
-        resampler = MultinomialResampling(executor=executor)
+        resampler = SystematicResampling(executor=executor)
 
     for k, smc_state in enumerate(smc_states):
         # Resample from the SMC weights W_t. ``copy`` copies every array, so the recorded

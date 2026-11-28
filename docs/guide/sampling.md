@@ -207,5 +207,5 @@ Run with `mpiexec -n 4 python script.py`.
 
 - `num_samples` must be a power of two and divisible by the number of ranks.
 - `state` holds only this rank's particles. `stats` is the same on every rank.
-- Distributed resampling needs [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents). Without it, resampling runs on rank 0.
-- A seeded run is reproducible for a fixed number of ranks only.
+- Resampling is systematic and distributed across the ranks: particles move between ranks in O(log N) exchanges, and copies of each particle stay in order, so every slot gets the ancestor it would get on one rank.
+- A seeded run gives the same results on any power-of-two number of ranks, up to rounding: about 1e-13 relative, and about 1e-11 absolute with NUTS, whose trajectories amplify rounding. Every random number is keyed by the particle's global index, not the rank.

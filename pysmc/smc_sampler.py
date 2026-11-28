@@ -9,7 +9,7 @@ from pysmc.postprocessing.pareto import pareto_khat_of_state
 from pysmc.proposal.utils import count_divergent
 from pysmc.random import as_particle_random
 from pysmc.recycling.none import NoRecycling
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 from pysmc.weight_updater import WeightUpdater
 
 
@@ -155,7 +155,7 @@ class SMCSampler:
         self.executor = executor  # Executor (Sequential, MPI)
         self.rng = as_particle_random(rng)
 
-        self.resample_method = MultinomialResampling(
+        self.resample_method = SystematicResampling(
             resampling_threshold=resampling_threshold, executor=self.executor, rng=self.rng
         )
         self.weight_updater = WeightUpdater(

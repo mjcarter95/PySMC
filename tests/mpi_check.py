@@ -299,7 +299,7 @@ def check_resampling(executor, failures):
     from mpi4py import MPI
 
     from pysmc.importance_sampling import normalise_weights
-    from pysmc.resampling import MultinomialResampling
+    from pysmc.resampling import SystematicResampling
     from pysmc.state import SMCState
 
     class Counting(Target):
@@ -323,7 +323,7 @@ def check_resampling(executor, failures):
     label = 10.0 * state.positions[:, 0] + 3.0  # a function of each particle's position
     Counting.calls = 0
 
-    resampler = MultinomialResampling(executor=executor, rng=np.random.default_rng(7))
+    resampler = SystematicResampling(executor=executor, rng=np.random.default_rng(7))
     state, (label,) = resampler.resample(state, label)
 
     if Counting.calls:
@@ -336,6 +336,70 @@ def check_resampling(executor, failures):
         failures.append("resampling: log densities did not move with their particles")
     if MPI.COMM_WORLD.allreduce(len(state.positions)) != NUM_SAMPLES:
         failures.append("resampling: the particle count changed")
+
+
+def random_copies(rng, n, kind):
+    """Copy counts for n particles that sum to n, in one of several shapes."""
+    if kind == "one":  # every copy on one particle
+        copies = np.zeros(n, dtype=np.int64)
+        copies[rng.integers(n)] = n
+        return copies
+    if kind == "identity":
+        return np.ones(n, dtype=np.int64)
+    if kind == "sparse":  # a few particles share the copies
+        p = np.zeros(n)
+        p[rng.choice(n, size=max(1, n // 16), replace=False)] = 1.0
+        return rng.multinomial(n, p / p.sum()).astype(np.int64)
+    return rng.multinomial(n, rng.dirichlet(np.full(n, 0.3))).astype(np.int64)
+
+
+def check_redistribution_order(executor, failures):
+    """Redistribution leaves every slot with the ancestor np.repeat gives it on one process, for
+    many block sizes and copy patterns."""
+    from mpi4py import MPI
+
+    from pysmc.resampling.distributed import fixed_size_redistribution
+
+    comm = MPI.COMM_WORLD
+    for n_local in (1, 2, 4, 8, 32):
+        n = n_local * executor.num_procs
+        for trial in range(40):
+            kind = ("one", "identity", "sparse", "dirichlet")[trial % 4]
+            rng = np.random.default_rng([n, trial])  # the same on every rank
+            copies = random_copies(rng, n, kind)
+            ids = np.arange(n, dtype=np.int64)
+            rows = np.column_stack([ids, ~ids, ids * 3])  # several words per particle
+            block = slice(executor.rank * n_local, (executor.rank + 1) * n_local)
+            got = fixed_size_redistribution(comm, rows[block], copies[block])
+            expected = np.repeat(rows, copies, axis=0)[block]
+            if not np.array_equal(got, expected):
+                failures.append(
+                    f"redistribution: slots differ from np.repeat (n_local={n_local}, {kind})"
+                )
+                return
+
+
+def check_systematic_copies(executor, failures):
+    """The copy counts under MPI are those of one process on the gathered weights."""
+    from mpi4py import MPI
+
+    from pysmc.executor.sequential import SequentialExecutor
+    from pysmc.resampling.systematic import systematic_copies
+
+    n_local = NUM_SAMPLES // executor.num_procs
+    for trial in range(20):
+        rng = np.random.default_rng([trial])
+        w = rng.dirichlet(np.full(NUM_SAMPLES, 0.2 if trial % 2 else 5.0))
+        u = rng.uniform()
+        block = slice(executor.rank * n_local, (executor.rank + 1) * n_local)
+        copies = systematic_copies(w[block], u, NUM_SAMPLES, executor)
+        expected = systematic_copies(w, u, NUM_SAMPLES, SequentialExecutor())[block]
+        if not np.array_equal(copies, expected):
+            failures.append("systematic copies: differ from the single-process counts")
+            return
+        if MPI.COMM_WORLD.allreduce(int(copies.sum())) != NUM_SAMPLES:
+            failures.append("systematic copies: don't sum to N")
+            return
 
 
 def check_weighted_mean_covar(executor, failures):
@@ -565,6 +629,8 @@ def check(executor):
     comm = MPI.COMM_WORLD
     failures = []
     check_resampling(executor, failures)
+    check_redistribution_order(executor, failures)
+    check_systematic_copies(executor, failures)
     check_weighted_mean_covar(executor, failures)
     check_reductions_match_one_process(executor, failures)
     check_pretuning_draws(executor, failures)
@@ -602,10 +668,7 @@ def check(executor):
             print(f"{case.name:26s} mean {mean_err:.3f}  var {var_err:.3f}  log Z {log_z_err:.3f}")
 
     if executor.rank == 0:
-        from pysmc.resampling import multinomial
-
-        path = "SMCComponents" if multinomial.smccomponents_available else "gathered to rank 0"
-        print(f"{executor.num_procs} ranks, parallel resampling: {path}")
+        print(f"{executor.num_procs} ranks: all checks run")
     if failures:
         raise AssertionError("\n".join(failures))
 

@@ -10,6 +10,9 @@ class SequentialExecutor(ExecutorBase):
     def sum(self, x):
         return x
 
+    def exscan(self, x):
+        return 0 * x
+
     def gather(self, x):
         return x
 

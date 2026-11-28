@@ -8,7 +8,7 @@ from scipy.stats import multivariate_normal
 from pysmc.importance_sampling import normalise_weights
 from pysmc.initialise.gaussian import GaussianInitialiser
 from pysmc.initialise.tempered import TemperedInitialiser
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 from pysmc.state import SMCState
 from pysmc.tempering import LinearTempering
 
@@ -60,14 +60,14 @@ def weighted_state(num_particles=64, seed=0):
 
 
 def resample_with_multinomial(state):
-    state, _ = MultinomialResampling(rng=np.random.default_rng(1)).resample(state)
+    state, _ = SystematicResampling(rng=np.random.default_rng(1)).resample(state)
     return state
 
 
 def resample_with_step_size_state(state):
     # As in the adaptive sampler's warm-up: each particle's step size, Hbar and mu move with it.
     step_size, zeros = np.full(state.num_particles, 0.5), np.zeros(state.num_particles)
-    resampler = MultinomialResampling(rng=np.random.default_rng(1))
+    resampler = SystematicResampling(rng=np.random.default_rng(1))
     state, _ = resampler.resample(state, step_size, zeros, zeros.copy())
     return state
 

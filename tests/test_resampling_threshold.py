@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pysmc.importance_sampling import normalise_weights
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 from pysmc.state import SMCState
 
 NUM_PARTICLES = 100
@@ -44,7 +44,7 @@ def test_resampling_threshold_is_honoured(threshold, resampled):
     np.testing.assert_allclose(state.ess, 0.6 * NUM_PARTICLES)
     before = state.positions.copy()
 
-    resampler = MultinomialResampling(resampling_threshold=threshold, rng=np.random.default_rng(1))
+    resampler = SystematicResampling(resampling_threshold=threshold, rng=np.random.default_rng(1))
     state, _ = resampler.resample_if_required(state)
 
     did_resample = not np.array_equal(state.positions, before)
@@ -54,4 +54,4 @@ def test_resampling_threshold_is_honoured(threshold, resampled):
 @pytest.mark.parametrize("threshold", [-0.1, 1.5])
 def test_resampling_threshold_outside_unit_interval_is_rejected(threshold):
     with pytest.raises(ValueError, match="resampling_threshold"):
-        MultinomialResampling(resampling_threshold=threshold)
+        SystematicResampling(resampling_threshold=threshold)

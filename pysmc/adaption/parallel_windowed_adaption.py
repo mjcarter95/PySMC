@@ -5,7 +5,7 @@ from pysmc.executor.sequential import SequentialExecutor
 from pysmc.proposal.utils import count_divergent, draw_rows
 from pysmc.random import Site, as_particle_random
 from pysmc.recycling import NoRecycling
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 from pysmc.state import ParticleAttribute
 from pysmc.weight_updater import WeightUpdater
 
@@ -194,7 +194,7 @@ class ParallelWindowedAdaption:
         )
 
         # Sampler components
-        self.resample_method = MultinomialResampling(
+        self.resample_method = SystematicResampling(
             resampling_threshold=resampling_threshold, executor=self.executor, rng=self.rng
         )
         self.weight_updater = WeightUpdater(

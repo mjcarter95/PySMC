@@ -5,7 +5,7 @@ import pytest
 
 from pysmc.importance_sampling import normalise_weights
 from pysmc.resampling.base import pack, unpack
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 from pysmc.state import Particle, ParticleAttribute, SMCState
 
 DIM, N = 3, 32
@@ -125,7 +125,7 @@ def test_resampling_moves_every_registered_attribute_exactly():
     state.register(ParticleAttribute("diagnostic", resample=False), np.arange(N, dtype=float))
     first_coordinate = state.positions[:, 0].copy()
 
-    state, _ = MultinomialResampling(rng=np.random.default_rng(1)).resample(state)
+    state, _ = SystematicResampling(rng=np.random.default_rng(1)).resample(state)
 
     ancestors = np.array([np.flatnonzero(first_coordinate == x)[0] for x in state.positions[:, 0]])
     assert len(np.unique(ancestors)) < N  # it did resample

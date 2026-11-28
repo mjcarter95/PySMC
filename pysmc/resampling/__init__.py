@@ -1,4 +1,4 @@
 from .base import ResamplingBase
-from .multinomial import MultinomialResampling
+from .systematic import SystematicResampling, systematic_copies
 
-__all__ = ["ResamplingBase", "MultinomialResampling"]
+__all__ = ["ResamplingBase", "SystematicResampling", "systematic_copies"]

@@ -54,7 +54,7 @@ Examples whose optional dependencies aren't installed are skipped. To run one ex
 
 **NOTE**:
 - The [BridgeStan](https://github.com/roualdes/bridgestan) Pythonic interface to Stan must be installed in order to sample from Stan models.
-- MPI must be installed on your system to run in parallel. Distributed resampling with MPI is available through the [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents) module. If this module is not installed, resampling will occur centrally on rank zero.
+- MPI must be installed on your system to run in parallel (`pip install pysmc[mpi]`). Resampling is distributed across the ranks, with the O(log N) redistribution of Varsi, Maskell and Spirakis (2021) ported from [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents).
 
 ## Documentation
 
