@@ -28,7 +28,7 @@ def normalise_weights(log_weights, executor=None):
         executor = SequentialExecutor()
 
     finite = np.isfinite(log_weights)
-    log_normalising_constant = executor.logsumexp(log_weights[finite])
+    log_normalising_constant = executor.logsumexp(log_weights, where=finite)
     if not np.isfinite(log_normalising_constant):
         raise ValueError(
             "No particle has a finite log weight, so the weights can't be normalised. The "
@@ -43,11 +43,11 @@ def normalise_weights(log_weights, executor=None):
     # entirely, N equal log weights each get weight 1. Then normalise relative to the largest log
     # weight instead, which always sums to 1. Only then, so that ordinary runs (where the sum is
     # 1 to rounding) are unchanged to the last bit.
-    if abs(executor.sum(np.sum(normalised_weights)) - 1.0) > 1e-8:
+    if abs(executor.total(normalised_weights) - 1.0) > 1e-8:
         local_max = np.max(log_weights[finite]) if finite.any() else -np.inf
         shifted = np.zeros(np.shape(log_weights))
         shifted[finite] = np.exp(log_weights[finite] - executor.max(local_max))
-        normalised_weights = shifted / executor.sum(np.sum(shifted))
+        normalised_weights = shifted / executor.total(shifted)
 
     return normalised_weights, log_normalising_constant
 

@@ -355,6 +355,45 @@ def check_weighted_mean_covar(executor, failures):
         failures.append("weighted_mean_covar: the covariance differs from np.cov")
 
 
+def check_reductions_match_one_process(executor, failures):
+    """Every reduction over the particles matches the single-process one on the gathered data,
+    to rounding."""
+    from mpi4py import MPI
+
+    from pysmc.executor.sequential import SequentialExecutor
+
+    rng = np.random.default_rng(300 + executor.rank)
+    n_local = NUM_SAMPLES // executor.num_procs
+    X = rng.normal(size=(n_local, 4)) * 10.0 ** rng.integers(-8, 9, size=(n_local, 1))
+    w = rng.uniform(size=n_local)
+    w[::5] = 0.0
+    x = rng.normal(size=n_local) * 50
+    keep = rng.uniform(size=n_local) < 0.7
+    gathered = [np.concatenate(MPI.COMM_WORLD.allgather(a)) for a in (X, w, x, keep)]
+    one = SequentialExecutor()
+    pairs = {
+        "total": (executor.total(X), one.total(gathered[0])),
+        "weighted_sum": (executor.weighted_sum(X, w), one.weighted_sum(gathered[0], gathered[1])),
+        "logsumexp": (
+            executor.logsumexp(x, where=keep),
+            one.logsumexp(gathered[2], where=gathered[3]),
+        ),
+        "ess": (
+            executor.ess(w / executor.total(w)),
+            one.ess(gathered[1] / one.total(gathered[1])),
+        ),
+        "weighted_mean_covar": (
+            np.concatenate([np.ravel(a) for a in executor.weighted_mean_covar(X, w)]),
+            np.concatenate(
+                [np.ravel(a) for a in one.weighted_mean_covar(gathered[0], gathered[1])]
+            ),
+        ),
+    }
+    for name, (got, expected) in pairs.items():
+        if not np.allclose(got, expected, rtol=1e-12, atol=0):
+            failures.append(f"{name}: differs from the single-process result beyond rounding")
+
+
 def check_pretuning_draws(executor, failures):
     """Pre-tuning draws each particle's values from all ranks' trials, not only its own."""
     from pysmc.adaption import PreTuning
@@ -527,6 +566,7 @@ def check(executor):
     failures = []
     check_resampling(executor, failures)
     check_weighted_mean_covar(executor, failures)
+    check_reductions_match_one_process(executor, failures)
     check_pretuning_draws(executor, failures)
     check_ft_draws(executor, failures)
     check_experimental_lkernels(executor, failures)

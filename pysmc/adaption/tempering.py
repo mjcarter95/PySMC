@@ -52,7 +52,7 @@ def weighted_variance(positions, weights, executor=None):
     if executor is None:
         executor = SequentialExecutor()
     w, ok = _usable(positions, weights)
-    total = executor.sum(np.sum(w))
+    total = executor.total(w)
     if not total > 0:
         return None
     x = np.where(ok[:, None], positions, 0.0)
@@ -79,7 +79,7 @@ def weighted_correlation(a, b, weights, executor=None):
     if executor is None:
         executor = SequentialExecutor()
     w, ok = _usable(np.concatenate([a, b], axis=1), weights)
-    total = executor.sum(np.sum(w))
+    total = executor.total(w)
     if not total > 0:
         return np.ones(np.shape(a)[1])
     a = np.where(ok[:, None], a, 0.0)

@@ -4,7 +4,6 @@ import inspect
 
 import numpy as np
 import pytest
-from scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
 import pysmc
@@ -49,9 +48,6 @@ class FakeExecutor(SequentialExecutor):
 
     def sum(self, x):
         return self.num_procs * x
-
-    def logsumexp(self, x):
-        return np.log(self.num_procs) + logsumexp(x)
 
 
 def make(api, **kwargs):

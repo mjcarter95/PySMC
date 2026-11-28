@@ -22,6 +22,6 @@ class NCRecycling(RecyclingBase):
         """Set ``smc_state.recycling_constant`` to log Z_hat_k."""
 
         index = ~np.isneginf(smc_state.log_weights)
-        smc_state.recycling_constant = self.executor.logsumexp(smc_state.log_weights[index])
+        smc_state.recycling_constant = self.executor.logsumexp(smc_state.log_weights, where=index)
 
         return smc_state

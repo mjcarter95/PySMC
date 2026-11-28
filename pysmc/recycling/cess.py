@@ -42,7 +42,8 @@ class CESSRecycling(RecyclingBase):
 
         # Particles with zero previous weight also have zero current weight, so contribute 0.
         index = weights_old > 0
-        denominator = self.executor.reduce(np.sum(np.square(weights[index]) / weights_old[index]))
+        ratios = np.divide(np.square(weights), weights_old, out=np.zeros_like(weights), where=index)
+        denominator = self.executor.total(ratios)
         smc_state.recycling_constant = smc_state.num_particles / denominator
 
         return smc_state

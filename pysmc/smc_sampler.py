@@ -15,7 +15,7 @@ from pysmc.weight_updater import WeightUpdater
 
 def mean_acceptance(smc_state, executor):
     """Mean of the per-particle acceptance over all particles on all processes."""
-    return executor.sum(np.sum(smc_state.acceptance_rate)) / smc_state.num_particles
+    return executor.total(smc_state.acceptance_rate) / smc_state.num_particles
 
 
 def _per_iteration(name, doc):

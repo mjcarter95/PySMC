@@ -1,5 +1,3 @@
-import numpy as np
-
 from pysmc.recycling.base import RecyclingBase
 
 
@@ -25,8 +23,6 @@ class ESSRecycling(RecyclingBase):
             ess_constant: Constant used in the ESS recycling scheme.
         """
 
-        smc_state.recycling_constant = 1 / self.executor.reduce(
-            np.sum(np.square(smc_state.normalised_weights))
-        )
+        smc_state.recycling_constant = self.executor.ess(smc_state.normalised_weights)
 
         return smc_state

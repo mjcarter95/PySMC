@@ -335,7 +335,7 @@ class SMCState:
     @property
     def ess(self):
         """Effective Sample Size (ESS) computed from normalised weights."""
-        return 1 / self.executor.reduce(np.sum(np.square(self.normalised_weights)))
+        return self.executor.ess(self.normalised_weights)
 
     def _shift(self, name, value):
         """Keep the current value of ``name`` as its old value, then set it to ``value``."""

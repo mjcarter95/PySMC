@@ -23,10 +23,9 @@ def incremental_ess(log_likelihood, delta_phi, executor):
     """
     logw = delta_phi * log_likelihood
     index = ~np.isneginf(logw)
-    log_total = executor.logsumexp(logw[index])
-    wn = np.exp(logw[index] - log_total)
-    # Sum locally, then over the processes
-    return 1 / executor.sum(np.sum(np.square(wn)))
+    log_total = executor.logsumexp(logw, where=index)
+    wn = np.where(index, np.exp(np.where(index, logw, log_total) - log_total), 0.0)
+    return executor.ess(wn)
 
 
 class AdaptiveTempering(TemperingBase):

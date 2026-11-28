@@ -235,6 +235,10 @@ state[3]["step_size"]  # read-only view of particle 3
 
 The state's own attributes are `position`, `momentum`, `log_pdf`, `grad`, `log_weight` and `normalised_weight`; `state.positions`, `state.log_pdfs`, `state.positions_old` and the other property names are the same arrays. Registering an attribute that already exists with the same definition does nothing, so a component can register its attributes every time it runs.
 
+### Sums over the particles
+
+Compute population quantities with the executor's reductions, which sum over this process's particles and then over the processes: `executor.total(x)` (the sum along the particle axis), `executor.weighted_sum(x, w)`, `executor.logsumexp(x, where=mask)`, `executor.ess(w)` and `executor.weighted_mean_covar(X, w)`. `executor.sum` adds a value elementwise over the processes, so sum over your own particles first. A different number of processes changes the reductions only by rounding (about 1e-15 relative).
+
 ### Initial distribution
 
 There's rarely a need to write an initialiser: pass any object with `rvs(size, random_state)` and `logpdf(x)` as `initial_distribution` (or as the initialiser's `distribution`).
