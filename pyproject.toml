@@ -36,6 +36,8 @@ dependencies = [
     "scikit-learn>=1.3",
     "autograd>=1.7",
     "tqdm>=4.65",
+    # Compiles the keyed Philox random numbers (pysmc.random)
+    "numba>=0.61",
 ]
 
 [project.optional-dependencies]

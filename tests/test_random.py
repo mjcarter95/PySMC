@@ -221,3 +221,38 @@ def test_invalid_seed(seed):
 def test_empty_batch():
     rand = ParticleRandom(0)
     assert rand.normal(np.array([], dtype=int), 0, Site.MOMENTUM, size=(3,)).shape == (0, 3)
+
+
+def _reference_words(rand, ids, k, site, sub, step, num_words):
+    """The words from the NumPy reference Philox, with the counter layout written out."""
+    ids = np.asarray(ids, dtype=np.uint64)
+    blocks = -(-num_words // 4)
+    counter = np.empty((len(ids), blocks, 4), dtype=np.uint64)
+    counter[:, :, 0] = ids[:, None]
+    counter[:, :, 1] = k
+    counter[:, :, 2] = ((np.uint64(site) << np.uint64(16)) | np.asarray(sub, np.uint64))[:, None]
+    counter[:, :, 3] = (np.asarray(step, np.uint64) << np.uint64(16))[:, None] | np.arange(
+        blocks, dtype=np.uint64
+    )
+    out = philox4x32(counter.reshape(-1, 4), (rand.seed & 0xFFFFFFFF, rand.seed >> 32))
+    return out.reshape(len(ids), -1)[:, :num_words]
+
+
+@pytest.mark.parametrize("num_words", [1, 2, 3, 4, 5, 8, 13])
+def test_compiled_kernels_match_the_numpy_reference(num_words):
+    rand = ParticleRandom(2**64 - 12345)
+    gen = np.random.default_rng(0)
+    ids = gen.integers(0, 2**32, size=50)
+    sub = gen.integers(0, 2**16, size=50)
+    step = gen.integers(0, 2**16, size=50)
+    expected = _reference_words(rand, ids, 2**32 - 7, Site.NUTS_SELECT, sub, step, num_words)
+    words = rand.words(ids, 2**32 - 7, Site.NUTS_SELECT, sub, num_words, step)
+    np.testing.assert_array_equal(words, expected)
+
+    # Uniforms are built from consecutive word pairs, high word first
+    count = num_words // 2
+    if count:
+        w = expected[:, : 2 * count].astype(np.uint64)
+        r = ((w[:, 0::2] << np.uint64(32)) | w[:, 1::2]) >> np.uint64(11)
+        u = rand.uniform(ids, 2**32 - 7, Site.NUTS_SELECT, sub, (count,), step)
+        np.testing.assert_array_equal(u, (r.astype(np.float64) + 0.5) * 2.0**-53)

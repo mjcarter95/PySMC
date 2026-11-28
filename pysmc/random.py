@@ -23,6 +23,8 @@ from enum import IntEnum, unique
 import numpy as np
 from scipy.special import ndtr, ndtri
 
+from pysmc._philox_kernels import philox_uint64, philox_uniform, philox_words
+
 __all__ = [
     "POPULATION_ID",
     "Draws",
@@ -131,7 +133,7 @@ def _as_ids(ids):
     ids = ids.astype(np.int64)
     if ids.size and (ids.min() < 0 or ids.max() > POPULATION_ID):
         raise ValueError(f"Particle ids must be in [0, {POPULATION_ID}].")
-    return ids.astype(np.uint64)
+    return np.ascontiguousarray(ids, dtype=np.uint64)
 
 
 def _check_word(value, name, limit=1 << 32):
@@ -175,7 +177,7 @@ class ParticleRandom:
             raise TypeError(f"seed must be a non-negative integer, got {seed!r}.")
         self.seed = _check_word(seed, "seed", 1 << 64)
         self._key = (self.seed & 0xFFFFFFFF, self.seed >> 32)
-        self._round_keys = _round_keys(self._key, 10)
+        self._k0, self._k1 = (np.uint64(w) for w in self._key)
         self.event = -1
 
     def __repr__(self):
@@ -193,7 +195,10 @@ class ParticleRandom:
         """Move to the next draw event, and return a :class:`Draws` for ``ids`` at it."""
         return Draws(self, ids, self.advance())
 
-    # ------------------------------------------------------------------ raw bits
+    # ------------------------------------------------------------------ checked entry points
+
+    def _checked(self, ids, k, site):
+        return _as_ids(ids), np.uint64(_check_word(k, "k")), _check_site(site)
 
     def words(self, ids, k, site, sub=0, num_words=4, step=0):
         """``num_words`` random 32-bit words per id, as a ``(len(ids), num_words)`` uint32 array.
@@ -201,38 +206,16 @@ class ParticleRandom:
         The counter of block ``b`` of particle ``i``'s words is
         ``(ids[i], k, site << 16 | sub, step << 16 | b)``.
         """
-        ids = _as_ids(ids)
-        k = _check_word(k, "k")
-        site = _check_word(site, "site", _MAX_SUB)
-        sub = _per_id(sub, ids.shape, "sub")
-        step = _per_id(step, ids.shape, "step")
+        uids, k, site = self._checked(ids, k, site)
         num_words = int(num_words)
-        num_blocks = -(-num_words // 4)
-        if num_blocks > _MAX_SUB:
+        if -(-num_words // 4) > _MAX_SUB:
             raise ValueError(f"At most {4 * _MAX_SUB} words per draw, got {num_words}.")
-        n = ids.size
-        counter = np.empty((n, num_blocks, 4), dtype=np.uint64)
-        counter[:, :, 0] = ids[:, None]
-        counter[:, :, 1] = k
-        counter[:, :, 2] = ((np.uint64(site) << np.uint64(16)) | sub)[:, None]
-        counter[:, :, 3] = (step << np.uint64(16))[:, None] | np.arange(num_blocks, dtype=np.uint64)
-        out = philox4x32(counter.reshape(-1, 4), self._key, round_keys=self._round_keys)
-        return out.reshape(n, num_blocks * 4)[:, :num_words]
-
-    def _uint64(self, ids, k, site, sub, step, size):
-        """One 64-bit word per value: ``(len(ids), *size)`` uint64."""
-        size = _size(size)
-        count = int(np.prod(size, dtype=np.int64))
-        w = self.words(ids, k, site, sub, 2 * count, step).astype(np.uint64)
-        r = (w[:, 0::2] << _SHIFT32) | w[:, 1::2]
-        return r.reshape(len(r), *size)
-
-    # ------------------------------------------------------------------ transforms
+        sub, step = _key_words(sub, step, uids.size)
+        return philox_words(uids, k, site, sub, step, num_words, self._k0, self._k1)
 
     def uniform(self, ids, k, site, sub=0, size=(), step=0):
         """Uniform draws in the open interval (0, 1), with 53 random bits each."""
-        r = self._uint64(ids, k, site, sub, step, size) >> np.uint64(11)
-        return (r.astype(np.float64) + 0.5) * 2.0**-53
+        return self._uniform(*self._checked(ids, k, site), sub, size, step)
 
     def normal(self, ids, k, site, sub=0, size=(), step=0):
         """Standard normal draws, by the inverse normal CDF of :meth:`uniform`."""
@@ -250,7 +233,26 @@ class ParticleRandom:
         [1, 2**32]. The probabilities differ from uniform by less than
         ``(high - low) * 2**-64``.
         """
-        r = self._uint64(ids, k, site, sub, step, size)
+        return self._integers(*self._checked(ids, k, site), low, high, sub, size, step)
+
+    # ------------------------------------------------------------------ unchecked core
+
+    def _uniform(self, uids, k, site, sub, size, step):
+        """:meth:`uniform` for ids already checked (a uint64 array), ``k`` and ``site``."""
+        size = _size(size)
+        count = _count(size)
+        sub, step = _key_words(sub, step, uids.size)
+        out = philox_uniform(uids, k, site, sub, step, count, self._k0, self._k1)
+        return out.reshape(uids.size, *size)
+
+    def _exponential(self, uids, k, site, sub, size, step):
+        return -np.log(self._uniform(uids, k, site, sub, size, step))
+
+    def _integers(self, uids, k, site, low, high, sub, size, step):
+        size = _size(size)
+        sub, step = _key_words(sub, step, uids.size)
+        r = philox_uint64(uids, k, site, sub, step, _count(size), self._k0, self._k1)
+        r = r.reshape(uids.size, *size)
         low = np.asarray(low, dtype=np.int64)
         span = np.asarray(high, dtype=np.int64) - low
         if span.size and (span.min() < 1 or span.max() > 1 << 32):
@@ -308,31 +310,42 @@ class Draws:
     step=...)`` sets the defaults, so code that draws at one site needn't know the depth or
     step it is called at. Methods take the ``site`` first, then the remaining arguments of the
     :class:`ParticleRandom` method.
+
+    The ids and ``k`` are checked once, when the Draws is made; each draw then checks only its
+    site, ``sub`` and ``step``.
     """
 
-    def __init__(self, rand, ids, k, sub=0, step=0):
+    def __init__(self, rand, ids, k, sub=0, step=0, *, _uids=None):
         self.rand = rand
-        self.ids = np.asarray(ids)
-        self.k = int(k)
+        self._uids = _as_ids(ids) if _uids is None else _uids
+        self.k = _check_word(k, "k")
+        self._k = np.uint64(self.k)
         self.sub = sub
         self.step = step
 
+    @property
+    def ids(self):
+        """The particles' global ids."""
+        return self._uids.astype(np.int64)
+
     def __len__(self):
-        return len(self.ids)
+        return len(self._uids)
 
     def __getitem__(self, index):
-        index = np.asarray(index) if not isinstance(index, slice) else index
+        if not isinstance(index, slice):
+            index = np.asarray(index)
         sub, step = (v[index] if np.ndim(v) else v for v in (self.sub, self.step))
-        return Draws(self.rand, self.ids[index], self.k, sub, step)
+        return Draws(self.rand, None, self.k, sub, step, _uids=self._uids[index])
 
     def at(self, sub=None, step=None):
         """The same draws with default ``sub`` and ``step`` (the current ones where None)."""
         return Draws(
             self.rand,
-            self.ids,
+            None,
             self.k,
             self.sub if sub is None else sub,
             self.step if step is None else step,
+            _uids=self._uids,
         )
 
     def __repr__(self):
@@ -343,19 +356,20 @@ class Draws:
 
     def uniform(self, site, sub=None, size=(), step=None):
         sub, step = self._key(sub, step)
-        return self.rand.uniform(self.ids, self.k, site, sub, size, step)
+        return self.rand._uniform(self._uids, self._k, _check_site(site), sub, size, step)
 
     def normal(self, site, sub=None, size=(), step=None):
-        sub, step = self._key(sub, step)
-        return self.rand.normal(self.ids, self.k, site, sub, size, step)
+        return ndtri(self.uniform(site, sub, size, step))
 
     def exponential(self, site, sub=None, size=(), step=None):
         sub, step = self._key(sub, step)
-        return self.rand.exponential(self.ids, self.k, site, sub, size, step)
+        return self.rand._exponential(self._uids, self._k, _check_site(site), sub, size, step)
 
     def integers(self, site, low, high, sub=None, size=(), step=None):
         sub, step = self._key(sub, step)
-        return self.rand.integers(self.ids, self.k, site, low, high, sub, size, step)
+        return self.rand._integers(
+            self._uids, self._k, _check_site(site), low, high, sub, size, step
+        )
 
     def truncated_normal(self, site, loc, scale, lower, sub=None, step=None):
         sub, step = self._key(sub, step)
@@ -382,6 +396,37 @@ def as_particle_random(rng):
     if isinstance(rng, np.random.Generator):
         return ParticleRandom(int(rng.integers(0, 2**63)))
     return ParticleRandom(rng)
+
+
+def _check_site(site):
+    """``site`` as a uint64, after checking it fits its 16 bits (else streams could collide)."""
+    if not 0 <= site < _MAX_SUB:
+        raise ValueError(f"site must be an integer in [0, {_MAX_SUB}), got {site}.")
+    return np.uint64(int(site))
+
+
+def _key_words(sub, step, n):
+    """``sub`` and ``step`` as uint64 arrays of length ``n``, after checking they fit 16 bits.
+
+    Out-of-range values would spill into the neighbouring counter bits, so two different draws
+    could share a stream: these checks are never skipped.
+    """
+    return _key_word(sub, n, "sub"), _key_word(step, n, "step")
+
+
+def _key_word(value, n, name):
+    if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
+        if not 0 <= value < _MAX_SUB:
+            raise ValueError(f"{name} must be in [0, {_MAX_SUB}), got {value}.")
+        return np.full(n, value, dtype=np.uint64)
+    return np.ascontiguousarray(_per_id(value, (n,), name))
+
+
+def _count(size):
+    count = int(np.prod(size, dtype=np.int64))
+    if -(-count // 2) > _MAX_SUB:
+        raise ValueError(f"At most {2 * _MAX_SUB} values per particle in one draw, got {count}.")
+    return count
 
 
 def _per_id(value, shape, name):

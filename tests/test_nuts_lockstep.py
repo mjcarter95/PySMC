@@ -73,11 +73,11 @@ class ConstantParticleRandom(ParticleRandom):
         super().__init__(0)
         self.u, self.e = u, e
 
-    def uniform(self, ids, k, site, sub=0, size=(), step=0):
-        return np.full((len(ids), *np.atleast_1d(size).astype(int)), self.u)
+    def _uniform(self, uids, k, site, sub, size, step):
+        return np.full((len(uids), *np.atleast_1d(size).astype(int)), self.u)
 
-    def exponential(self, ids, k, site, sub=0, size=(), step=0):
-        return np.full((len(ids), *np.atleast_1d(size).astype(int)), self.e)
+    def _exponential(self, uids, k, site, sub, size, step):
+        return np.full((len(uids), *np.atleast_1d(size).astype(int)), self.e)
 
 
 def stan_nuts(
