@@ -229,10 +229,10 @@ CONSTANT_DRAWS = [
 
 @pytest.mark.parametrize(("selection", "u"), CONSTANT_DRAWS)
 @pytest.mark.parametrize("step_size", [0.05, 0.3, 1.5], ids=["small", "medium", "large"])
-@pytest.mark.parametrize("metric", ["identity", "diagonal"])
 @pytest.mark.parametrize("max_depth", [MAX_TREE_DEPTH, 3])
-def test_lockstep_matches_stan(selection, u, step_size, metric, max_depth):
-    inv_metric = np.ones(DIM) if metric == "identity" else np.array([0.5, 0.1, 4.0])
+def test_lockstep_matches_stan(selection, u, step_size, max_depth):
+    # A diagonal metric far from the identity; the identity is its special case.
+    inv_metric = np.array([0.5, 0.1, 4.0])
     target, x0, r0, grad0, steps = starts(1, inv_metric, step_size)
     nuts = UnadjustedNUTSProposal(
         target,

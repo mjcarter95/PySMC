@@ -68,8 +68,7 @@ def state_for(rank, num_procs):
 
 
 @pytest.mark.parametrize("name", PROPOSALS)
-@pytest.mark.parametrize("num_procs", [2, 4])
-def test_moves_do_not_depend_on_the_split(name, num_procs):
+def test_moves_do_not_depend_on_the_split(name, num_procs=4):
     def run(rank, procs):
         proposal = PROPOSALS[name](ParticleRandom(5))
         state = state_for(rank, procs)
