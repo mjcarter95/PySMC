@@ -405,31 +405,19 @@ TEMPERED_CASES = [
     Case("nuts", True, True, num_particles=300, num_iters=8, num_replicates=24),
     Case("nuts", True, True, 300, 8, 24, selection="multinomial"),
     Case("nuts", True, True, 300, 8, 24, steps="jitter"),
-    # Metric (RW step variance) adapted from the particles, with one move and with adaptive
-    # moves per temperature
-    Case("rw", True, True, 4000, 20, 40, adaptation="metric"),
-    Case("rw", True, True, 2000, 10, 40, adaptation="metric", moves="adaptive"),
-    Case("hmc", True, True, 4000, 20, 40, adaptation="metric"),
-    Case("hmc", True, True, 2000, 10, 40, adaptation="metric", moves="adaptive"),
-    # 32 replicates: at 24 the mean's power check sits at its limit (0.034-0.058)
-    Case("nuts", True, True, 300, 8, 32, adaptation="metric"),
-    Case("nuts", True, True, 300, 8, 32, adaptation="metric", moves="adaptive"),
-    # Step sizes (RW scales, HMC numbers of steps) chosen by pre-tuning, with one move and with
-    # adaptive moves per temperature
-    Case("rw", True, True, 4000, 20, 40, adaptation="pretuning"),
-    Case("rw", True, True, 2000, 10, 40, adaptation="pretuning", moves="adaptive"),
-    Case("hmc", True, True, 4000, 20, 40, adaptation="pretuning"),
-    Case("hmc", True, True, 2000, 10, 40, adaptation="pretuning", moves="adaptive"),
-    Case("nuts", True, True, 300, 8, 32, adaptation="pretuning"),
-    Case("nuts", True, True, 300, 8, 32, adaptation="pretuning", moves="adaptive"),
-    # Step sizes (RW scales, HMC numbers of steps) tuned by FT, with one move and with adaptive
-    # moves per temperature
-    Case("rw", True, True, 4000, 20, 40, adaptation="ft"),
-    Case("rw", True, True, 2000, 10, 40, adaptation="ft", moves="adaptive"),
-    Case("hmc", True, True, 4000, 20, 40, adaptation="ft"),
-    Case("hmc", True, True, 2000, 10, 40, adaptation="ft", moves="adaptive"),
-    Case("nuts", True, True, 300, 8, 32, adaptation="ft"),
-    Case("nuts", True, True, 300, 8, 32, adaptation="ft", moves="adaptive"),
+    # The particle-adapted tuning, each with adaptive moves per temperature: the metric (RW step
+    # variance) from the particles; the step sizes (RW scales, HMC numbers of steps) chosen by
+    # pre-tuning; or tuned by FT. Adaptive moves exercise the same tuning as one move, more often.
+    # 32 NUTS replicates: at 24 the mean's power check sits at its limit (0.034-0.058).
+    *(
+        Case(proposal, True, True, *size, adaptation=adaptation, moves="adaptive")
+        for adaptation in ("metric", "pretuning", "ft")
+        for proposal, size in (
+            ("rw", (2000, 10, 40)),
+            ("hmc", (2000, 10, 40)),
+            ("nuts", (300, 8, 32)),
+        )
+    ),
 ]
 CASES = FIXED_CASES + TEMPERED_CASES
 

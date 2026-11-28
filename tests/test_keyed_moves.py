@@ -15,6 +15,7 @@ from pysmc.proposal import (
     RWProposal,
     UnadjustedHMCProposal,
     UnadjustedNUTSProposal,
+    UnadjustedRWProposal,
 )
 from pysmc.random import ParticleRandom
 from pysmc.state import SMCState
@@ -42,7 +43,8 @@ class FakeRank(SequentialExecutor):
 
 
 PROPOSALS = {
-    "rw": lambda rng: RWProposal(Banana(), 0.5, rng=rng),
+    "rw": lambda rng: UnadjustedRWProposal(Banana(), 0.5, rng=rng),
+    "rw-ar": lambda rng: RWProposal(Banana(), 0.5, rng=rng),
     "hmc-jitter": lambda rng: UnadjustedHMCProposal(
         Banana(), 0.3, 6, step_size_jitter=0.2, num_steps_jitter=0.5, rng=rng
     ),

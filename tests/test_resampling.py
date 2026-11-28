@@ -127,6 +127,49 @@ def test_adaptive_warm_up_honours_the_resampling_threshold(threshold):
         assert np.any((stats.ess[: k - 1] >= 0.5 * N) & stats.resampled[1:k])
 
 
+# --- The resampling threshold -----------------------------------------------------------------
+
+# ESS = 0.6 N exactly needs 0.6 N to be a whole number of particles
+NUM_PARTICLES = 100
+
+
+def state_with_ess_fraction(fraction):
+    """Equal weight on round(fraction * N) particles and zero on the rest: ESS = fraction * N."""
+    target = CountingTarget()
+    state = SMCState(target, NUM_PARTICLES)
+    state.positions = np.random.default_rng(0).normal(size=(NUM_PARTICLES, DIM))
+    state.momenta = np.zeros_like(state.positions)
+    state.log_pdfs = target.logpdf(state.positions)
+    state.log_pdf_grads = target.logpdfgrad(state.positions)
+    log_w = np.full(NUM_PARTICLES, -np.inf)
+    log_w[: round(fraction * NUM_PARTICLES)] = 0.0
+    state.log_weights = log_w
+    state.normalised_weights, state.log_normalising_constant = normalise_weights(log_w)
+    return state
+
+
+@pytest.mark.parametrize(
+    ("threshold", "resampled"),
+    [(0.5, False), (0.7, True), (0.0, False), (1.0, True)],
+)
+def test_resampling_threshold_is_honoured(threshold, resampled):
+    state = state_with_ess_fraction(0.6)
+    np.testing.assert_allclose(state.ess, 0.6 * NUM_PARTICLES)
+    before = state.positions.copy()
+
+    resampler = SystematicResampling(resampling_threshold=threshold, rng=np.random.default_rng(1))
+    state, _ = resampler.resample_if_required(state)
+
+    did_resample = not np.array_equal(state.positions, before)
+    assert did_resample == resampled
+
+
+@pytest.mark.parametrize("threshold", [-0.1, 1.5])
+def test_resampling_threshold_outside_unit_interval_is_rejected(threshold):
+    with pytest.raises(ValueError, match="resampling_threshold"):
+        SystematicResampling(resampling_threshold=threshold)
+
+
 # --- Systematic copy counts ---------------------------------------------------------------------
 
 

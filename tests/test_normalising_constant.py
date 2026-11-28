@@ -59,7 +59,7 @@ def weighted_state(num_particles=64, seed=0):
     return state
 
 
-def resample_with_multinomial(state):
+def resample_systematically(state):
     state, _ = SystematicResampling(rng=np.random.default_rng(1)).resample(state)
     return state
 
@@ -72,7 +72,7 @@ def resample_with_step_size_state(state):
     return state
 
 
-@pytest.mark.parametrize("resample", [resample_with_multinomial, resample_with_step_size_state])
+@pytest.mark.parametrize("resample", [resample_systematically, resample_with_step_size_state])
 def test_resampling_keeps_the_normalising_constant_estimate(resample):
     state = weighted_state()
     log_z = state.log_normalising_constant

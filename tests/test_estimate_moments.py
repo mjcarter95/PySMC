@@ -1,9 +1,15 @@
+"""Importance-sampling estimates of the moments at one iteration and recycled tempered run."""
+
 import numpy as np
 import pytest
 from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.importance_sampling import estimate_moments_tempered, normalise_weights
+from pysmc.importance_sampling import (
+    estimate_moments,
+    estimate_moments_tempered,
+    normalise_weights,
+)
 from pysmc.recycling.ess import ESSRecycling
 from pysmc.resampling.systematic import SystematicResampling
 from pysmc.state import SMCState
@@ -37,6 +43,22 @@ def _weighted_state(target, phi, num_particles, rng):
     state.log_weights = target.logpdf(state.positions, phi=phi) - proposal.logpdf(state.positions)
     state.normalised_weights, _ = normalise_weights(state.log_weights)
     return state
+
+
+def test_estimates_are_the_weighted_mean_and_variance():
+    rng = np.random.default_rng(0)
+    state = _weighted_state(GeometricBridge(), 1.0, 64, rng)
+    state.normalised_weights[::9] = 0.0
+    state.positions[::9] = np.inf  # zero-weight particles don't contribute, even when non-finite
+    state.normalised_weights /= state.normalised_weights.sum()
+    mean, variance = estimate_moments(state)
+    keep = state.normalised_weights > 0
+    x, w = state.positions[keep], state.normalised_weights[keep]
+    expected_mean = np.average(x, axis=0, weights=w)
+    np.testing.assert_allclose(mean, expected_mean, rtol=1e-12)
+    np.testing.assert_allclose(
+        variance, np.average((x - expected_mean) ** 2, axis=0, weights=w), rtol=1e-12
+    )
 
 
 def test_tempered_estimates_target_final_distribution():

@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+import pysmc
 from pysmc.importance_sampling import normalise_weights
 from pysmc.resampling.base import pack, unpack
 from pysmc.resampling.systematic import SystematicResampling
@@ -172,3 +173,49 @@ def test_pack_is_byte_exact_for_any_dtype():
     expected = np.where(mask.astype(bool), matrix, matrix[::-1])
     for a, b in zip(unpack(moved, arrays), unpack(expected, arrays), strict=True):
         assert a.tobytes() == b.tobytes()
+
+
+# --- Snapshots: SMCState.copy shares no arrays with the live state -------------------------------
+
+
+def test_copy_shares_no_arrays():
+    state = weighted_state()
+    snapshot = state.copy()
+
+    names = ["positions", "momenta", "log_pdfs", "log_weights", "positions_old"]
+    names += [k for k, v in vars(state).items() if isinstance(v, np.ndarray)]
+    for name in names:
+        value = getattr(state, name)
+        assert not np.shares_memory(value, getattr(snapshot, name)), name
+        assert np.array_equal(value, getattr(snapshot, name), equal_nan=True), name
+
+
+def test_copy_keeps_target_and_executor_shared():
+    state = weighted_state()
+    snapshot = state.copy()
+    assert snapshot.target is state.target
+    assert snapshot.executor is state.executor
+
+
+def test_in_place_update_leaves_snapshot_unchanged():
+    state = weighted_state()
+    snapshot = state.copy()
+    positions = snapshot.positions.copy()
+    log_weights = snapshot.log_weights.copy()
+
+    state.positions += 1.0
+    state.log_weights[:] = -5.0
+
+    assert np.array_equal(snapshot.positions, positions)
+    assert np.array_equal(snapshot.log_weights, log_weights)
+
+
+def test_recorded_states_are_independent():
+    _, stats = pysmc.SMCSampler(Normal(), seed=0).run(16, 4, record_states=True)
+    states = stats.states
+    recorded = [s.positions.copy() for s in states]
+
+    states[-1].positions += 100.0
+
+    for s, before in zip(states[:-1], recorded[:-1], strict=True):
+        assert np.array_equal(s.positions, before)
