@@ -33,82 +33,80 @@ class StepSizeAdaption:
         self.delta = 0.8
 
     def find_reasonable_epsilon(self, smc_state):
-        step_size = np.ones(smc_state.num_particles_local)
+        """Set each particle's step size to a power of two at which one leapfrog step from it is
+        accepted with probability about 1/2.
+
+        Starting from 1, a particle's step size doubles while the energy error of a step is
+        small, or halves while it is large, until the acceptance probability crosses 1/2. A step
+        whose energy error is NaN (the step overflowed) counts as large. All the particles search
+        together: each trial is one batched step for the particles still searching, with a fresh
+        momentum keyed by the particle and the trial number.
+        """
+        n = smc_state.num_particles_local
+        x, grad = smc_state.positions, smc_state.log_pdf_grads
+        log_pdf = self.target.logpdf(x, phi=1.0)
         draws = self.rng.draws(smc_state.particle_ids)
+        threshold = np.log(0.5)
 
-        for i in range(smc_state.num_particles_local):
-            epsilon = 1.0
-            # Each trial step draws a fresh momentum, keyed by the particle and the trial number
-            particle = draws[i : i + 1]
-            trial = 0
-
-            # Double the step size while the energy error is small, or halve it while it is
-            # large, until the acceptance probability crosses 1/2.
-            delta_H = self.CheckEpsilon(
-                smc_state.positions[i], smc_state.log_pdf_grads[i], epsilon, particle.at(step=trial)
+        epsilon = np.ones(n)
+        delta_H = self.energy_change(x, grad, log_pdf, epsilon, draws.at(step=0))
+        direction = np.where(delta_H > threshold, 1, -1)
+        searching = np.arange(n)
+        trial = 0
+        while searching.size:
+            trial += 1
+            delta_H = self.energy_change(
+                x[searching],
+                grad[searching],
+                log_pdf[searching],
+                epsilon[searching],
+                draws[searching].at(step=trial),
             )
-            direction = 1 if delta_H > np.log(0.5) else -1
+            overflowed = np.isnan(delta_H)
+            direction[searching[overflowed]] = -1
+            delta_H[overflowed] = -np.inf
+            up = direction[searching] == 1
+            done = np.where(up, ~(delta_H > threshold), ~(delta_H < threshold))
+            searching = searching[~done]
+            epsilon[searching] *= np.where(up[~done], 2.0, 0.5)
 
-            while True:
-                trial += 1
-                delta_H = self.CheckEpsilon(
-                    smc_state.positions[i],
-                    smc_state.log_pdf_grads[i],
-                    epsilon,
-                    particle.at(step=trial),
-                )
+        self.forward_kernel.set_step_size(epsilon)
 
-                if np.isnan(delta_H):
-                    direction = -1
-                    delta_H = -np.inf
+    def energy_change(self, x, grad_x, log_pdf, epsilon, draws):
+        """Energy change ``H(x', r') - H(x, r)`` of one leapfrog step from each row of ``x``.
 
-                if direction == 1 and not delta_H > np.log(0.5):
-                    break
-                elif direction == -1 and not delta_H < np.log(0.5):
-                    break
-                else:
-                    epsilon = 2.0 * epsilon if direction == 1 else 0.5 * epsilon
-
-            step_size[i] = epsilon
-
-        self.forward_kernel.set_step_size(step_size)
-
-    def CheckEpsilon(self, x, grad_x, epsilon, draws=None):
-        """Energy change ``H(x', r') - H(x, r)`` of one leapfrog step from ``x``, as a float.
-
-        ``x`` and ``grad_x`` are one particle's position and gradient, of shape ``(dim,)``.
-        The momentum comes from ``draws``, bound to that particle (by default, the next draw
-        event for particle id 0).
+        ``x`` and ``grad_x`` have shape ``(n, dim)``, ``log_pdf`` and ``epsilon`` shape ``(n,)``.
+        Each particle's momentum comes from ``draws``, bound to those particles.
         """
         dim = self.target.dim
-        x = np.reshape(x, (dim,))
-        if draws is None:
-            draws = self.rng.draws([0])
-
-        # Sample a new momentum, of shape (dim,) even when dim == 1
-        r = draw_rows(self.forward_kernel.momentum_proposal, draws, Site.WARMUP_MOMENTUM, dim)[0]
-
+        r = draw_rows(self.forward_kernel.momentum_proposal, draws, Site.WARMUP_MOMENTUM, dim)
         # Take a leapfrog step with momentum r, using the proposal's integrator and metric
         _, r_prime, _, log_pdf_prime = self.forward_kernel.integrator.step(
-            np.reshape(x, (1, dim)),
-            np.reshape(r, (1, dim)),
-            np.reshape(grad_x, (1, dim)),
-            epsilon,
-            phi=1.0,
+            np.reshape(x, (-1, dim)), r, np.reshape(grad_x, (-1, dim)), epsilon, phi=1.0
         )
-        r_prime = np.reshape(r_prime, (dim,))
-
-        # Calculate the (log) Hamiltonians at the end and start of the proposal, with kinetic
-        # energy (1/2) r^T M^-1 r
+        # Log Hamiltonians at the end and start of the step, with kinetic energy
+        # (1/2) r^T M^-1 r. A step size too large overflows the step to NaN.
         inv_metric = self.forward_kernel.inv_metric
-        H0 = self.target.logpdf(x, phi=1.0) - 0.5 * np.dot(r, np.multiply(inv_metric, r))
-        # A step size too large overflows the step (NaN, handled by find_reasonable_epsilon)
+        H0 = log_pdf - 0.5 * np.sum(r * inv_metric * r, axis=-1)
         with np.errstate(over="ignore", invalid="ignore"):
-            H1 = log_pdf_prime[0] - 0.5 * np.dot(r_prime, np.multiply(inv_metric, r_prime))
-            delta_H = H1 - H0
+            H1 = np.reshape(log_pdf_prime, (-1,)) - 0.5 * np.sum(
+                r_prime * inv_metric * r_prime, axis=-1
+            )
+            return H1 - H0
 
-        # The difference in the Hamiltonian, as a number whatever the target's dimension
-        return float(np.squeeze(delta_H))
+    def CheckEpsilon(self, x, grad_x, epsilon, draws=None):
+        """Energy change of one leapfrog step from one particle ``x``, as a float.
+
+        ``x`` and ``grad_x`` have shape ``(dim,)``. The momentum comes from ``draws``, bound to
+        that particle (by default, the next draw event for particle id 0).
+        """
+        dim = self.target.dim
+        x = np.reshape(x, (1, dim))
+        if draws is None:
+            draws = self.rng.draws([0])
+        log_pdf = np.reshape(self.target.logpdf(x, phi=1.0), (1,))
+        delta_H = self.energy_change(x, grad_x, log_pdf, np.array([float(epsilon)]), draws)
+        return float(delta_H[0])
 
     def adapt(self, acceptance, Hbar, mu, k):
         eta = 1.0 / float(k + self.t0)
