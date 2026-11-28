@@ -45,6 +45,7 @@ guide/models
 guide/sampling
 guide/custom_samplers
 guide/performance
+guide/reproducibility
 api
 ```
 

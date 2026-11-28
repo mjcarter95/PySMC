@@ -7,6 +7,7 @@ from scipy.stats import multivariate_normal
 import pysmc
 from pysmc.lkernel import GaussianApproxLKernel, GaussianMixtureApproxLKernel
 from pysmc.lkernel.gaussian_lkernel import add_relative_ridge
+from pysmc.random import ParticleRandom
 from pysmc.state import SMCState
 from pysmc.target.base import TargetBase
 
@@ -43,7 +44,7 @@ def loop_reference(lkernel, state, kind, seed):
     y = state.positions_old if kind == "rw" else -state.momenta
     z = state.positions
     d = state.target.dim
-    lkernel.rng = np.random.default_rng(seed)
+    lkernel.rng = ParticleRandom(seed)
     finite, mixture = lkernel._fit(state, np.hstack([y, z]))
     out = np.full(len(y), -np.inf)
     for i in np.flatnonzero(finite):
@@ -65,7 +66,7 @@ def loop_reference(lkernel, state, kind, seed):
 @pytest.mark.parametrize(("dim", "n_components"), [(1, 2), (3, 3)])
 def test_vectorised_matches_the_loop(kind, dim, n_components):
     state = moved_state(dim, 200, excluded=[5])
-    lkernel = GaussianMixtureApproxLKernel(n_components, rng=np.random.default_rng(1))
+    lkernel = GaussianMixtureApproxLKernel(n_components, rng=ParticleRandom(1))
     vectorised = getattr(lkernel, f"calculate_{kind}")(state)
     reference = loop_reference(lkernel, state, kind, seed=1)
     assert vectorised[5] == -np.inf
@@ -95,14 +96,14 @@ def test_fits_a_bimodal_move_better_than_one_gaussian():
     assert np.mean(mixture) > np.mean(gaussian) + 1.0
 
 
-def test_the_same_seed_gives_the_same_fit_and_the_rng_advances():
+def test_the_same_seed_gives_the_same_fit_and_each_fit_is_a_new_event():
     state = moved_state(2, 300)
-    first = GaussianMixtureApproxLKernel(3, rng=np.random.default_rng(7)).calculate_rw(state)
-    second = GaussianMixtureApproxLKernel(3, rng=np.random.default_rng(7)).calculate_rw(state)
+    first = GaussianMixtureApproxLKernel(3, rng=ParticleRandom(7)).calculate_rw(state)
+    second = GaussianMixtureApproxLKernel(3, rng=ParticleRandom(7)).calculate_rw(state)
     np.testing.assert_array_equal(first, second)
-    rng = np.random.default_rng(7)
-    GaussianMixtureApproxLKernel(3, rng=rng).calculate_rw(state)
-    assert rng.integers(2**31 - 1) != np.random.default_rng(7).integers(2**31 - 1)
+    rand = ParticleRandom(7)
+    GaussianMixtureApproxLKernel(3, rng=rand).calculate_rw(state)
+    assert rand.event == 0
 
 
 def test_needs_two_particles_per_component():

@@ -4,7 +4,6 @@ import inspect
 
 import numpy as np
 import pytest
-from scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
 import pysmc
@@ -49,9 +48,6 @@ class FakeExecutor(SequentialExecutor):
 
     def sum(self, x):
         return self.num_procs * x
-
-    def logsumexp(self, x):
-        return np.log(self.num_procs) + logsumexp(x)
 
 
 def make(api, **kwargs):
@@ -228,7 +224,7 @@ def test_mcmc_initial_distribution_needs_only_rvs():
 
 def test_initial_distribution_of_the_wrong_dimension_raises():
     wrong = multivariate_normal(np.zeros(DIM + 1), np.eye(DIM + 1))
-    with pytest.raises(ValueError, match="expected 16 draws of dimension 2"):
+    with pytest.raises(ValueError, match="expected one draw of dimension 2"):
         make(pysmc.SMCSampler, initial_distribution=wrong).run(16, 2)
 
 

@@ -5,6 +5,7 @@ from scipy.stats import multivariate_normal
 
 from pysmc.proposal.rw import UnadjustedRWProposal
 from pysmc.proposal.utils import rw_accept_reject
+from pysmc.random import ParticleRandom, Site
 from pysmc.state import SMCState
 
 DIM = 2
@@ -41,11 +42,12 @@ def test_asymmetric_proposal_correction_enters_the_ratio():
     log_q_reverse = q.logpdf(x - x_new - drift)
     assert not np.allclose(log_q_forward, log_q_reverse)  # the correction is non-zero
 
-    accepted = rw_accept_reject(state, log_q_forward, log_q_reverse, rng=np.random.default_rng(1))
+    draws = ParticleRandom(1).draws(state.particle_ids)
+    accepted = rw_accept_reject(state, log_q_forward, log_q_reverse, draws)
 
     target = state.target
     log_ratio = target.logpdf(x_new) - target.logpdf(x) + log_q_reverse - log_q_forward
-    uniforms = np.random.default_rng(1).uniform(size=state.num_particles_local)
+    uniforms = draws.uniform(Site.ACCEPT)
     np.testing.assert_array_equal(accepted, np.log(uniforms) < log_ratio)
     # Dropping the correction would change some decisions, so the test can tell the difference
     without_correction = np.log(uniforms) < target.logpdf(x_new) - target.logpdf(x)

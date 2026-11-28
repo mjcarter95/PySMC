@@ -138,13 +138,5 @@ jobs:
       - name: Install package with MPI
         run: uv pip install --system -e ".[mpi]" --group test --no-binary mpi4py
 
-      - name: Run on MPI ranks (resampling gathered to rank 0)
-        run: python -m pytest tests/test_mpi.py -m mpi -v -s
-
-      # SMCComponents pins numpy<2 and mpi4py<4 but works with both, so install it without its
-      # dependencies.
-      - name: Install SMCComponents
-        run: uv pip install --system --no-deps "git+https://github.com/UoL-SignalProcessingGroup/SMCComponents"
-
-      - name: Run on MPI ranks (distributed resampling with SMCComponents)
+      - name: Run on MPI ranks
         run: python -m pytest tests/test_mpi.py -m mpi -v -s

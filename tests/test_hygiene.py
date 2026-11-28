@@ -2,11 +2,11 @@
 
 import numpy as np
 import pytest
-from scipy.stats import multivariate_normal
 
 import pysmc
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.proposal.utils import draw_rows
+from pysmc.proposal.utils import DiagonalGaussian, draw_rows
+from pysmc.random import ParticleRandom, Site
 from pysmc.smc_sampler import SMCStatistics
 from pysmc.state import SMCState
 
@@ -72,8 +72,8 @@ def test_long_run_records_every_iteration():
 
 @pytest.mark.parametrize(("num", "dim"), [(5, 1), (1, 3), (1, 1), (4, 3)])
 def test_draw_rows_always_returns_one_row_per_sample(num, dim):
-    dist = multivariate_normal(np.zeros(dim), np.eye(dim))
-    draws = draw_rows(dist, num, dim, np.random.default_rng(0))
+    dist = DiagonalGaussian(np.full(dim, 2.0))
+    draws = draw_rows(dist, ParticleRandom(0).draws(np.arange(num)), Site.MOMENTUM, dim)
     assert draws.shape == (num, dim)
 
 

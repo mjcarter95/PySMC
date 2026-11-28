@@ -25,7 +25,7 @@ extensions = [
 ]
 
 # Optional dependencies: document the modules that use them without installing them.
-autodoc_mock_imports = ["bridgestan", "mpi4py", "SMCComponents", "smccomponents", "matplotlib"]
+autodoc_mock_imports = ["bridgestan", "mpi4py", "matplotlib"]
 
 autosummary_generate = True
 autosummary_imported_members = False

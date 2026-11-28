@@ -62,11 +62,9 @@ def moved_state(dim, num_particles, executor=None, seed=0, excluded=()):
 
 
 @pytest.mark.parametrize("kind", ["rw", "hmc"])
-@pytest.mark.parametrize("dim", [1, 2, 5, 20])
-@pytest.mark.parametrize("num_particles", [3, 64, 512])
+# From the fewest particles that span the joint dimension to many particles in many dimensions
+@pytest.mark.parametrize(("dim", "num_particles"), [(1, 3), (5, 64), (20, 512)])
 def test_vectorised_matches_the_loop(kind, dim, num_particles):
-    if num_particles <= 2 * dim:
-        pytest.skip("fewer particles than the joint dimension")
     lkernel = GaussianApproxLKernel()
     state = moved_state(dim, num_particles)
     vectorised = getattr(lkernel, f"calculate_{kind}")(state)

@@ -16,6 +16,7 @@ from pysmc.proposal import (
 )
 from pysmc.proposal.integrator.leapfrog import LeapfrogIntegrator
 from pysmc.proposal.utils import DiagonalGaussian, gaussian_momentum
+from pysmc.random import ParticleRandom, Site
 from pysmc.state import SMCState
 
 MEAN = np.array([0.5, -1.0, 2.0])
@@ -220,15 +221,15 @@ def test_nuts_without_jitter_moves_with_its_step_size():
     np.testing.assert_array_equal(proposal.last_step_size, np.full(4, 0.25))
 
 
-def test_no_jitter_draws_nothing_extra():
-    """Zero jitter leaves the random stream as it was: the moves only draw momenta."""
+def test_no_jitter_draws_only_momenta():
+    """Zero jitter draws nothing but the momenta, keyed by particle at the move's event."""
     target = Gaussian()
-    rng = np.random.default_rng(0)
-    proposal = UnadjustedHMCProposal(target, 0.2, 5, rng=rng)
-    proposal.propose(make_state(target, 6, np.random.default_rng(1)))
-    expected = np.random.default_rng(0)
-    multivariate_normal(np.zeros(3), np.eye(3)).rvs(6, random_state=expected)
-    assert rng.bit_generator.state == expected.bit_generator.state
+    proposal = UnadjustedHMCProposal(target, 0.2, 5, rng=ParticleRandom(0))
+    state = proposal.propose(make_state(target, 6, np.random.default_rng(1)))
+    expected = ParticleRandom(0).draws(np.arange(6)).normal(Site.MOMENTUM, size=(3,))
+    np.testing.assert_array_equal(state.momenta_old, expected)
+    np.testing.assert_array_equal(proposal.last_step_size, np.full(6, 0.2))
+    np.testing.assert_array_equal(proposal.last_num_steps, np.full(6, 5))
 
 
 def test_jittered_values_stay_in_range_and_vary():

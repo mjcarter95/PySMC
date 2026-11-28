@@ -1,15 +1,25 @@
 import autograd.numpy as np
 
+from pysmc.random import Site
 
-def draw_rows(distribution, num, dim, rng=None):
-    """Draw ``num`` samples of a ``dim``-dimensional distribution as a ``(num, dim)`` array.
 
-    SciPy's frozen multivariate distributions return shape ``(num,)`` when ``dim == 1`` and
-    ``(dim,)`` when ``num == 1``; this always returns one row per sample. With ``rng=None`` the
-    distribution draws from its own generator (its ``seed``).
+def draw_rows(distribution, draws, site, dim):
+    """One draw of ``distribution`` per particle of ``draws``, as a ``(len(draws), dim)`` array.
+
+    Particle i's draw comes from its own keyed stream at ``site``. A distribution with
+    ``from_normal(z)``, which maps standard normals of shape (N, dim) to draws (as
+    :class:`DiagonalGaussian` does), is drawn vectorised. Any other is drawn by its
+    ``rvs(1, random_state)``, from a NumPy generator keyed by the event, site and particle: a
+    Python loop over the particles.
     """
-    kwargs = {} if rng is None else {"random_state": rng}
-    return np.reshape(distribution.rvs(num, **kwargs), (num, dim))
+    if callable(getattr(distribution, "from_normal", None)):
+        z = draws.normal(site, size=(dim,))
+        return np.reshape(distribution.from_normal(z), (len(draws), dim))
+    rows = [
+        np.reshape(distribution.rvs(1, random_state=draws.rand.generator(site, draws.k, i)), (dim,))
+        for i in draws.ids
+    ]
+    return np.reshape(np.array(rows, dtype=float), (len(draws), dim))
 
 
 def logpdf_and_grad(target, x, phi=1.0):
@@ -107,14 +117,15 @@ def check_jitter(jitter, name):
     return float(jitter)
 
 
-def jitter_step_size(step_size, jitter, rng):
-    """Step sizes ``step_size * U(1 - jitter, 1 + jitter)``, one draw per entry.
+def jitter_step_size(step_size, jitter, draws):
+    """Step sizes ``step_size * U(1 - jitter, 1 + jitter)``, one per particle of ``draws``.
 
-    Draws nothing from ``rng`` and returns ``step_size`` unchanged when ``jitter`` is 0.
+    Returns ``step_size`` unchanged when ``jitter`` is 0.
     """
     if jitter == 0:
         return step_size
-    return step_size * rng.uniform(1 - jitter, 1 + jitter, size=np.shape(step_size))
+    u = draws.uniform(Site.STEP_JITTER)
+    return step_size * (1 - jitter + 2 * jitter * u)
 
 
 class DiagonalGaussian:
@@ -157,7 +168,11 @@ class DiagonalGaussian:
         """
         if not isinstance(random_state, np.random.Generator):
             random_state = np.random.default_rng(random_state)
-        return random_state.standard_normal((size, self.dim)) * self._scale
+        return self.from_normal(random_state.standard_normal((size, self.dim)))
+
+    def from_normal(self, z):
+        """The draws ``z * sqrt(variance)`` given standard normal ``z`` of shape (..., dim)."""
+        return z * self._scale
 
     def logpdf(self, x):
         """Log density at ``x``: shape (dim,) gives a scalar, (N, dim) gives (N,)."""
@@ -200,7 +215,7 @@ def hmc_log_acceptance_ratio(smc_state, inv_metric=None):
         return H1 - H0
 
 
-def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None, return_probability=False):
+def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, draws, return_probability=False):
     """Metropolis-Hastings accept/reject for a move x -> x'.
 
     x is ``positions_old`` and x' is ``positions``.
@@ -219,19 +234,17 @@ def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None, return_p
             ``positions``, and log pi_phi at them in ``log_pdfs_old`` and ``log_pdfs``.
         log_q_forward: log q(x' | x), the density of the move that was made.
         log_q_reverse: log q(x | x'), the density of the reverse move.
-        rng: Random number generator.
+        draws: The move's :class:`~pysmc.random.Draws`, for the accept/reject uniforms.
         return_probability: Whether to also return the acceptance probabilities.
 
     Returns:
         Boolean array, True where the move is accepted; with ``return_probability``, the tuple
         ``(accepted, probability)``, with probability min(1, exp(log acceptance ratio)).
     """
-    if rng is None:
-        rng = np.random.default_rng()
     log_acceptance_ratio = rw_log_acceptance_ratio(smc_state, log_q_forward, log_q_reverse)
 
     # Accept or reject the proposed samples
-    accepted = np.log(rng.uniform(size=smc_state.num_particles_local)) < log_acceptance_ratio
+    accepted = np.log(draws.uniform(Site.ACCEPT)) < log_acceptance_ratio
 
     if return_probability:
         with np.errstate(over="ignore"):
@@ -240,7 +253,7 @@ def rw_accept_reject(smc_state, log_q_forward, log_q_reverse, rng=None, return_p
     return accepted
 
 
-def hmc_accept_reject(smc_state, inv_metric=None, rng=None, return_probability=False):
+def hmc_accept_reject(smc_state, draws, inv_metric=None, return_probability=False):
     """Metropolis accept/reject for an HMC trajectory (x, r) -> (x', r').
 
     x and r are ``positions_old`` and ``momenta_old``; x' and r' are ``positions`` and
@@ -253,22 +266,20 @@ def hmc_accept_reject(smc_state, inv_metric=None, rng=None, return_probability=F
         smc_state: State after the trajectory, with log pi_phi at x and x' in ``log_pdfs_old``
             and ``log_pdfs``.
         inv_metric: Diagonal of M^-1, one value per dimension. Defaults to the identity.
-        rng: Random number generator.
+        draws: The move's :class:`~pysmc.random.Draws`, for the accept/reject uniforms.
         return_probability: Whether to also return the acceptance probabilities.
 
     Returns:
         Boolean array, True where the move is accepted; with ``return_probability``, the tuple
         ``(accepted, probability)``, with probability min(1, exp(H1 - H0)).
     """
-    if rng is None:
-        rng = np.random.default_rng()
     # Calculate the acceptance ratio and probability, at the current temperature
     with np.errstate(over="ignore"):
         acceptance_ratio = np.exp(hmc_log_acceptance_ratio(smc_state, inv_metric))
     acceptance_probability = np.minimum(1.0, acceptance_ratio)
 
     # Accept or reject the proposed samples
-    accepted = rng.uniform(size=smc_state.num_particles_local) < acceptance_probability
+    accepted = draws.uniform(Site.ACCEPT) < acceptance_probability
 
     if return_probability:
         return accepted, np.where(np.isnan(acceptance_probability), 0.0, acceptance_probability)

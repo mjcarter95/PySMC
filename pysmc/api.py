@@ -8,7 +8,6 @@ from time import time
 from typing import Any
 
 import autograd.numpy as np
-from numpy.random import Generator
 
 from pysmc.adaption import FTTuning, ParallelWindowedAdaption, PreTuning, TemperingAdaptation
 from pysmc.adaption.pretuning import proposal_kind
@@ -32,6 +31,7 @@ from pysmc.proposal import (
     UnadjustedNUTSProposal,
     UnadjustedRWProposal,
 )
+from pysmc.random import ParticleRandom
 from pysmc.recycling import (
     BNCRecycling,
     CESSRecycling,
@@ -50,32 +50,27 @@ from pysmc.tempered_smc_sampler import TemperedSMCStatistics
 from pysmc.tempering import AdaptiveTempering, LinearTempering, TemperingBase
 
 
-def set_seed(seed: int | None, executor=None) -> Generator:
-    """Create the random number generator for a sampler on this process.
+def set_seed(seed: int | None, executor=None) -> ParticleRandom:
+    """Create the keyed random numbers of a sampler (see :mod:`pysmc.random`).
 
-    With no seed, the generator draws fresh entropy from the OS, so every process and every run
-    gets an independent stream.
-
-    With a seed, a single process gets ``default_rng(seed)``. Under MPI, each rank gets the child
-    stream ``SeedSequence(seed, spawn_key=(rank,))``. The run is then reproducible, but no two
-    ranks draw the same numbers, so their particles are independent rather than duplicates.
+    Every draw of the run is a function of the seed, the particle's global id, the draw event
+    and the draw site, so the same seed gives the same draws for each particle whatever the
+    number of processes. The ranks hold different particles, so their draws differ.
 
     Args:
-        seed: Seed for the run, or None for an unseeded run. Any non-negative integer is a
-            valid seed, including 0.
-        executor: Executor the sampler runs on. It gives the rank and number of processes.
-            Defaults to a single process.
+        seed: Seed for the run: a non-negative integer below 2**64, including 0. None draws
+            one from OS entropy on rank 0 and broadcasts it, so every process shares it; it is
+            then available as the result's ``seed``.
+        executor: Executor the sampler runs on. Defaults to a single process.
 
     Returns:
-        Random number generator for this process.
+        The :class:`~pysmc.random.ParticleRandom` shared by the sampler's components.
     """
     if seed is None:
-        return np.random.default_rng()
-
-    if executor is None or executor.num_procs == 1:
-        return np.random.default_rng(seed)
-
-    return np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(executor.rank,)))
+        seed = ParticleRandom().seed
+        if executor is not None and executor.num_procs > 1:
+            seed = executor.bcast(seed)
+    return ParticleRandom(seed)
 
 
 DEFAULT_PROPOSAL_ARGS: dict[str, dict[str, Any]] = {
@@ -232,7 +227,7 @@ class SamplerBase:
     Attributes:
         target: Target distribution.
         executor: Executor the sampler runs on.
-        rng: Random number generator of this process, from :func:`set_seed`.
+        rng: Keyed random numbers shared by the components, from :func:`set_seed`.
         initialiser: Draws the initial particles (see ``initial_distribution``).
         forward_kernel: Proposal that moves the particles.
         lkernel: L-kernel used in the weight update.

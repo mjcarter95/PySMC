@@ -28,7 +28,7 @@ The examples below use the `Gaussian` and `LinearRegression` targets from [Build
 |---|---|---|
 | `proposal` | `"rw"` | `"rw"`, `"hmc"` or `"nuts"` (not `AdaptiveSMCSampler`). |
 | `proposal_args` | see below | Merged over `{"rw": {"cov": 1.0}, "hmc": {"step_size": 0.5, "num_steps": 5}, "nuts": {"step_size": 0.5}}`. |
-| `seed` | `None` | Seed for a reproducible run (for a fixed number of MPI ranks). |
+| `seed` | `None` | Seed for a reproducible run, on any power-of-two number of MPI ranks (see [Reproducibility](reproducibility.md)). |
 | `executor` | single process | `MPIExecutor()` to run on several processes (see [Parallel runs](#parallel-runs-with-mpi)). |
 | `initial_distribution` | N(0, I) (U(0, 1) for MCMC) | Any object with `rvs(size, random_state)` and `logpdf(x)`, e.g. a frozen SciPy distribution. |
 | `resampling_threshold` | `0.5` | Resample when ESS < threshold × N (not `MCMCSampler`). |
@@ -207,5 +207,5 @@ Run with `mpiexec -n 4 python script.py`.
 
 - `num_samples` must be a power of two and divisible by the number of ranks.
 - `state` holds only this rank's particles. `stats` is the same on every rank.
-- Distributed resampling needs [SMCComponents](https://github.com/UoL-SignalProcessingGroup/SMCComponents). Without it, resampling runs on rank 0.
-- A seeded run is reproducible for a fixed number of ranks only.
+- Resampling is systematic and distributed across the ranks: particles move between ranks in O(log N) exchanges, and copies of each particle stay in order, so every slot gets the ancestor it would get on one rank.
+- A seeded run gives the same results on any power-of-two number of ranks, up to rounding: about 1e-13 relative, and about 1e-11 absolute with NUTS, whose trajectories amplify rounding. Every random number is keyed by the particle's global index, not the rank. See [Reproducibility](reproducibility.md) for what can still make two runs part.

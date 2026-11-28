@@ -6,6 +6,7 @@ from pysmc.executor.base import gather_all
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.lkernel.base import LKernelBase
 from pysmc.lkernel.gaussian_lkernel import add_relative_ridge
+from pysmc.random import Site, as_particle_random
 
 
 def _gaussian_logpdf(residuals, cov):
@@ -42,7 +43,8 @@ class GaussianMixtureApproxLKernel(LKernelBase):
     Args:
         n_components: Number of mixture components.
         executor: Executor to run on. Defaults to a single process.
-        rng: Generator that seeds each EM fit. Defaults to fresh OS entropy.
+        rng: Keyed random numbers (:class:`~pysmc.random.ParticleRandom`, or a seed or
+            Generator for one) that seed each EM fit. Defaults to fresh OS entropy.
         max_iter: Maximum number of EM iterations per fit.
         tol: EM convergence tolerance.
         reg_covar: Floor added to the diagonal of each component's covariance, relative to the
@@ -57,11 +59,9 @@ class GaussianMixtureApproxLKernel(LKernelBase):
             raise ValueError(f"n_components must be at least 1, got {n_components}.")
         if executor is None:
             executor = SequentialExecutor()
-        if rng is None:
-            rng = np.random.default_rng()
         self.n_components = n_components
         self.executor = executor
-        self.rng = rng
+        self.rng = as_particle_random(rng)
         self.max_iter = max_iter
         self.tol = tol
         self.reg_covar = reg_covar
@@ -80,7 +80,8 @@ class GaussianMixtureApproxLKernel(LKernelBase):
                 f"(finite log density and values), but only {X_all.shape[0]} of "
                 f"{smc_state.num_particles} have them."
             )
-        seed = self.executor.bcast(int(self.rng.integers(2**31 - 1)))
+        # The same seed on every process, with no broadcast: a population draw
+        seed = int(self.rng.population_integers(self.rng.advance(), Site.LKERNEL_FIT, 0, 2**31 - 1))
         # Fit on standardised values, so reg_covar is relative to each dimension's variance
         scale = np.std(X_all, axis=0)
         scale = np.where(np.isfinite(scale) & (scale > 0), scale, 1.0)

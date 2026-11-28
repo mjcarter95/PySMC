@@ -14,6 +14,7 @@ from pysmc.proposal.utils import (
     jitter_step_size,
     per_particle,
 )
+from pysmc.random import Site, as_particle_random
 
 
 def _check_step_size(step_size):
@@ -73,7 +74,8 @@ class UnadjustedHMCProposal(ProposalBase):
         divergence_threshold: Largest energy error abs(H(x', r') - H(x, r)) of a trajectory
             before its move counts as divergent. Defaults to 1000, as for multinomial NUTS and
             in Stan.
-        rng: Random number generator.
+        rng: Keyed random numbers: a :class:`~pysmc.random.ParticleRandom`, or a seed or
+            Generator for one.
 
     Attributes:
         step_size: Step size, a scalar or one value per particle. Change it with
@@ -111,7 +113,8 @@ class UnadjustedHMCProposal(ProposalBase):
 
     Per-particle values are indexed by the particles on this process. A sampler or adaptation
     scheme that sets them is responsible for moving them with their particles when the
-    particles are resampled (see ``ResamplingBase.resample_if_required(state, *arrays)``).
+    particles are resampled, by keeping them in an attribute of the state (see
+    :meth:`pysmc.state.SMCState.register`), as the adaptive sampler's warm-up does.
     """
 
     uses_gradients = True
@@ -129,8 +132,6 @@ class UnadjustedHMCProposal(ProposalBase):
         rng=None,
     ):
         require_gradients(target, type(self).__name__)
-        if rng is None:
-            rng = np.random.default_rng()
         self.target = target
         self.step_size = step_size
         self.num_steps = num_steps
@@ -138,7 +139,8 @@ class UnadjustedHMCProposal(ProposalBase):
         self.num_steps_jitter = check_jitter(num_steps_jitter, "num_steps_jitter")
         self.divergence_threshold = check_divergence_threshold(divergence_threshold)
         self.integrator = LeapfrogIntegrator(target)
-        self.rng = rng
+        self.rng = as_particle_random(rng)
+        self.last_draws = None
         self.last_step_size = None
         self.last_num_steps = None
         self.last_proposed_positions = None
@@ -185,25 +187,29 @@ class UnadjustedHMCProposal(ProposalBase):
         self.integrator.set_metric(self.inv_metric)
         self.momentum_proposal = gaussian_momentum(self.inv_metric)
 
-    def draw_moves(self, num):
+    def draw_moves(self, num, draws=None):
         """Step size and number of steps of each of ``num`` particles for one move, with jitter.
 
-        Draws nothing from the random number generator when both jitters are 0.
+        The jitter comes from ``draws`` (by default the next draw event, for particle ids
+        0 .. num - 1); nothing is drawn when both jitters are 0.
         """
+        if draws is None:
+            draws = self.rng.draws(np.arange(num))
         step_size = per_particle(self.step_size, num, "step_size").astype(float)
         num_steps = per_particle(self.num_steps, num, "num_steps").astype(int)
-        step_size = jitter_step_size(step_size, self.step_size_jitter, self.rng)
+        step_size = jitter_step_size(step_size, self.step_size_jitter, draws)
         if self.num_steps_jitter > 0:
             low = np.maximum(1, np.ceil((1 - self.num_steps_jitter) * num_steps)).astype(int)
-            num_steps = self.rng.integers(low, num_steps + 1)
+            num_steps = draws.integers(Site.NUM_STEPS, low, num_steps + 1)
         return step_size, num_steps
 
     def propose(self, smc_state):
         num = smc_state.num_particles_local
+        draws = self.last_draws = self.rng.draws(smc_state.particle_ids)
         positions = smc_state.positions.copy()
-        momenta = draw_rows(self.momentum_proposal, num, self.target.dim, self.rng)
+        momenta = draw_rows(self.momentum_proposal, draws, Site.MOMENTUM, self.target.dim)
         smc_state.momenta = momenta.copy()
-        step_size, num_steps = self.draw_moves(num)
+        step_size, num_steps = self.draw_moves(num, draws)
         self.last_step_size, self.last_num_steps = step_size, num_steps
 
         # Every leapfrog step uses the gradient at the current temperature, so the trajectory is
@@ -286,7 +292,7 @@ class HMCProposal(UnadjustedHMCProposal):
         smc_state = super().propose(smc_state)
 
         accepted, probability = hmc_accept_reject(
-            smc_state, inv_metric=self.inv_metric, rng=self.rng, return_probability=True
+            smc_state, self.last_draws, inv_metric=self.inv_metric, return_probability=True
         )
         self.last_acceptance_probability = probability
 

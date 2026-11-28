@@ -7,14 +7,15 @@ from pysmc.executor.sequential import SequentialExecutor
 from pysmc.importance_sampling import estimate_moments
 from pysmc.postprocessing.pareto import pareto_khat_of_state
 from pysmc.proposal.utils import count_divergent
+from pysmc.random import as_particle_random
 from pysmc.recycling.none import NoRecycling
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 from pysmc.weight_updater import WeightUpdater
 
 
 def mean_acceptance(smc_state, executor):
     """Mean of the per-particle acceptance over all particles on all processes."""
-    return executor.sum(np.sum(smc_state.acceptance_rate)) / smc_state.num_particles
+    return executor.total(smc_state.acceptance_rate) / smc_state.num_particles
 
 
 def _per_iteration(name, doc):
@@ -147,16 +148,14 @@ class SMCSampler:
             recycling = NoRecycling()
         if executor is None:
             executor = SequentialExecutor()
-        if rng is None:
-            rng = np.random.default_rng()
         self.target = target  # Target distribution
         self.forward_kernel = forward_kernel  # Forward kernel distribution
         self.lkernel = lkernel  # L-kernel distribution
         self.recycling = recycling  # Recycling scheme
         self.executor = executor  # Executor (Sequential, MPI)
-        self.rng = rng
+        self.rng = as_particle_random(rng)
 
-        self.resample_method = MultinomialResampling(
+        self.resample_method = SystematicResampling(
             resampling_threshold=resampling_threshold, executor=self.executor, rng=self.rng
         )
         self.weight_updater = WeightUpdater(

@@ -20,6 +20,7 @@ from pysmc.lkernel.forward_lkernel import ForwardLKernel
 from pysmc.proposal.hmc import HMCProposal, UnadjustedHMCProposal
 from pysmc.proposal.nuts import UnadjustedNUTSProposal
 from pysmc.proposal.utils import hmc_accept_reject
+from pysmc.random import ParticleRandom, Site
 from pysmc.state import SMCState
 from pysmc.weight_updater import WeightUpdater
 
@@ -45,8 +46,8 @@ class RecordingMomentum:
         self.dist = dist
         self.draws = []
 
-    def rvs(self, size, random_state=None):
-        draw = self.dist.rvs(size, random_state=random_state)
+    def from_normal(self, z):
+        draw = self.dist.from_normal(z)
         self.draws.append(np.array(draw, copy=True))
         return draw
 
@@ -155,18 +156,19 @@ def test_hmc_accept_reject_uses_the_metric():
     log_ratio = hamiltonian(target, state.positions_old, state.momenta_old, inv_metric) - (
         hamiltonian(target, state.positions, state.momenta, inv_metric)
     )
-    u = np.random.default_rng(3).uniform(size=state.num_particles_local)
+    draws = ParticleRandom(3).draws(state.particle_ids)
+    u = draws.uniform(Site.ACCEPT)
     expected = u < np.minimum(1.0, np.exp(log_ratio))
     assert 0 < expected.sum() < expected.size  # the test needs both outcomes
 
-    accepted = hmc_accept_reject(state, inv_metric=inv_metric, rng=np.random.default_rng(3))
+    accepted = hmc_accept_reject(state, draws, inv_metric=inv_metric)
     np.testing.assert_array_equal(accepted, expected)
 
 
 def test_hmc_proposal_passes_its_metric_to_accept_reject(monkeypatch):
     seen = {}
 
-    def spy(smc_state, inv_metric=None, rng=None, return_probability=False):
+    def spy(smc_state, draws, inv_metric=None, return_probability=False):
         seen["inv_metric"] = inv_metric
         accepted = np.ones(smc_state.num_particles_local, dtype=bool)
         return (accepted, accepted.astype(float)) if return_probability else accepted

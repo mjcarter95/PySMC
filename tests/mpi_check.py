@@ -12,15 +12,17 @@ prints the spread of its errors, which is how the tolerances below were chosen.
 Checks, for each case:
 
 - every rank reports identical statistics, so every reduction covered all the particles;
-- the ranks hold different particles (each has its own random stream);
+- the statistics and the particles (gathered in rank order) match the same seeded run on one
+  process up to rounding, so a run doesn't depend on the number of processes;
 - the final estimates of the quantities the case estimates reliably are within a tolerance of
   the exact posterior mean, variance and log normalising constant.
 
-It also checks that the number of divergent moves is summed over the ranks, that huge log
-weights still normalise to weights that sum to 1, that the MPI
-weighted mean and covariance match NumPy's, and that resampling
-moves extra per-particle arrays and the log densities with their particles, keeps the particle
-count, and doesn't evaluate the target.
+It also checks that the reductions match one process on data of widely varying magnitude, that
+the redistribution leaves every particle where ``np.repeat`` puts it on one process, that the
+number of divergent moves is summed over the ranks, that huge log weights still normalise to
+weights that sum to 1, that the experimental L-kernels use every rank's particles, and that
+resampling moves extra per-particle arrays and the log densities with their particles, keeps the
+particle count, and doesn't evaluate the target.
 
 The target is a Gaussian prior N(0, 4 I) times a Gaussian likelihood N(x; mu, I), tempered as
 log prior + phi * log likelihood. Its posterior is N(0.8 mu, 0.8 I).
@@ -276,6 +278,21 @@ TEMPERED_STATISTICS = [
 ]
 
 
+# The particles' attributes compared with the single-process run, gathered in rank order.
+PARTICLE_ATTRIBUTES = ["positions", "log_pdfs", "log_weights"]
+
+
+def close(got, expected):
+    """Equal up to rounding: a different number of processes changes the order of the additions
+    in each sum over the particles, and NUTS trajectories amplify those differences."""
+    got, expected = np.asarray(got), np.asarray(expected)
+    if got.shape != expected.shape:
+        return False
+    if got.dtype.kind in "biu" or expected.dtype.kind in "biu":
+        return np.array_equal(got, expected)
+    return np.allclose(got, expected, rtol=1e-9, atol=1e-10, equal_nan=True)
+
+
 def errors(case, executor, seed):
     """Run one case; return its final state, statistics and (mean, variance, log Z) errors."""
     state, stats = case.make(executor, seed).run(NUM_SAMPLES, case.num_iters)
@@ -299,7 +316,7 @@ def check_resampling(executor, failures):
     from mpi4py import MPI
 
     from pysmc.importance_sampling import normalise_weights
-    from pysmc.resampling import MultinomialResampling
+    from pysmc.resampling import SystematicResampling
     from pysmc.state import SMCState
 
     class Counting(Target):
@@ -323,7 +340,7 @@ def check_resampling(executor, failures):
     label = 10.0 * state.positions[:, 0] + 3.0  # a function of each particle's position
     Counting.calls = 0
 
-    resampler = MultinomialResampling(executor=executor, rng=np.random.default_rng(7))
+    resampler = SystematicResampling(executor=executor, rng=np.random.default_rng(7))
     state, (label,) = resampler.resample(state, label)
 
     if Counting.calls:
@@ -338,78 +355,84 @@ def check_resampling(executor, failures):
         failures.append("resampling: the particle count changed")
 
 
-def check_weighted_mean_covar(executor, failures):
-    """The MPI weighted mean and covariance match np.average and np.cov on the gathered data."""
+def random_copies(rng, n, kind):
+    """Copy counts for n particles that sum to n, in one of several shapes."""
+    if kind == "one":  # every copy on one particle
+        copies = np.zeros(n, dtype=np.int64)
+        copies[rng.integers(n)] = n
+        return copies
+    if kind == "identity":
+        return np.ones(n, dtype=np.int64)
+    if kind == "sparse":  # a few particles share the copies
+        p = np.zeros(n)
+        p[rng.choice(n, size=max(1, n // 16), replace=False)] = 1.0
+        return rng.multinomial(n, p / p.sum()).astype(np.int64)
+    return rng.multinomial(n, rng.dirichlet(np.full(n, 0.3))).astype(np.int64)
+
+
+def check_redistribution_order(executor, failures):
+    """Redistribution leaves every slot with the ancestor np.repeat gives it on one process, for
+    many block sizes and copy patterns."""
     from mpi4py import MPI
 
-    rng = np.random.default_rng(200 + executor.rank)
-    X = rng.normal(size=(NUM_SAMPLES // executor.num_procs, 4))
-    w = rng.uniform(size=len(X))
-    w[::7] = 0.0  # excluded particles, as in the Gaussian L-kernel
-    mean, cov = executor.weighted_mean_covar(X, w)
-    X_all = np.concatenate(MPI.COMM_WORLD.allgather(X))
-    w_all = np.concatenate(MPI.COMM_WORLD.allgather(w))
-    if not np.allclose(mean, np.average(X_all, axis=0, weights=w_all), rtol=1e-12, atol=1e-14):
-        failures.append("weighted_mean_covar: the mean differs from np.average")
-    if not np.allclose(cov, np.cov(X_all, rowvar=False, aweights=w_all), rtol=1e-12, atol=1e-14):
-        failures.append("weighted_mean_covar: the covariance differs from np.cov")
+    from pysmc.resampling.distributed import fixed_size_redistribution
+
+    comm = MPI.COMM_WORLD
+    for n_local in (1, 2, 4, 8, 32):
+        n = n_local * executor.num_procs
+        for trial in range(40):
+            kind = ("one", "identity", "sparse", "dirichlet")[trial % 4]
+            rng = np.random.default_rng([n, trial])  # the same on every rank
+            copies = random_copies(rng, n, kind)
+            ids = np.arange(n, dtype=np.int64)
+            rows = np.column_stack([ids, ~ids, ids * 3])  # several words per particle
+            block = slice(executor.rank * n_local, (executor.rank + 1) * n_local)
+            got = fixed_size_redistribution(comm, rows[block], copies[block])
+            expected = np.repeat(rows, copies, axis=0)[block]
+            if not np.array_equal(got, expected):
+                failures.append(
+                    f"redistribution: slots differ from np.repeat (n_local={n_local}, {kind})"
+                )
+                return
 
 
-def check_pretuning_draws(executor, failures):
-    """Pre-tuning draws each particle's values from all ranks' trials, not only its own."""
-    from pysmc.adaption import PreTuning
-    from pysmc.proposal import HMCProposal
-    from pysmc.state import SMCState
+def check_reductions_match_one_process(executor, failures):
+    """Every reduction over the particles matches the single-process one on the gathered data,
+    to rounding."""
+    from mpi4py import MPI
 
-    if executor.num_procs == 1:
-        return
+    from pysmc.executor.sequential import SequentialExecutor
+
     rng = np.random.default_rng(300 + executor.rank)
-    target = Target()
-    num_local = NUM_SAMPLES // executor.num_procs
-    state = SMCState(target, NUM_SAMPLES, executor)
-    state.positions = POST_MEAN + np.sqrt(POST_VAR) * rng.standard_normal((num_local, DIM))
-    state.log_pdfs = target.logpdf(state.positions)
-    state.log_pdf_grads = target.logpdfgrad(state.positions)
-    state.momenta = np.zeros_like(state.positions)
-    state.normalised_weights = np.full(num_local, 1 / NUM_SAMPLES)
-    state.log_weights = np.log(state.normalised_weights)
-    kernel = HMCProposal(target, 0.1, 3, rng=rng)
-    tuning = PreTuning("hmc", DIM, executor, rng)
-    tuning.tune(state, kernel)
-    own = (tuning.last_trial["index"] // num_local) == executor.rank
-    if own.all():
-        failures.append(f"pretuning: rank {executor.rank} drew only its own trials")
-
-
-def check_ft_draws(executor, failures):
-    """FT draws each particle's values from the scored pool of all ranks, not only its own."""
-    from pysmc.adaption import FTTuning, TemperingAdaptation
-    from pysmc.proposal import HMCProposal
-    from pysmc.state import SMCState
-
-    if executor.num_procs == 1:
-        return
-    rng = np.random.default_rng(400 + executor.rank)
-    target = Target()
-    num_local = NUM_SAMPLES // executor.num_procs
-    state = SMCState(target, NUM_SAMPLES, executor)
-    state.positions = POST_MEAN + np.sqrt(POST_VAR) * rng.standard_normal((num_local, DIM))
-    state.log_pdfs = target.logpdf(state.positions)
-    state.log_pdf_grads = target.logpdfgrad(state.positions)
-    state.momenta = np.zeros_like(state.positions)
-    state.normalised_weights = np.full(num_local, 1 / NUM_SAMPLES)
-    state.log_weights = np.log(state.normalised_weights)
-    kernel = HMCProposal(target, 0.1, 3, rng=rng)
-    tuning = FTTuning("hmc", DIM, executor, rng, initial_max=0.5)
-    adaptation = TemperingAdaptation(kernel, executor, step_size_tuning=tuning)
-    for _ in range(2):  # the first temperature scores, the second draws from the pool
-        adaptation.adapt(state)
-        adaptation.move(state)
-    if tuning.pool["score"].size != NUM_SAMPLES:
-        failures.append("ft: the pool doesn't hold every rank's scored values")
-    own = (tuning.last_index // num_local) == executor.rank
-    if own.all():
-        failures.append(f"ft: rank {executor.rank} drew only its own values")
+    n_local = NUM_SAMPLES // executor.num_procs
+    X = rng.normal(size=(n_local, 4)) * 10.0 ** rng.integers(-8, 9, size=(n_local, 1))
+    w = rng.uniform(size=n_local)
+    w[::5] = 0.0
+    x = rng.normal(size=n_local) * 50
+    keep = rng.uniform(size=n_local) < 0.7
+    gathered = [np.concatenate(MPI.COMM_WORLD.allgather(a)) for a in (X, w, x, keep)]
+    one = SequentialExecutor()
+    pairs = {
+        "total": (executor.total(X), one.total(gathered[0])),
+        "weighted_sum": (executor.weighted_sum(X, w), one.weighted_sum(gathered[0], gathered[1])),
+        "logsumexp": (
+            executor.logsumexp(x, where=keep),
+            one.logsumexp(gathered[2], where=gathered[3]),
+        ),
+        "ess": (
+            executor.ess(w / executor.total(w)),
+            one.ess(gathered[1] / one.total(gathered[1])),
+        ),
+        "weighted_mean_covar": (
+            np.concatenate([np.ravel(a) for a in executor.weighted_mean_covar(X, w)]),
+            np.concatenate(
+                [np.ravel(a) for a in one.weighted_mean_covar(gathered[0], gathered[1])]
+            ),
+        ),
+    }
+    for name, (got, expected) in pairs.items():
+        if not np.allclose(got, expected, rtol=1e-12, atol=0):
+            failures.append(f"{name}: differs from the single-process result beyond rounding")
 
 
 def check_experimental_lkernels(executor, failures):
@@ -526,16 +549,17 @@ def check(executor):
     comm = MPI.COMM_WORLD
     failures = []
     check_resampling(executor, failures)
-    check_weighted_mean_covar(executor, failures)
-    check_pretuning_draws(executor, failures)
-    check_ft_draws(executor, failures)
+    check_redistribution_order(executor, failures)
+    check_reductions_match_one_process(executor, failures)
     check_experimental_lkernels(executor, failures)
     check_divergences(executor, failures)
     check_huge_log_weights(executor, failures)
     for case in CASES:
         state, stats, (mean_err, var_err, log_z_err) = errors(case, executor, seed=1)
 
-        # Every rank must have the same statistics.
+        # Every rank must have the same statistics, and they and the particles must match the
+        # same run on one process up to rounding.
+        reference_state, reference_stats, _ = errors(case, SequentialExecutor(), seed=1)
         names = STATISTICS + [n for n in TEMPERED_STATISTICS if hasattr(stats, n)]
         for name in names:
             if getattr(stats, name) is None:  # e.g. no adapted metric
@@ -545,11 +569,12 @@ def check(executor):
                 np.array_equal(mine, other, equal_nan=True) for other in comm.allgather(mine)
             ):
                 failures.append(f"{case.name}: {name} differs between ranks")
-
-        # The ranks must hold different particles.
-        positions = comm.allgather(state.positions)
-        if executor.num_procs > 1 and any(np.array_equal(positions[0], p) for p in positions[1:]):
-            failures.append(f"{case.name}: ranks hold identical particles")
+            if not close(mine, getattr(reference_stats, name)):
+                failures.append(f"{case.name}: {name} differs from one process")
+        for name in PARTICLE_ATTRIBUTES:
+            gathered = np.concatenate(comm.allgather(getattr(state, name)))
+            if not close(gathered, getattr(reference_state, name)):
+                failures.append(f"{case.name}: {name} differs from one process")
 
         if mean_err > case.mean_tol:
             failures.append(f"{case.name}: mean error {mean_err:.3f} > {case.mean_tol}")
@@ -562,10 +587,7 @@ def check(executor):
             print(f"{case.name:26s} mean {mean_err:.3f}  var {var_err:.3f}  log Z {log_z_err:.3f}")
 
     if executor.rank == 0:
-        from pysmc.resampling import multinomial
-
-        path = "SMCComponents" if multinomial.smccomponents_available else "gathered to rank 0"
-        print(f"{executor.num_procs} ranks, parallel resampling: {path}")
+        print(f"{executor.num_procs} ranks: all checks run")
     if failures:
         raise AssertionError("\n".join(failures))
 

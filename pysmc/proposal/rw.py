@@ -9,6 +9,7 @@ from pysmc.proposal.utils import (
     rw_accept_reject,
     rw_log_acceptance_ratio,
 )
+from pysmc.random import Site, as_particle_random
 from pysmc.state import SMCState
 
 
@@ -41,7 +42,8 @@ class UnadjustedRWProposal(ProposalBase):
         target: Target distribution of interest.
         cov: Initial step variance: a scalar for every dimension, or one value per dimension.
             (A matrix is reduced to its diagonal.)
-        rng: Random number generator.
+        rng: Keyed random numbers: a :class:`~pysmc.random.ParticleRandom`, or a seed or
+            Generator for one.
         scale: Step scale s: a positive scalar, or one value per particle on this process.
             Defaults to 1.
 
@@ -61,11 +63,10 @@ class UnadjustedRWProposal(ProposalBase):
     """
 
     def __init__(self, target, cov: float = 1.0, rng=None, *, scale=1.0):
-        if rng is None:
-            rng = np.random.default_rng()
         self.target = target  # Target distribution of interest
         self.cov = cov  # Initial step variance
-        self.rng = rng  # Random number generator
+        self.rng = as_particle_random(rng)  # Keyed random numbers (see pysmc.random)
+        self.last_draws = None
         self.scale = scale
         self.last_proposed_positions = None
         self.last_acceptance_probability = None
@@ -106,7 +107,8 @@ class UnadjustedRWProposal(ProposalBase):
 
         # Propagate the particles
         num = smc_state.num_particles_local
-        x_proposed = self.rvs(num, smc_state.positions)
+        self.last_draws = self.rng.draws(smc_state.particle_ids)
+        x_proposed = self.rvs(num, smc_state.positions, self.last_draws)
         self.last_proposed_positions = x_proposed.copy()
 
         # Return updated SMC state. With no accept/reject step, every move is taken.
@@ -121,8 +123,12 @@ class UnadjustedRWProposal(ProposalBase):
 
         return smc_state
 
-    def rvs(self, N, x_cond):
-        steps = draw_rows(self._dist, N, self.target.dim, self.rng)
+    def rvs(self, N, x_cond, draws=None):
+        """Random-walk steps from the ``N`` rows of ``x_cond``, drawn from ``draws`` (by default
+        the next draw event, for particle ids 0 .. N - 1)."""
+        if draws is None:
+            draws = self.rng.draws(np.arange(N))
+        steps = draw_rows(self._dist, draws, Site.RW_STEP, self.target.dim)
         if not self._unit_scale():
             steps = steps * per_particle(self.scale, N, "scale")[:, None]
         return x_cond + steps
@@ -154,11 +160,6 @@ class RWProposal(UnadjustedRWProposal):
     Metropolis-Hastings acceptance probabilities.
     """
 
-    def __init__(self, target, cov: float = 1.0, rng=None, *, scale=1.0):
-        if rng is None:
-            rng = np.random.default_rng()
-        super().__init__(target, cov, rng, scale=scale)
-
     def propose(self, smc_state: SMCState) -> SMCState:
         """Move every particle by a random-walk step, then accept or reject it."""
 
@@ -168,7 +169,7 @@ class RWProposal(UnadjustedRWProposal):
             smc_state,
             self.logpdf(smc_state),
             self.reverse_logpdf(smc_state),
-            rng=self.rng,
+            self.last_draws,
             return_probability=True,
         )
 

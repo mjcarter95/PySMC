@@ -1,11 +1,17 @@
+"""Importance-sampling estimates of the moments at one iteration and recycled tempered run."""
+
 import numpy as np
 import pytest
 from scipy.stats import multivariate_normal
 
 from pysmc.executor.sequential import SequentialExecutor
-from pysmc.importance_sampling import estimate_moments_tempered, normalise_weights
+from pysmc.importance_sampling import (
+    estimate_moments,
+    estimate_moments_tempered,
+    normalise_weights,
+)
 from pysmc.recycling.ess import ESSRecycling
-from pysmc.resampling.multinomial import MultinomialResampling
+from pysmc.resampling.systematic import SystematicResampling
 from pysmc.state import SMCState
 from pysmc.tempered_smc_sampler import TemperedSMCStatistics
 
@@ -39,6 +45,22 @@ def _weighted_state(target, phi, num_particles, rng):
     return state
 
 
+def test_estimates_are_the_weighted_mean_and_variance():
+    rng = np.random.default_rng(0)
+    state = _weighted_state(GeometricBridge(), 1.0, 64, rng)
+    state.normalised_weights[::9] = 0.0
+    state.positions[::9] = np.inf  # zero-weight particles don't contribute, even when non-finite
+    state.normalised_weights /= state.normalised_weights.sum()
+    mean, variance = estimate_moments(state)
+    keep = state.normalised_weights > 0
+    x, w = state.positions[keep], state.normalised_weights[keep]
+    expected_mean = np.average(x, axis=0, weights=w)
+    np.testing.assert_allclose(mean, expected_mean, rtol=1e-12)
+    np.testing.assert_allclose(
+        variance, np.average((x - expected_mean) ** 2, axis=0, weights=w), rtol=1e-12
+    )
+
+
 def test_tempered_estimates_target_final_distribution():
     rng = np.random.default_rng(0)
     target = GeometricBridge()
@@ -51,7 +73,7 @@ def test_tempered_estimates_target_final_distribution():
         states,
         stats,
         recycling=ESSRecycling(),
-        resampler=MultinomialResampling(rng=np.random.default_rng(1)),
+        resampler=SystematicResampling(rng=np.random.default_rng(1)),
     )
 
     # Every iteration's estimator and the recycled estimate target pi = N(MEAN, I).
@@ -74,7 +96,7 @@ def test_tempered_estimates_do_not_modify_recorded_states():
     weights = [s.normalised_weights.copy() for s in states]
     stats = TemperedSMCStatistics(500, 2, DIM, SequentialExecutor())
 
-    estimate_moments_tempered(states, stats, resampler=MultinomialResampling(rng=rng))
+    estimate_moments_tempered(states, stats, resampler=SystematicResampling(rng=rng))
 
     for state, x, w in zip(states, positions, weights, strict=True):
         np.testing.assert_array_equal(state.positions, x)

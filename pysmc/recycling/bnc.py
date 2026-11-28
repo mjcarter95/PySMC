@@ -75,6 +75,6 @@ class BNCRecycling(RecyclingBase):
         log_q = self.forward_kernel.logpdf(smc_state)
         terms = smc_state.log_pdfs - log_q + log_weights_old
         index = ~np.isneginf(terms)
-        smc_state.recycling_constant = self.executor.logsumexp(terms[index])
+        smc_state.recycling_constant = self.executor.logsumexp(terms, where=index)
 
         return smc_state

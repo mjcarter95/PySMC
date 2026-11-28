@@ -151,12 +151,17 @@ class _Statistics:
         self.variance_estimate = variances
 
 
-def test_recycled_mean_and_variance_use_the_coefficients():
+@pytest.mark.parametrize(
+    ("recycling", "constants"),
+    [(NCRecycling(), np.log([1.0, 3.0])), (ESSRecycling(), [1.0, 3.0])],
+    ids=["nc-log-constants", "ess-linear-constants"],
+)
+def test_recycled_mean_and_variance_use_the_coefficients(recycling, constants):
     means = np.array([[0.0], [2.0]])
     variances = np.array([[1.0], [4.0]])
-    constants = np.log([1.0, 3.0])  # coefficients 1/4 and 3/4
-    stats = NCRecycling().recycle_mean(_Statistics(constants, means, variances))
-    stats = NCRecycling().recycle_variance(stats)
+    # coefficients 1/4 and 3/4
+    stats = recycling.recycle_mean(_Statistics(constants, means, variances))
+    stats = recycling.recycle_variance(stats)
 
     assert stats.recycled_mean_estimate[-1, 0] == pytest.approx(1.5)
     # Mixture variance: sum_i lambda_i (var_i + (mean - mean_i)^2)

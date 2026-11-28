@@ -14,6 +14,10 @@ class StandardUniform:
     def rvs(self, size, random_state=None):
         return uniform.rvs(size=(size, self.dim), random_state=random_state)
 
+    def from_uniform(self, u):
+        """The draws given uniforms ``u`` in (0, 1) of shape (..., dim): ``u`` itself."""
+        return u
+
     def logpdf(self, x):
         x = np.reshape(x, (-1, self.dim))
         inside = np.all((x >= 0.0) & (x <= 1.0), axis=1)
