@@ -139,10 +139,13 @@ def estimate_moments_tempered(
         state.logw = state.target.logpdf(state.positions) - state.target.logpdf(
             state.positions, phi=state.phi
         )
-        state.log_weights = state.log_weights + state.logw
-        state.normalised_weights, state.log_normalising_constant = normalise_weights(
-            state.log_weights, executor=executor
+        # ``update_weights`` keeps the uniform weights left by resampling as the previous weights,
+        # which the CESS recycling constant needs (the recorded state's are for other particles).
+        log_weights = state.log_weights + state.logw
+        normalised_weights, log_normalising_constant = normalise_weights(
+            log_weights, executor=executor
         )
+        state.update_weights(log_weights, log_normalising_constant, normalised_weights)
 
         # Calculate mean and variance estimates, as well as recycling coefficients
         smc_statistics.mean_estimate[k], smc_statistics.variance_estimate[k] = estimate_moments(
