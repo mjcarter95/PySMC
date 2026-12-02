@@ -1,93 +1,102 @@
-import json
-import textwrap
+"""Write a SLURM script per benchmark model and number of MPI processes for the scaling analysis.
+
+    python create_experiments.py --env /path/to/env --email you@example.com
+    for f in slurm/*.sh; do sbatch "$f"; done
+
+Each script runs one model on P processes (one per value of --ranks). The scripts go in
+scaling_analysis/slurm/ and their logs in scaling_analysis/slurm/slurm_out/; the results of P
+processes go in scaling_analysis/results/p<P>/, laid out like the test suite. The defaults suit
+Barkla, the University of Liverpool cluster; change --modules and --partition for another.
+
+Keep the largest P within one node (--exclusive gives each job whole nodes) unless you mean to
+measure communication between nodes too: the timings then mix both effects.
+"""
+
+import argparse
+import sys
 from pathlib import Path
 
-## EDIT THESE VARIABLES
-EXPERIMENT_NAME = "scaling_analysis"  # Same as the directory for the paper
-EMAIL = "m.j.carter2@liverpool.ac.uk"
-N_PROCS = 32
-TIME_LIMIT = "24:00:00"
-PARTITIONS = "bighyp,nodes"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-PYSMC_VENV_DIR = Path("/users/sgmcart3/volatile4/pysmc_env")
+from stan_experiments import find_models, model_results_dir  # noqa: E402
 
-# CHANGE THESE PATHS IF NOT AUTOMAGICALLY FOUND
-PYSMC_DIR = Path(__file__).parent.parent.parent
-TEST_SUITE_DIR = Path(PYSMC_DIR, "papers", "stan_test_suite")
+PAPER_DIR = Path(__file__).resolve().parent
+EXPERIMENT_NAME = PAPER_DIR.name
+DEFAULT_MODULES = ["compilers/gcc/9.3.0", "mpi/openmpi/4.1.1/gcc-9.3.0"]
+DEFAULT_RANKS = [1, 2, 4, 8, 16, 32]
 
-## DO NOT EDIT THESE PATHS
-BENCHMARK_MODEL_DIR = Path.joinpath(TEST_SUITE_DIR, "benchmark-models")
-EXAMPLE_MODEL_DIR = Path(TEST_SUITE_DIR, "example-models")
-GOLD_STANDARD_DIR = Path(TEST_SUITE_DIR, "gold_standards")
-EXPERIMENT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", EXPERIMENT_NAME)
-RESULT_OUTPUT_DIR = Path.joinpath(PYSMC_DIR, "papers", EXPERIMENT_NAME, "results")
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--env",
+        default=None,
+        help="Conda environment (name or prefix) to activate, with PySMC installed.",
+    )
+    parser.add_argument("--email", default=None, help="Email address for SLURM notifications.")
+    parser.add_argument(
+        "--ranks",
+        type=int,
+        nargs="+",
+        default=DEFAULT_RANKS,
+        help="Numbers of MPI processes, one job each (default: %(default)s). Powers of two: the "
+        "number of particles must divide evenly across the processes.",
+    )
+    parser.add_argument("--time", default="24:00:00", help="Time limit per job.")
+    parser.add_argument("--partition", default="bighyp,nodes", help="SLURM partition(s).")
+    parser.add_argument(
+        "--modules", nargs="*", default=DEFAULT_MODULES, help="Modules to load in each job."
+    )
+    parser.add_argument("--models", nargs="+", default=None, help="Only these models.")
+    parser.add_argument("--results-dir", type=Path, default=PAPER_DIR / "results")
+    return parser.parse_args()
+
+
+def slurm_script(args, name, procs, model_path, gold_standard, output_dir):
+    script = PAPER_DIR / "sample_stan_model.py"
+    header = [
+        "#!/bin/bash -l",
+        "",
+        f"#SBATCH -D {PAPER_DIR}",
+        "#SBATCH --export=ALL",
+        f"#SBATCH -J {EXPERIMENT_NAME}_{name.replace('-', '_')}_p{procs}",
+        f"#SBATCH -t {args.time}",
+        f"#SBATCH -n {procs}",
+        f"#SBATCH -p {args.partition}",
+        "#SBATCH -o ./slurm/slurm_out/slurm-%j.out",
+        "#SBATCH --exclusive",
+    ]
+    if args.email:
+        header += [f"#SBATCH --mail-user={args.email}", "#SBATCH --mail-type=ALL"]
+    body = [f"module load {module}" for module in args.modules]
+    body += ["module list", ""]
+    if args.env:
+        body.append(f"conda activate {args.env}")
+    body.append(
+        f"mpirun -np {procs} python3 {script} --mpi --model-path {model_path} "
+        f"--gold-standard {gold_standard} --output-dir {output_dir}"
+    )
+    return "\n".join(header) + "\n\n" + "\n".join(body) + "\n"
 
 
 def main():
-    # Create experiment output directory
-    EXPERIMENT_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    args = parse_args()
+    for procs in args.ranks:
+        if procs < 1 or procs & (procs - 1):
+            raise ValueError(f"--ranks must be powers of two, got {procs}.")
+    models = find_models(["benchmark-models"], names=set(args.models) if args.models else None)
+    print(f"Found {len(models)} models with gold standards")
 
-    # Find all example models, benchmark models, and gold standards
-    benchmark_models = list(BENCHMARK_MODEL_DIR.glob("**/*.stan"))
-    example_models = list(EXAMPLE_MODEL_DIR.glob("**/*.stan"))
-    gold_standards = list(GOLD_STANDARD_DIR.glob("**/*.json"))
-    print(
-        f"There are {len(list(benchmark_models))} benchmark models, {len(list(example_models))} example models, and {len(list(gold_standards))} gold standards"
-    )
-
-    models = benchmark_models  # + example_models
-    filtered_models = []
-    for model in models:
-        for gold_standard in gold_standards:
-            if f"{model.stem}_gold_standard" == gold_standard.stem:
-                filtered_models.append((model, gold_standard))
-                break
-
-    print(f"Found {len(filtered_models)} models with gold standards")
-
-    # Create a job for each model
-    _experiment_dir = Path.joinpath(EXPERIMENT_OUTPUT_DIR, "slurm")
-    _slurm_out_dir = Path.joinpath(EXPERIMENT_OUTPUT_DIR, "slurm", "slurm_out")
-    _slurm_out_dir.mkdir(parents=True, exist_ok=True)
-    for model, gold_standard in filtered_models:
-        model_name = model.stem
-        model_dir = model.parent
-        output_dir = str(model_dir).replace(str(TEST_SUITE_DIR), "")
-        if model_name not in output_dir:
-            output_dir = Path.joinpath(Path(output_dir), model_name)
-        _output_dir = str(RESULT_OUTPUT_DIR) + str(output_dir)
-        with open(gold_standard) as f2:
-            data = json.load(f2)
-            step_size = data["step_size"]
-
-        _path = Path.joinpath(_experiment_dir, f"{model_name}.sh")
-        with open(_path, "w") as f:
-            f.write(
-                textwrap.dedent(f"""\
-                #!/bin/bash -l
-
-                #SBATCH -D /users/sgmcart3/volatile4/pysmc/papers/{EXPERIMENT_NAME}
-                #SBATCH --export=ALL
-                #SBATCH -J {EXPERIMENT_NAME}_{model_name.replace("-", "_")}
-                #SBATCH -t {TIME_LIMIT}
-                #SBATCH -n {N_PROCS}
-                #SBATCH --mail-user={EMAIL}
-                #SBATCH --mail-type=ALL
-                #SBATCH -p {PARTITIONS}
-                #SBATCH -o ./slurm/slurm_out/slurm-%A_%a.out
-                SBATCH --exclusive
-
-                module load compilers/gcc/9.3.0
-                module load mpi/openmpi/4.1.1/gcc-9.3.0
-                module load apps/anaconda3/5.2.0-python37
-
-                module list
-
-                source activate {PYSMC_VENV_DIR}
-
-                mpirun -np {N_PROCS} python3 sample_stan_model.py --model {model_name} --model-dir {model_dir} --output-dir {_output_dir} --step-size {step_size}
-                """)
-            )
+    slurm_dir = PAPER_DIR / "slurm"
+    (slurm_dir / "slurm_out").mkdir(parents=True, exist_ok=True)
+    count = 0
+    for model_path, gold_standard in models:
+        for procs in args.ranks:
+            output_dir = model_results_dir(args.results_dir / f"p{procs}", model_path)
+            text = slurm_script(args, model_path.stem, procs, model_path, gold_standard, output_dir)
+            (slurm_dir / f"{model_path.stem}_p{procs}.sh").write_text(text)
+            count += 1
+    print(f"Wrote {count} SLURM scripts to {slurm_dir}")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ env
 **/results
 **/slurm_out
 **/output
+papers/*/plots
 *.sh
 
 # BrigeStan files
