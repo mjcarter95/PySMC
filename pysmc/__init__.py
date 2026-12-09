@@ -1,4 +1,10 @@
 import warnings
+from importlib.metadata import PackageNotFoundError, version
+
+try:
+    __version__ = version("pysmc")
+except PackageNotFoundError:  # running from a checkout that isn't installed
+    __version__ = "unknown"
 
 from .api import AdaptiveSMCSampler, MCMCSampler, SamplerBase, SMCSampler, TemperedSMCSampler
 
@@ -15,6 +21,7 @@ except ImportError:
     has_bridgestan = False
 
 __all__ = [
+    "__version__",
     "SamplerBase",
     "MCMCSampler",
     "SMCSampler",

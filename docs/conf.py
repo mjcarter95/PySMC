@@ -12,7 +12,7 @@ warnings.filterwarnings("ignore", message=".*is not installed.*")
 
 project = "PySMC"
 author = "Matthew Carter, Lee Devlin, Peter Green, Simon Maskell"
-release = "2.0.0"
+release = "1.0.0"
 
 extensions = [
     "sphinx.ext.autodoc",

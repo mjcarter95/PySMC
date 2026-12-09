@@ -11,11 +11,15 @@ PySMC allows users to sample from probability distributions of interest using a 
 
 ## Installing PySMC
 
-To install PySMC, follow these steps:
+To install the latest release (v1.0.0):
 
 ```
-pip install "pysmc @ git+https://github.com/mjcarter95/PySMC.git"
+pip install "pysmc @ git+https://github.com/mjcarter95/PySMC.git@v1.0.0"
 ```
+
+To install the development version from `main`, leave out `@v1.0.0`. The changes in each release are listed in [CHANGELOG.md](CHANGELOG.md).
+
+PySMC is not on PyPI: `pip install pysmc` installs an unrelated package.
 
 To install PySMC in development mode, follow these steps:
 
@@ -232,16 +236,19 @@ We appreciate citations as they let us discover what people have been doing with
 
 To cite PySMC in publications use:
 
-Carter, M., Devlin, L., Green, P. & Maskell, S. (2023). PySMC (2.0.0). https://github.com/mjcarter95/PySMC
+Carter, M., Devlin, L., Green, P. & Maskell, S. (2026). PySMC (v1.0.0). https://github.com/mjcarter95/PySMC
 
 Or use the following BibTeX entry:
 
+GitHub's "Cite this repository" button gives the same reference, from `CITATION.cff`.
+
 ```
 @misc{pysmc,
-  title = {PySMC (2.0.0)},
+  title = {PySMC (v1.0.0)},
   author = {Carter, Matthew and Devlin, Lee and Green, Peter and Maskell, Simon},
-  year = {2023},
-  month = May,
+  year = {2026},
+  month = dec,
+  version = {1.0.0},
   howpublished = {GitHub},
   url = {https://github.com/mjcarter95/PySMC}
 }
