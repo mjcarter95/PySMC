@@ -183,6 +183,12 @@ def test_invalid_solver_raises():
         AdaptiveTempering(solver="newton")
 
 
+@pytest.mark.parametrize("alpha", [0.0, 1.0, 1.5])
+def test_alpha_outside_the_open_unit_interval_is_rejected(alpha):
+    with pytest.raises(ValueError, match="alpha must be in"):
+        AdaptiveTempering(alpha)
+
+
 def test_invalid_measure_raises():
     with pytest.raises(ValueError, match="Invalid measure 'kish'"):
         AdaptiveTempering(measure="kish")
@@ -246,8 +252,8 @@ def test_ess_ignores_the_current_weights():
 
 @pytest.mark.parametrize("measure", AdaptiveTempering.MEASURES)
 def test_equal_weights_choose_the_same_temperature_with_either_measure(measure):
-    # With every weight 1/N the conditional ESS is the ESS of the incremental weights, computed
-    # by the same formula, so the temperature is bitwise the same.
+    # With every weight 1/N the conditional ESS is the ESS of the incremental weights: the ESS
+    # gives bitwise the same temperature as before, the CESS the same up to rounding.
     target = Exploding()
     state = state_at(target, 0.0016)
     log_lik = target.logpdf(state.positions, 1.0) - target.logpdf(state.positions, 0.0)
@@ -259,7 +265,10 @@ def test_equal_weights_choose_the_same_temperature_with_either_measure(measure):
         1.0,
     )
     AdaptiveTempering(ALPHA, measure=measure).calculate_phi(state)
-    assert state.phi == expected
+    if measure == "ess":
+        assert state.phi == expected
+    else:
+        assert state.phi == pytest.approx(expected, rel=1e-12)
 
 
 def test_conditional_ess_at_phi_old_is_the_number_of_particles():

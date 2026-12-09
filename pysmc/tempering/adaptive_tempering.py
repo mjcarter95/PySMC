@@ -40,15 +40,13 @@ def incremental_ess(log_likelihood, delta_phi, executor, log_weights=None, num_p
             - executor.logsumexp(log_weights + 2 * logw)
         )
         return np.exp(log_ess)
-    index = ~np.isneginf(logw)
-    log_total = executor.logsumexp(logw[index])
-    wn = np.exp(logw[index] - log_total)
+    wn = np.exp(logw - executor.logsumexp(logw))
     # Sum locally, then over the processes
     return 1 / executor.sum(np.sum(np.square(wn)))
 
 
 class AdaptiveTempering(TemperingBase):
-    """Choose each temperature so that the ESS after reweighting is ``alpha`` times N.
+    """Choose each temperature so that the ESS of the step is ``alpha`` times N.
 
     The ESS is computed over the particles on all processes, through the executor, and every
     process gets the same temperature.
@@ -77,7 +75,7 @@ class AdaptiveTempering(TemperingBase):
     bracketing solver finds it.
 
     Args:
-        alpha: Target ESS, as a fraction of the number of particles.
+        alpha: Target ESS, as a fraction of the number of particles, in (0, 1).
         executor: Executor the sampler runs on. Defaults to a single process.
         solver: Root finder for the next temperature. ``"bisect"`` (the default) bisects
             ESS - alpha * N, about 41 ESS evaluations per temperature. ``"brentq"`` runs
@@ -100,15 +98,11 @@ class AdaptiveTempering(TemperingBase):
 
     def __init__(self, alpha=0.5, executor=None, solver="bisect", measure="ess"):
         super().__init__(executor)
-        if solver not in self.SOLVERS:
-            raise ValueError(
-                f"Invalid solver {solver!r}; available: {', '.join(map(repr, self.SOLVERS))}."
-            )
-        if measure not in self.MEASURES:
-            raise ValueError(
-                f"Invalid measure {measure!r}; available: {', '.join(map(repr, self.MEASURES))}."
-            )
-        self.alpha = alpha  # ESS threshold
+        if not 0.0 < alpha < 1.0:
+            raise ValueError(f"alpha must be in (0, 1), got {alpha!r}.")
+        _check_choice("solver", solver, self.SOLVERS)
+        _check_choice("measure", measure, self.MEASURES)
+        self.alpha = alpha
         self.solver = solver
         self.measure = measure
         self._checked_linearity = False
@@ -117,8 +111,8 @@ class AdaptiveTempering(TemperingBase):
         """Set ``phi_old`` to the current temperature and ``phi`` to the next one.
 
         The next temperature is the phi in (phi_old, 1] at which the ``measure`` (ESS or
-        conditional ESS) of the incremental weights is ``alpha`` times N, found by bisection,
-        or 1 if it is already at least that at phi = 1.
+        conditional ESS) of the incremental weights is ``alpha`` times N, or 1 if it is
+        already at least that at phi = 1.
 
         Under the linear form, the incremental log weight of each particle is
         (phi - phi_old) * log likelihood. Computing it this way, rather than as the difference
@@ -127,8 +121,9 @@ class AdaptiveTempering(TemperingBase):
         particle whose log likelihood isn't finite gets zero weight.
 
         Raises:
-            ValueError: If no more than ``alpha`` times N particles, over all processes, have a
-                finite log likelihood, so the ESS can't reach its target at any temperature.
+            ValueError: If the particles with a finite log likelihood, over all processes, are
+                too few (with ``"ess"``) or carry too little weight (with ``"cess"``) for the
+                measure to reach ``alpha`` times N at any temperature.
         """
         phi_old = smc_state.phi
         if phi_old >= 1.0:
@@ -136,28 +131,55 @@ class AdaptiveTempering(TemperingBase):
             smc_state.phi_old = smc_state.phi = 1.0
             return smc_state
 
-        # Precalculate the log prior and likelihood for efficiency
+        log_likelihood = self._log_likelihood(smc_state)
+        usable = np.isfinite(log_likelihood)
+        log_weights = None
+        if self.measure == "cess":
+            log_weights = (smc_state.log_weights - smc_state.log_normalising_constant)[usable]
+        self._check_usable(smc_state, usable, log_weights)
+
+        num_particles = smc_state.num_particles
+        log_likelihood = log_likelihood[usable]
+
+        def ess(phi):
+            return incremental_ess(
+                log_likelihood, phi - phi_old, self.executor, log_weights, num_particles
+            )
+
+        phi = self._solve(ess, phi_old, self.alpha * num_particles)
+
+        # Every process runs the same root finder on the same reduced ESS values, so they agree
+        # on phi. Take rank 0's value anyway, in case a reduction differs in the last bit
+        # between processes, which MPI recommends against but does not forbid.
+        smc_state.phi_old = phi_old
+        smc_state.phi = self.executor.bcast(phi)
+        return smc_state
+
+    def _log_likelihood(self, smc_state):
+        """Log likelihood of each particle, log pi at phi = 1 minus log pi at phi = 0.
+
+        NaN or infinite where either density isn't finite. On the first call it also checks
+        that the target is linear in phi.
+        """
         log_prior = smc_state.target.logpdf(smc_state.positions, phi=0.0)
         log_prior = np.where(np.isnan(log_prior), -np.inf, log_prior)
         log_full = smc_state.target.logpdf(smc_state.positions, phi=1.0)
-        with np.errstate(invalid="ignore"):
-            log_likelihood = log_full - log_prior
-
         if not self._checked_linearity:
             self._checked_linearity = True
             self._check_linearity(smc_state, log_prior, log_full)
+        with np.errstate(invalid="ignore"):
+            return log_full - log_prior
 
-        # Particles with a non-finite log likelihood get zero incremental weight. At phi_old
-        # every other incremental weight is 1, so the ESS there is N times the weight the
-        # usable particles carry (their number, with equal weights), and the bisection needs it
-        # to be above alpha * N.
-        usable = np.isfinite(log_likelihood)
+    def _check_usable(self, smc_state, usable, log_weights):
+        """Raise unless the measure at phi_old is above alpha * N.
+
+        At phi_old every usable particle's incremental weight is 1 and the others' 0, so the ESS
+        there is the number of usable particles, and the conditional ESS N times their weight.
+        """
         num_usable = self.executor.sum(np.sum(usable))
-        log_weights = self._current_log_weights(smc_state) if self.measure == "cess" else None
         if log_weights is None:
             usable_fraction = num_usable / smc_state.num_particles
         else:
-            log_weights = log_weights[usable]
             usable_fraction = np.exp(self.executor.logsumexp(log_weights))
         if usable_fraction <= self.alpha:
             raise ValueError(
@@ -167,55 +189,15 @@ class AdaptiveTempering(TemperingBase):
                 f"weight, so the ESS can't reach alpha * N = "
                 f"{self.alpha * smc_state.num_particles:g}."
             )
-        log_likelihood = log_likelihood[usable]
 
-        target_ess = smc_state.num_particles * self.alpha
-
-        def ess_at(new_phi):
-            return incremental_ess(
-                log_likelihood,
-                new_phi - phi_old,
-                self.executor,
-                log_weights=log_weights,
-                num_particles=smc_state.num_particles,
-            )
-
-        def _ess(new_phi):
-            return ess_at(new_phi) - target_ess
-
-        def _log_ess(new_phi):
-            return np.log(ess_at(new_phi)) - np.log(target_ess)
-
-        if _ess(1.0) >= 0:
-            _phi = 1.0
-        elif self.solver == "brentq":
-            _phi = brentq(_log_ess, phi_old, 1.0)
-        else:
-            _phi = bisect(_ess, phi_old, 1.0)
-
-        # Every process runs the same root finder on the same reduced ESS values, so they agree
-        # on phi. Take rank 0's value anyway, in case a reduction differs in the last bit
-        # between processes, which MPI recommends against but does not forbid.
-        _phi = self.executor.bcast(_phi)
-
-        smc_state.phi_old = smc_state.phi
-        smc_state.phi = _phi
-
-        return smc_state
-
-    def _current_log_weights(self, smc_state):
-        """This process's normalised log weights, or None if every weight is 1/N.
-
-        With equal weights the conditional ESS is the ESS of the incremental weights, computed
-        as before, so runs that resample at every temperature choose the same temperatures.
-        """
-        log_weights = np.asarray(smc_state.log_weights, dtype=float)
-        empty = log_weights.size == 0
-        high = self.executor.max(-np.inf if empty else np.max(log_weights))
-        low = -self.executor.max(-np.inf if empty else -np.min(log_weights))
-        if low == high:
-            return None
-        return log_weights - smc_state.log_normalising_constant
+    def _solve(self, ess, phi_old, target_ess):
+        """The phi in (phi_old, 1] at which ``ess(phi) = target_ess``, or 1 if ``ess(1)`` is
+        already at least that."""
+        if ess(1.0) >= target_ess:
+            return 1.0
+        if self.solver == "brentq":
+            return brentq(lambda phi: np.log(ess(phi)) - np.log(target_ess), phi_old, 1.0)
+        return bisect(lambda phi: ess(phi) - target_ess, phi_old, 1.0)
 
     def _check_linearity(self, smc_state, log_prior, log_full):
         """Warn if log pi_phi isn't linear in phi, or doesn't depend on phi, at these particles."""
@@ -249,3 +231,9 @@ class AdaptiveTempering(TemperingBase):
                 UserWarning,
                 stacklevel=3,
             )
+
+
+def _check_choice(name, value, choices):
+    """Raise unless ``value`` is one of ``choices``."""
+    if value not in choices:
+        raise ValueError(f"Invalid {name} {value!r}; available: {', '.join(map(repr, choices))}.")
