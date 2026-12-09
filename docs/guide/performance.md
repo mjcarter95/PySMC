@@ -11,7 +11,16 @@ An SMC run always returns estimates. This page covers the diagnostics that tell 
 | `stats.acceptance_rate` | Mean acceptance probability of the moves (1 for unadjusted RW and HMC). | Roughly 0.2–0.4 for RW and 0.6–0.9 for HMC and NUTS. |
 | `stats.num_divergent` | Number of divergent HMC and NUTS moves at each iteration (always 0 for RW). | 0, or close to it, in the final iterations. |
 | `stats.pareto_k` | Pareto $\hat k$: how heavy the tail of the weights is at each iteration. Recorded with `run(..., pareto_k=True)`. | Below 0.5; at most 0.7. |
+| `stats.num_distinct` | Number of distinct particles after each iteration: copies left by resampling count once. Recorded unless `run(..., distinct_particles=False)`. | Most of N in the final iterations; the run warns below `distinct_threshold` (default 25%). |
 | `stats.log_normalising_constant` | $\log \hat Z$ at each iteration. | Stable over the final iterations. |
+
+## Distinct particles
+
+Resampling replaces particles by copies of their ancestors, and a rejected move leaves a copy where it was. The weights don't show this: straight after resampling every weight is 1/N and the ESS is N, even if every particle is a copy of one. `stats.num_distinct[k]` counts the distinct positions after iteration k, over all processes. If fewer than `distinct_threshold` of the final particles are distinct (default 0.25), `run` warns: the estimates rest on far fewer particles than the ESS suggests. As with `resampling_threshold`, `run(..., distinct_threshold=0)` never warns and `1` warns whenever any copies remain.
+
+A low count means the moves aren't spreading the copies out. Check `stats.acceptance_rate`; then tune the step size or metric (for example `adaptation="metric"`, `"pretuning"` or `"ft"` in `TemperedSMCSampler`), or use more moves per iteration.
+
+Only exact copies are counted, so the count catches rejected moves, not moves that are merely too small. Each position is hashed to a 64-bit key; under MPI one key per particle is gathered at every iteration. Turn it off with `run(..., distinct_particles=False)`; `stats.num_distinct` is then NaN.
 
 ## Divergent moves
 

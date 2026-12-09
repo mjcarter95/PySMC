@@ -20,7 +20,8 @@ It also checks that the number of divergent moves is summed over the ranks, that
 weights still normalise to weights that sum to 1, that the MPI
 weighted mean and covariance match NumPy's, and that resampling
 moves extra per-particle arrays and the log densities with their particles, keeps the particle
-count, and doesn't evaluate the target.
+count, and doesn't evaluate the target, and that copies of a particle on different ranks are
+merged in the ESS of the distinct particles.
 
 The target is a Gaussian prior N(0, 4 I) times a Gaussian likelihood N(x; mu, I), tempered as
 log prior + phi * log likelihood. Its posterior is N(0.8 mu, 0.8 I).
@@ -338,6 +339,25 @@ def check_resampling(executor, failures):
         failures.append("resampling: the particle count changed")
 
 
+def check_distinct_ess(executor, failures):
+    """Copies of a particle on different ranks are merged: every rank gets the ESS of the
+    distinct particles over all of them."""
+    from pysmc.postprocessing.distinct import distinct_ess
+
+    num_local = NUM_SAMPLES // executor.num_procs
+    # Every rank holds copies of the same 4 positions, so there are 4 distinct particles.
+    positions = np.repeat(np.arange(4.0)[:, None] * np.ones(DIM), num_local // 4, axis=0)
+    weights = np.full(num_local, 1 / NUM_SAMPLES)
+    ess, ess_distinct, num_distinct = distinct_ess(positions, weights, executor)
+    if not np.isclose(ess, NUM_SAMPLES):
+        failures.append(f"distinct_ess: ESS of the weights is {ess}, not {NUM_SAMPLES}")
+    if num_distinct != 4 or not np.isclose(ess_distinct, 4.0):
+        failures.append(
+            f"distinct_ess: {num_distinct} distinct particles with ESS {ess_distinct}, not 4: "
+            "copies on different ranks were not merged"
+        )
+
+
 def check_weighted_mean_covar(executor, failures):
     """The MPI weighted mean and covariance match np.average and np.cov on the gathered data."""
     from mpi4py import MPI
@@ -526,6 +546,7 @@ def check(executor):
     comm = MPI.COMM_WORLD
     failures = []
     check_resampling(executor, failures)
+    check_distinct_ess(executor, failures)
     check_weighted_mean_covar(executor, failures)
     check_pretuning_draws(executor, failures)
     check_ft_draws(executor, failures)

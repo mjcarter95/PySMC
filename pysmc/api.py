@@ -23,6 +23,11 @@ from pysmc.lkernel import (
     GaussianMixtureApproxLKernel,
     LKernelBase,
 )
+from pysmc.postprocessing.distinct import (
+    DISTINCT_FRACTION_WARNING,
+    check_distinct_threshold,
+    warn_if_few_distinct,
+)
 from pysmc.proposal import (
     HMCProposal,
     NUTSProposal,
@@ -190,7 +195,7 @@ def create_tempering(
     """Create a tempering scheme: ``"linear"`` or ``"adaptive"`` (ESS-based).
 
     ``tempering_args`` are keyword arguments of :class:`~pysmc.tempering.AdaptiveTempering`
-    (``alpha``, ``solver``). Linear tempering has none.
+    (``alpha``, ``solver``, ``measure``). Linear tempering has none.
     """
     if executor is None:
         executor = SequentialExecutor()
@@ -262,6 +267,8 @@ class SamplerBase:
         verbose: bool = False,
         *,
         pareto_k: bool = False,
+        distinct_particles: bool = True,
+        distinct_threshold: float = DISTINCT_FRACTION_WARNING,
     ) -> tuple[SMCState, Statistics]:
         """Run the sampler.
 
@@ -275,6 +282,13 @@ class SamplerBase:
             pareto_k: Whether to record the Pareto k-hat of the importance weights at every
                 iteration on ``stats.pareto_k`` (see :mod:`pysmc.postprocessing.pareto`).
                 Under MPI this gathers every particle's log weight at every iteration.
+            distinct_particles: Whether to record the number of distinct particles at every
+                iteration on ``stats.num_distinct``: copies left by resampling count once (see
+                :mod:`pysmc.postprocessing.distinct`). Under MPI this gathers one 64-bit key
+                per particle at every iteration.
+            distinct_threshold: Warn if fewer than this fraction of the final particles are
+                distinct (default 0.25). As with ``resampling_threshold``, 0 never warns and 1
+                warns whenever any copies remain. Needs ``distinct_particles=True``.
 
         Returns:
             ``(state, stats)``: the final state and the statistics of the run. ``stats.states``
@@ -282,10 +296,23 @@ class SamplerBase:
         """
         check_num_particles(num_samples, self.executor, name="num_samples")
         check_num_iters(num_iters)
-        return self._run(num_samples, num_iters, record_states, verbose, pareto_k)
+        distinct_threshold = check_distinct_threshold(distinct_threshold)
+        state, stats = self._run(
+            num_samples, num_iters, record_states, verbose, pareto_k, distinct_particles
+        )
+        warn_if_few_distinct(stats, self.executor, distinct_threshold)
+        return state, stats
 
-    def _new_statistics(self, num_samples: int, num_iters: int, pareto_k: bool) -> Statistics:
-        return SMCStatistics(num_samples, self.dim, self.executor, pareto_k=pareto_k)
+    def _new_statistics(
+        self, num_samples: int, num_iters: int, pareto_k: bool, distinct_particles: bool
+    ) -> Statistics:
+        return SMCStatistics(
+            num_samples,
+            self.dim,
+            self.executor,
+            pareto_k=pareto_k,
+            distinct_particles=distinct_particles,
+        )
 
     def _run(
         self,
@@ -294,8 +321,9 @@ class SamplerBase:
         record_states: bool,
         verbose: bool,
         pareto_k: bool,
+        distinct_particles: bool,
     ) -> tuple[SMCState, Statistics]:
-        smc_statistics = self._new_statistics(num_samples, num_iters, pareto_k)
+        smc_statistics = self._new_statistics(num_samples, num_iters, pareto_k, distinct_particles)
         initial_state = self.initialiser.init(num_samples, num_iters)
         return self.engine.sample(initial_state, smc_statistics, num_iters, record_states, verbose)
 
@@ -304,7 +332,7 @@ class MCMCSampler(SamplerBase):
     """Independent MCMC chains, one per particle, run as an SMC sampler with fixed weights.
 
     The proposal has an accept/reject step, so each move leaves the target invariant, and the
-    asymptotic L-kernel keeps the weights equal. The chains never resample, and the
+    asymptotic L-kernel keeps the weights equal. By default the chains never resample, and the
     normalising-constant estimate is not meaningful.
 
     Args:
@@ -330,6 +358,10 @@ class MCMCSampler(SamplerBase):
         seed: Seed for the run (see :func:`set_seed`).
         initial_distribution: Where the chains start: any object with ``rvs(size,
             random_state)``. Defaults to U(0, 1) in every dimension.
+        resampling_threshold: 0 (the default) never resamples. The weights stay equal, so the
+            ESS is always N, and the only other setting that changes anything is 1, which
+            resamples before every move: each chain then continues from a chain drawn
+            uniformly at random, so the chains are no longer independent.
     """
 
     def __init__(
@@ -341,6 +373,7 @@ class MCMCSampler(SamplerBase):
         seed: int | None = None,
         *,
         initial_distribution=None,
+        resampling_threshold: float = 0.0,
     ) -> None:
         super().__init__(target, executor, seed)
         proposal_args = {**(proposal_args or {}), "rng": self.rng}
@@ -362,6 +395,7 @@ class MCMCSampler(SamplerBase):
             recycling=self.recycling,
             executor=self.executor,
             rng=self.rng,
+            resampling_threshold=resampling_threshold,
         )
 
 
@@ -402,7 +436,7 @@ class SMCSampler(SamplerBase):
             importance-weighted against: any object with ``rvs(size, random_state)`` and
             ``logpdf(x)``, such as a frozen SciPy distribution. Defaults to N(0, I).
         resampling_threshold: Resample when the ESS falls below this fraction of
-            ``num_samples``.
+            ``num_samples`` (default 0.5). 0 never resamples, and 1 resamples at every iteration.
     """
 
     def __init__(
@@ -467,7 +501,8 @@ class AdaptiveSMCSampler(SamplerBase):
         seed: Seed for the run (see :func:`set_seed`).
         initial_distribution: As for :class:`SMCSampler`. Defaults to N(0, I).
         resampling_threshold: Resample when the ESS falls below this fraction of
-            ``num_samples``, in the warm-up and in the sampling iterations.
+            ``num_samples`` (default 0.5), in the warm-up and in the sampling iterations.
+            0 never resamples, and 1 resamples at every iteration.
     """
 
     def __init__(
@@ -523,8 +558,9 @@ class AdaptiveSMCSampler(SamplerBase):
         record_states: bool,
         verbose: bool,
         pareto_k: bool,
+        distinct_particles: bool,
     ) -> tuple[SMCState, SMCStatistics]:
-        smc_statistics = self._new_statistics(num_samples, num_iters, pareto_k)
+        smc_statistics = self._new_statistics(num_samples, num_iters, pareto_k, distinct_particles)
         initial_state = self.initialiser.init(num_samples, num_iters)
 
         # Tune the step size and metric of the forward kernel in place
@@ -578,7 +614,8 @@ class TemperedSMCSampler(SamplerBase):
             ``rvs(size, random_state)`` and ``logpdf(x)``. Defaults to N(0, I); pass the prior
             when it is much wider than N(0, I), or the initial weights degenerate.
         resampling_threshold: Resample when the ESS falls below this fraction of
-            ``num_samples``.
+            ``num_samples`` (default 0.5). 0 never resamples, and 1 resamples at every
+            temperature.
         adaptation: None (the default) to move with the proposal as given, or ``"metric"``
             to set its metric from the particles at every temperature, before the move: the
             HMC/NUTS inverse metric, or the RW step variance, becomes the weighted variance of
@@ -614,8 +651,10 @@ class TemperedSMCSampler(SamplerBase):
             ``lower_fraction``, ``log_ratio_clip``, and for NUTS ``trial_max_tree_depth``).
         tempering_args: Options of adaptive tempering, the keyword arguments of
             :class:`pysmc.tempering.AdaptiveTempering`: ``alpha``, the target ESS as a fraction
-            of ``num_samples`` (default 0.5), and ``solver``, ``"bisect"`` (the default) or
-            ``"brentq"``, which needs about a quarter of the ESS evaluations.
+            of ``num_samples`` (default 0.5); ``solver``, ``"bisect"`` (the default) or
+            ``"brentq"``, which needs about a quarter of the ESS evaluations; and ``measure``,
+            ``"ess"`` (the default) or ``"cess"``, the conditional ESS, which accounts for the
+            current weights (use it only with resampling).
 
     The adaptation follows Buchholz, A., Chopin, N. and Jacob, P. E., "Adaptive tuning of
     Hamiltonian Monte Carlo within sequential Monte Carlo", arXiv:1808.07730 (v2, 2020).
@@ -718,8 +757,13 @@ class TemperedSMCSampler(SamplerBase):
         self.lkernel = self.engine.lkernel
 
     def _new_statistics(
-        self, num_samples: int, num_iters: int, pareto_k: bool
+        self, num_samples: int, num_iters: int, pareto_k: bool, distinct_particles: bool
     ) -> TemperedSMCStatistics:
         return TemperedSMCStatistics(
-            num_samples, num_iters, self.dim, self.executor, pareto_k=pareto_k
+            num_samples,
+            num_iters,
+            self.dim,
+            self.executor,
+            pareto_k=pareto_k,
+            distinct_particles=distinct_particles,
         )

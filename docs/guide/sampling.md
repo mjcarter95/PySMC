@@ -15,7 +15,7 @@ state, stats = sampler.run(num_samples=256, num_iters=50, record_states=False, v
 
 | Sampler | Moves | Weights | Use when |
 |---|---|---|---|
-| {class}`~pysmc.MCMCSampler` | RW / HMC / NUTS with accept/reject | equal, no resampling | You want independent MCMC chains run in parallel. |
+| {class}`~pysmc.MCMCSampler` | RW / HMC / NUTS with accept/reject | equal, no resampling by default | You want independent MCMC chains run in parallel. |
 | {class}`~pysmc.SMCSampler` | RW / HMC / NUTS without accept/reject | L-kernel | Fixed target, step sizes known. |
 | {class}`~pysmc.AdaptiveSMCSampler` | NUTS without accept/reject | L-kernel | Fixed target, step size and metric tuned for you. |
 | {class}`~pysmc.TemperedSMCSampler` | RW / HMC / NUTS with accept/reject | tempering from prior to posterior | Posterior far from the initial distribution, multimodal targets, $\log Z$. |
@@ -31,7 +31,7 @@ The examples below use the `Gaussian` and `LinearRegression` targets from [Build
 | `seed` | `None` | Seed for a reproducible run (for a fixed number of MPI ranks). |
 | `executor` | single process | `MPIExecutor()` to run on several processes (see [Parallel runs](#parallel-runs-with-mpi)). |
 | `initial_distribution` | N(0, I) (U(0, 1) for MCMC) | Any object with `rvs(size, random_state)` and `logpdf(x)`, e.g. a frozen SciPy distribution. |
-| `resampling_threshold` | `0.5` | Resample when ESS < threshold × N (not `MCMCSampler`). |
+| `resampling_threshold` | `0.5` (`0` for MCMC) | Resample when ESS < threshold × N. `0` never resamples, `1` resamples at every iteration. |
 
 Proposal arguments:
 
@@ -41,7 +41,7 @@ Proposal arguments:
 
 ## MCMCSampler
 
-Independent chains, each move with accept/reject. Weights stay equal and the particles are never resampled, so `stats.mean_estimate[k]` is the average over the chains at iteration k. The $\log Z$ estimate is meaningless here.
+Independent chains, each move with accept/reject. Weights stay equal and by default the particles are never resampled (`resampling_threshold=1` resamples before every move, which makes the chains dependent), so `stats.mean_estimate[k]` is the average over the chains at iteration k. The $\log Z$ estimate is meaningless here.
 
 ```python
 from scipy.stats import multivariate_normal
@@ -130,9 +130,15 @@ stats.log_normalising_constant[-1]  # log evidence estimate
 **Temperature schedule** (`tempering_scheme`):
 
 - `"linear"`: equally spaced temperatures, reaching `phi = 1` before the last iteration.
-- `"adaptive"`: each step chooses `phi` so the ESS after reweighting is `alpha` × N (half of N by default). Once it reaches `phi = 1`, the remaining iterations move at the posterior and recycling combines them.
+- `"adaptive"`: each step chooses `phi` so the ESS of the step's incremental weights is `alpha` × N (half of N by default). Once it reaches `phi = 1`, the remaining iterations move at the posterior and recycling combines them.
 
-  Options go in `tempering_args`: `alpha`, the target ESS fraction (default 0.5), and `solver`. The solver is `"bisect"` (the default) or `"brentq"`, which needs about a quarter of the ESS evaluations per step; that mostly helps under MPI, where each evaluation is two reductions. The two agree on `phi` to about 1e-12.
+  Options go in `tempering_args`: `alpha`, the target ESS fraction (default 0.5), `measure`, and `solver`.
+
+  `measure` is `"ess"` (the default) or `"cess"`, the conditional ESS (Zhou, Johansen & Aston, 2016), which accounts for the current weights. The two agree straight after resampling, when the weights are equal, and differ only after a step that didn't resample. Use `"cess"` only with resampling: with `resampling_threshold=0`, once the weights are degenerate further steps look cheap, so `phi` runs to 1 in a few steps.
+
+  The solver is `"bisect"` (the default) or `"brentq"`, which needs about a quarter of the ESS evaluations per step; that mostly helps under MPI, where each evaluation is two reductions. The two agree on `phi` to about 1e-12.
+
+  Adaptive tempering can't see copies of the same particle: after resampling every weight is 1/N, and copies that the moves didn't spread out share a log likelihood, so the ESS looks fine and `phi` can jump. Check `stats.num_distinct` (see [Assessing performance](performance.md#distinct-particles)).
 
 :::{warning}
 With adaptive tempering, the ESS rule chooses the steps, so `num_iters` may not be enough to reach `phi = 1`. If the run ends below `phi = 1`, the estimates are for a tempered target, and the sampler raises a `UserWarning` giving the final `phi`. Increase `num_iters`, and check `stats.phi` to see how many steps the schedule needed.

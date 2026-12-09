@@ -114,14 +114,37 @@ def test_at_phi_one_the_temperature_stays_at_one():
 ARMA = Path(__file__).resolve().parents[1] / "stan_models" / "arma"
 
 
-def test_arma_reproduction_reaches_phi_one():
+def arma_target():
     pysmc = pytest.importorskip("pysmc")
     if not pysmc.has_bridgestan:
         pytest.skip("BridgeStan is not installed")
-    target = pysmc.StanModel("arma", str(ARMA / "arma.stan"), data_path=str(ARMA / "arma.json"))
-    sampler = pysmc.TemperedSMCSampler(target, "nuts", {"step_size": 0.3}, "adaptive", seed=13)
+    return pysmc.StanModel("arma", str(ARMA / "arma.stan"), data_path=str(ARMA / "arma.json"))
+
+
+def test_arma_reproduction_reaches_phi_one():
+    import pysmc
+
+    sampler = pysmc.TemperedSMCSampler(
+        arma_target(), "nuts", {"step_size": 0.3}, "adaptive", seed=13, adaptation="metric"
+    )
     _, stats = sampler.run(256, 40)
     assert stats.phi[-1] == 1.0
+    assert stats.num_distinct[-1] == 256
+
+
+def test_arma_with_a_fixed_step_size_is_flagged():
+    # With a fixed step size the NUTS moves stop accepting as phi grows, and resampling leaves
+    # copies of a few particles. The weights alone give an ESS near N, so phi still reaches 1;
+    # the count of distinct particles flags the run.
+    import pysmc
+
+    sampler = pysmc.TemperedSMCSampler(
+        arma_target(), "nuts", {"step_size": 0.3}, "adaptive", seed=13
+    )
+    with pytest.warns(UserWarning, match="final particles .* are distinct"):
+        _, stats = sampler.run(256, 40)
+    assert stats.phi[-1] == 1.0
+    assert stats.num_distinct[-1] < 0.25 * 256
 
 
 # --- Root finder ---------------------------------------------------------------------------------
@@ -145,9 +168,9 @@ def test_brentq_needs_fewer_ess_evaluations(monkeypatch):
     for solver in AdaptiveTempering.SOLVERS:
         count = [0]
 
-        def counting(*args, _count=count):
+        def counting(*args, _count=count, **kwargs):
             _count[0] += 1
-            return incremental_ess(*args)
+            return incremental_ess(*args, **kwargs)
 
         monkeypatch.setattr(module, "incremental_ess", counting)
         AdaptiveTempering(ALPHA, solver=solver).calculate_phi(state_at(Exploding(), 0.0016))
@@ -160,15 +183,124 @@ def test_invalid_solver_raises():
         AdaptiveTempering(solver="newton")
 
 
+def test_invalid_measure_raises():
+    with pytest.raises(ValueError, match="Invalid measure 'kish'"):
+        AdaptiveTempering(measure="kish")
+
+
 def test_sampler_forwards_tempering_args():
     pysmc = pytest.importorskip("pysmc")
     sampler = pysmc.TemperedSMCSampler(
         Exploding(),
         tempering_scheme="adaptive",
-        tempering_args={"alpha": 0.7, "solver": "brentq"},
+        tempering_args={"alpha": 0.7, "solver": "brentq", "measure": "cess"},
     )
     assert sampler.tempering.alpha == 0.7 and sampler.tempering.solver == "brentq"
+    assert sampler.tempering.measure == "cess"
     assert sampler.initialiser.tempering is sampler.tempering
     assert sampler.engine.tempering is sampler.tempering
     with pytest.raises(ValueError, match="tempering_args are options of adaptive tempering"):
         pysmc.TemperedSMCSampler(Exploding(), tempering_args={"solver": "brentq"})
+
+
+# --- Conditional ESS: the current weights ---------------------------------------------------------
+
+
+def reweighted_state(target, phi_old, seed=0):
+    """A state at phi_old with uneven weights, as when the particles haven't been resampled."""
+    state = state_at(target, phi_old, seed)
+    log_w = np.random.default_rng(seed + 1).normal(scale=1.5, size=N)
+    state.log_weights = log_w
+    state.log_normalising_constant = float(np.log(np.sum(np.exp(log_w))))
+    state.normalised_weights = np.exp(log_w - state.log_normalising_constant)
+    return state
+
+
+def cess_at(target, state, phi):
+    """Conditional ESS N (sum W w)^2 / sum W w^2, the reference formula."""
+    log_lik = target.logpdf(state.positions, 1.0) - target.logpdf(state.positions, 0.0)
+    W = state.normalised_weights
+    w = np.exp((phi - state.phi_old) * log_lik - np.max((phi - state.phi_old) * log_lik))
+    return N * np.sum(W * w) ** 2 / np.sum(W * w**2)
+
+
+def test_cess_uses_the_current_weights():
+    target = Exploding()
+    state = reweighted_state(target, 0.0016)
+    assert state.ess < ALPHA * N  # the ESS of the weights alone couldn't reach alpha * N
+
+    AdaptiveTempering(ALPHA, measure="cess").calculate_phi(state)
+
+    assert 0.0016 < state.phi < 1.0
+    assert cess_at(target, state, state.phi) == pytest.approx(ALPHA * N, rel=1e-6)
+    assert ess_at(target, state, state.phi) != pytest.approx(ALPHA * N, rel=1e-3)
+
+
+def test_ess_ignores_the_current_weights():
+    # The default measure: the same temperature as with equal weights.
+    target = Exploding()
+    state = reweighted_state(target, 0.0016)
+    AdaptiveTempering(ALPHA).calculate_phi(state)
+    assert ess_at(target, state, state.phi) == pytest.approx(ALPHA * N, rel=1e-6)
+
+
+@pytest.mark.parametrize("measure", AdaptiveTempering.MEASURES)
+def test_equal_weights_choose_the_same_temperature_with_either_measure(measure):
+    # With every weight 1/N the conditional ESS is the ESS of the incremental weights, computed
+    # by the same formula, so the temperature is bitwise the same.
+    target = Exploding()
+    state = state_at(target, 0.0016)
+    log_lik = target.logpdf(state.positions, 1.0) - target.logpdf(state.positions, 0.0)
+    from scipy.optimize import bisect
+
+    expected = bisect(
+        lambda p: incremental_ess(log_lik, p - 0.0016, SequentialExecutor()) - ALPHA * N,
+        0.0016,
+        1.0,
+    )
+    AdaptiveTempering(ALPHA, measure=measure).calculate_phi(state)
+    assert state.phi == expected
+
+
+def test_conditional_ess_at_phi_old_is_the_number_of_particles():
+    log_lik = -np.random.default_rng(1).uniform(1.0, 2.0, size=N)
+    log_w = np.random.default_rng(2).normal(size=N)
+    log_w -= np.log(np.sum(np.exp(log_w)))
+    ess = incremental_ess(log_lik, 0.0, SequentialExecutor(), log_weights=log_w, num_particles=N)
+    assert ess == pytest.approx(N, rel=1e-12)
+
+
+# --- Never and always resampling -----------------------------------------------------------------
+
+
+class Gaussian:
+    """Prior N(0, 4 I), likelihood N(x; 1, I)."""
+
+    dim = DIM
+
+    def logpdf(self, x, phi=1.0):
+        x = np.asarray(x)
+        return -0.125 * np.sum(x**2, axis=-1) - 0.5 * phi * np.sum((x - 1.0) ** 2, axis=-1)
+
+    def logpdfgrad(self, x, phi=1.0):
+        return -0.25 * np.asarray(x) - phi * (np.asarray(x) - 1.0)
+
+
+@pytest.mark.parametrize("measure", AdaptiveTempering.MEASURES)
+@pytest.mark.parametrize("threshold", [0.0, 1.0])
+def test_tempered_run_never_or_always_resamples(threshold, measure):
+    import pysmc
+
+    sampler = pysmc.TemperedSMCSampler(
+        Gaussian(),
+        "rw",
+        tempering_scheme="adaptive",
+        seed=0,
+        resampling_threshold=threshold,
+        tempering_args={"measure": measure},
+    )
+    _, stats = sampler.run(N, 30)
+    assert stats.phi[-1] == 1.0
+    assert np.all(stats.resampled == bool(threshold))
+    # Posterior N(0.8, 0.8 I)
+    np.testing.assert_allclose(stats.mean_estimate[-1], 0.8, atol=0.25)

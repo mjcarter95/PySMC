@@ -5,6 +5,7 @@ from tqdm import tqdm
 
 from pysmc.executor.sequential import SequentialExecutor
 from pysmc.importance_sampling import estimate_moments
+from pysmc.postprocessing.distinct import num_distinct
 from pysmc.postprocessing.pareto import pareto_khat_of_state
 from pysmc.proposal.utils import count_divergent
 from pysmc.recycling.none import NoRecycling
@@ -41,8 +42,11 @@ class SMCStatistics:
     k-hat of the importance weights at iteration k (see :mod:`pysmc.postprocessing.pareto`) when
     the statistics were created with ``pareto_k=True``, and NaN otherwise. ``num_divergent[k]``
     is the number of divergent moves at iteration k, over all particles on all processes (see
-    the proposals' ``last_divergent``: HMC and NUTS trajectories that diverged, never RW). With
-    the adaptive sampler, the first ``adaption_K`` iterations are its warm-up's.
+    the proposals' ``last_divergent``: HMC and NUTS trajectories that diverged, never RW).
+    ``num_distinct[k]`` is the number of distinct particles after iteration k, over all
+    processes: copies left by resampling count once (see :mod:`pysmc.postprocessing.distinct`).
+    It is recorded when the statistics were created with ``distinct_particles=True``, and NaN
+    otherwise. With the adaptive sampler, the first ``adaption_K`` iterations are its warm-up's.
 
     Divergences are expected early in a run, while particles are far from where the step size
     and metric suit. A high count in the final iterations means the step size is too large, the
@@ -76,13 +80,17 @@ class SMCStatistics:
     num_divergent = _per_iteration(
         "num_divergent", "Number of divergent moves at each iteration, over all processes, (K,)."
     )
+    num_distinct = _per_iteration(
+        "num_distinct", "Number of distinct particles after each iteration (NaN if not recorded)."
+    )
 
-    def __init__(self, N, dim, executor, capacity=64, pareto_k=False):
+    def __init__(self, N, dim, executor, capacity=64, pareto_k=False, distinct_particles=True):
         self.N = N
         self.K = 0
         self.dim = dim
         self.executor = executor
         self.track_pareto_k = pareto_k
+        self.track_distinct = distinct_particles
         self._buffers = {
             "mean_estimate": np.zeros((capacity, dim)),
             "variance_estimate": np.zeros((capacity, dim)),
@@ -93,6 +101,7 @@ class SMCStatistics:
             "acceptance_rate": np.zeros(capacity),
             "pareto_k": np.full(capacity, np.nan),
             "num_divergent": np.zeros(capacity, dtype=int),
+            "num_distinct": np.full(capacity, np.nan),
         }
         self.recycled_mean_estimate = np.zeros((0, dim))
         self.recycled_variance_estimate = np.zeros((0, dim))
@@ -103,7 +112,7 @@ class SMCStatistics:
         """Double every buffer that is full."""
         for name, buffer in self._buffers.items():
             if len(buffer) <= self.K:
-                fill = np.nan if name == "pareto_k" else 0
+                fill = np.nan if name in ("pareto_k", "num_distinct") else 0
                 grown = np.full((max(2 * len(buffer), 1), *buffer.shape[1:]), fill, buffer.dtype)
                 grown[: len(buffer)] = buffer
                 self._buffers[name] = grown
@@ -129,6 +138,8 @@ class SMCStatistics:
         buffers["num_divergent"][k] = num_divergent
         if self.track_pareto_k:
             buffers["pareto_k"][k] = pareto_khat_of_state(smc_state, self.executor)
+        if self.track_distinct:
+            buffers["num_distinct"][k] = num_distinct(smc_state.positions, self.executor)
         self.K += 1
 
 

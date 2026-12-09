@@ -9,6 +9,7 @@ Comparisons of PySMC's samplers and options. Most run PySMC on models from the [
 | `create_hyperparameter_summaries.py` | Summarises the Monte Carlo runs of every configuration in a results directory. |
 | `smc_nuts/` | L-kernels for SMC with NUTS: the ARMA and Student-t models. |
 | `recycling/` | The recycling schemes (none, ESS, CESS, NC; the last three also with change-point selection of the iterations) compared for three samplers: tempered with the asymptotic L-kernel and adjusted NUTS; fixed-target with the forward or the leave-one-out Gaussian L-kernel and unadjusted NUTS. Its `create_plots.py` plots each scheme's MSE per sampler and writes a final-iteration table. |
+| `adaptive_tempering/` | Adaptive tempering's two measures (ESS and conditional ESS) and the distinct-particle diagnostic, on a Gaussian and the ARMA model. Self-contained (doesn't need the Stan Test Suite): `compare.py` runs everything; `note.md` summarises the problem, the changes and the results. |
 | `scaling_analysis/` | RW and NUTS SMC samplers under MPI, for every combination of number of particles and number of iterations, on every benchmark model. |
 
 Each Stan Test Suite comparison (`smc_nuts/`, `recycling/`, `scaling_analysis/`) has:

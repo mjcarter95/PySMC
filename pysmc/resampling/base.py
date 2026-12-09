@@ -37,7 +37,8 @@ class ResamplingBase(ABC):
 
     Args:
         resampling_threshold: Fraction of the number of particles below which the ESS triggers
-            resampling in :meth:`resample_if_required`.
+            resampling in :meth:`resample_if_required`. The two ends are switches: 0 never
+            resamples and 1 resamples at every call, even when the ESS is N.
         executor: Executor the sampler runs on. Defaults to a single process.
         rng: Random number generator for the ancestor draws.
     """
@@ -59,6 +60,8 @@ class ResamplingBase(ABC):
     def resample_if_required(self, smc_state, *arrays) -> tuple[SMCState, tuple]:
         """Resample if the ESS is below ``resampling_threshold`` times the number of particles.
 
+        A threshold of 0 never resamples and a threshold of 1 always does: the ESS can't be
+        below 0, and it can equal N (equal weights), where ``ESS < N`` would not resample.
         Sets ``smc_state.resampled`` to whether it resampled.
 
         Args:
@@ -70,7 +73,12 @@ class ResamplingBase(ABC):
             ``(smc_state, arrays)``: the state, and the extra arrays (resampled or not) as a
             tuple in the order given.
         """
-        resample = smc_state.ess < self.resampling_threshold * smc_state.num_particles
+        if self.resampling_threshold <= 0.0:
+            resample = False
+        elif self.resampling_threshold >= 1.0:
+            resample = True
+        else:
+            resample = smc_state.ess < self.resampling_threshold * smc_state.num_particles
         if resample:
             smc_state, arrays = self.resample(smc_state, *arrays)
         smc_state.resampled = bool(resample)
