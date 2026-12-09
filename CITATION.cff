@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use PySMC, please cite it as below."
+title: PySMC
+type: software
+version: 1.0.0
+date-released: 2026-12-09
+url: "https://github.com/mjcarter95/PySMC"
+repository-code: "https://github.com/mjcarter95/PySMC"
+license: BSD-3-Clause
+authors:
+  - family-names: Carter
+    given-names: Matthew
+  - family-names: Devlin
+    given-names: Lee
+  - family-names: Green
+    given-names: Peter
+  - family-names: Maskell
+    given-names: Simon

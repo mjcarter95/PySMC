@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pysmc"
-version = "2.0.0"
+version = "1.0.0"
 description = "A modular Sequential Monte Carlo sampler in Python using NumPy and SciPy."
 readme = "README.md"
 license = "BSD-3-Clause"
@@ -18,7 +18,7 @@ authors = [
 ]
 keywords = ["sequential monte carlo", "smc", "mcmc", "bayesian inference", "sampling"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
