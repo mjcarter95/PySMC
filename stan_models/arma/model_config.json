@@ -1,1 +1,1 @@
-{"rw_cov": 0.01, "step_size": 0.70256, "stan_stepsize": 0.632309, "num_steps": 5, "inverse_mass_matrix": [0.000130591, 0.000549587, 0.00372493, 0.00281363]}
+{"step_size": 0.01, "stan_stepsize": 0.632309, "num_steps": 5, "rw_cov": 0.2}
