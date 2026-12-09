@@ -1,6 +1,6 @@
 """Plot the scaling analysis: run time, error and MPI scaling of every model.
 
-Reads the CSV summaries written by ``papers/create_hyperparameter_summaries.py``, laid out as
+Reads the CSV summaries written by ``comparisons/create_hyperparameter_summaries.py``, laid out as
 ``<summary-dir>/p<P>/<model>/<N>/<K>/<configuration>/`` for P MPI processes. Writes to the plot
 directory:
 

@@ -1,20 +1,20 @@
-# Experiments for Papers
+# Comparisons (that may form part of a paper)
 
-The experiments run PySMC on models from the [Stan Test Suite](https://github.com/mjcarter95/Stan-Test-Suite) and compare its estimates with the suite's gold standards.
+Comparisons of PySMC's samplers and options. Most run PySMC on models from the [Stan Test Suite](https://github.com/mjcarter95/Stan-Test-Suite) and compare its estimates with the suite's gold standards.
 
 | Path | Contents |
 |---|---|
 | `stan_test_suite/` | The Stan Test Suite, a git submodule (see below). |
-| `stan_experiments.py` | Code shared by the papers: finds models, builds the samplers, saves results. |
+| `stan_experiments.py` | Code shared by the Stan Test Suite comparisons: finds models, builds the samplers, saves results. |
 | `create_hyperparameter_summaries.py` | Summarises the Monte Carlo runs of every configuration in a results directory. |
 | `smc_nuts/` | L-kernels for SMC with NUTS: the ARMA and Student-t models. |
 | `recycling/` | The recycling schemes (none, ESS, CESS, NC; the last three also with change-point selection of the iterations) compared for three samplers: tempered with the asymptotic L-kernel and adjusted NUTS; fixed-target with the forward or the leave-one-out Gaussian L-kernel and unadjusted NUTS. Its `create_plots.py` plots each scheme's MSE per sampler and writes a final-iteration table. |
 | `scaling_analysis/` | RW and NUTS SMC samplers under MPI, for every combination of number of particles and number of iterations, on every benchmark model. |
 
-Each paper directory has:
+Each Stan Test Suite comparison (`smc_nuts/`, `recycling/`, `scaling_analysis/`) has:
 
 - `create_experiments.py`, which writes the commands for each model;
-- `sample_stan_model.py`, which runs the paper's sampler configurations on one model.
+- `sample_stan_model.py`, which runs the comparison's sampler configurations on one model.
 
 ## Setup
 
@@ -28,21 +28,21 @@ BridgeStan compiles each Stan model the first time it is used, so you also need 
 
 ### Fetching the Stan Test Suite
 
-`papers/stan_test_suite` is a git submodule, so a plain `git clone` leaves it empty. From the repository root, fetch the benchmark models and gold standards (about 7 MB):
+`comparisons/stan_test_suite` is a git submodule, so a plain `git clone` leaves it empty. From the repository root, fetch the benchmark models and gold standards (about 7 MB):
 
 ```
-git submodule update --init papers/stan_test_suite
+git submodule update --init comparisons/stan_test_suite
 ```
 
 The suite has its own submodule, `example-models`, a fork of [stan-dev/example-models](https://github.com/stan-dev/example-models) of about 140 MB. Only `create_experiments.py --include-example-models` (SMC-NUTS and recycling) uses it. Fetch it with:
 
 ```
-git submodule update --init --recursive papers/stan_test_suite
+git submodule update --init --recursive comparisons/stan_test_suite
 ```
 
 To clone PySMC with everything at once, use `git clone --recurse-submodules https://github.com/mjcarter95/PySMC`.
 
-PySMC pins a commit of the suite. After a `git pull` that moves the pin, run `git submodule update papers/stan_test_suite` to check it out. The models use Stan's current array syntax (`array[N] real y`), which Stan 2.33 and later require.
+PySMC pins a commit of the suite. After a `git pull` that moves the pin, run `git submodule update comparisons/stan_test_suite` to check it out. The models use Stan's current array syntax (`array[N] real y`), which Stan 2.33 and later require.
 
 The suite's layout:
 
@@ -58,12 +58,12 @@ stan_test_suite/
   example-models/          # nested submodule (see above)
 ```
 
-## Running a paper's experiments
+## Running a comparison
 
 The steps are the same for SMC-NUTS and the recycling study (whose `create_experiments.py` takes every benchmark model unless you pass `--models`). For SMC-NUTS:
 
 ```
-cd papers/smc_nuts
+cd comparisons/smc_nuts
 
 # 1. Write experiments.txt: one command per model.
 python create_experiments.py
@@ -83,7 +83,7 @@ To run each model under MPI, give `create_experiments.py` the number of processe
 For the scaling analysis, `create_experiments.py` writes one SLURM script per benchmark model and number of MPI processes P (`--ranks`, default 1 2 4 8 16 32) in `scaling_analysis/slurm/`. The results for P processes go in `results/p<P>/`. Under MPI the number of particles must be a power of two; numbers of particles that don't divide evenly across the P processes are skipped.
 
 ```
-cd papers/scaling_analysis
+cd comparisons/scaling_analysis
 python create_experiments.py --env <conda env> --email <address>
 for f in slurm/*.sh; do sbatch "$f"; done
 python ../create_hyperparameter_summaries.py --results-dir results
