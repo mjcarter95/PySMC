@@ -78,6 +78,10 @@ A number of example problems are provided in the `examples` folder.
 **Example: Sampling from a 5D Multivariate Gaussian Distribution using an SMC Sampler with a Random Walk Proposal**
 
 ```
+import autograd.numpy as np
+from autograd import elementwise_grad as egrad
+from autograd.scipy import stats as AutoStats
+
 # PySMC imports
 from pysmc import SMCSampler
 
@@ -260,6 +264,7 @@ Thanks to the following people who have contributed to this project:
 
 * Cameron Hargreaves
 * Joshua Murphy
+* Sean Parry
 * Alessandro Varsi
 * Yifan Zhou
 
