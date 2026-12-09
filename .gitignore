@@ -13,7 +13,7 @@ env
 **/results
 **/slurm_out
 **/output
-papers/*/plots
+comparisons/*/plots
 *.sh
 
 # BrigeStan files
@@ -22,7 +22,7 @@ papers/*/plots
 
 # Submodules
 bridgestan
-papers/stan_test_suite
+comparisons/stan_test_suite
 # Sphinx docs build
 docs/_build
 docs/_autosummary

@@ -1,6 +1,6 @@
 """Create the estimate, MSE and log Z plots for the SMC-NUTS paper, for every model.
 
-Reads the CSV summaries written by ``papers/create_hyperparameter_summaries.py``. Pass the same
+Reads the CSV summaries written by ``comparisons/create_hyperparameter_summaries.py``. Pass the same
 ``--stats-sd`` / ``--mse-sd`` flags used there, so the spread files (``variance_of_*.csv``,
 ``*_mse_var.csv``) are read as standard deviations if they already contain them, or square-rooted
 if they hold variances.

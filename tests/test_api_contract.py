@@ -72,6 +72,8 @@ def test_samplers_share_the_base_class_and_run_signature(api):
         "record_states",
         "verbose",
         "pareto_k",
+        "distinct_particles",
+        "distinct_threshold",
     ]
 
 

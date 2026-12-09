@@ -144,7 +144,7 @@ sampler = TemperedSMCSampler(
 )
 ```
 
-The samplers that resample also take `resampling_threshold` (default 0.5): they resample when the ESS falls below that fraction of the number of particles.
+Every sampler takes `resampling_threshold` (default 0.5; 0 for `MCMCSampler`): it resamples when the ESS falls below that fraction of the number of particles. 0 never resamples and 1 resamples at every iteration.
 
 **Sampling in parallel using MPI4Py**
 

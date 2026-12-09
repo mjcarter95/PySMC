@@ -1,6 +1,6 @@
 """Plot the recycling comparison: MSE of the recycled estimates for each sampler and scheme.
 
-Reads the CSV summaries written by ``papers/create_hyperparameter_summaries.py``. For every
+Reads the CSV summaries written by ``comparisons/create_hyperparameter_summaries.py``. For every
 model and (number of particles, number of iterations) in the summary directory, it writes to
 the plot directory (same layout):
 

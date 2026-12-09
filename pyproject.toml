@@ -46,7 +46,7 @@ stan = ["bridgestan>=2.4"]
 mpi = ["mpi4py>=3.1"]
 # pysmc.postprocessing.diagnostics plotting helpers.
 plot = ["matplotlib>=3.7"]
-# Dependencies of the scripts in examples/ and papers/.
+# Dependencies of the scripts in examples/ and comparisons/.
 examples = ["matplotlib>=3.7", "seaborn>=0.13", "pandas>=2.0", "imageio>=2.30", "filterpy>=1.4"]
 
 [project.urls]
@@ -84,7 +84,7 @@ filterwarnings = [
 [tool.ruff]
 target-version = "py310"
 line-length = 100
-extend-exclude = ["papers/stan_test_suite", "env"]
+extend-exclude = ["comparisons/stan_test_suite", "env"]
 
 [tool.ruff.lint]
 select = [
@@ -104,7 +104,7 @@ select = [
 "tests/**" = ["E402"]
 # Research scripts: long plot labels, paths and f-strings the formatter cannot wrap.
 "examples/**" = ["E501"]
-"papers/**" = ["E501"]
+"comparisons/**" = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["pysmc"]

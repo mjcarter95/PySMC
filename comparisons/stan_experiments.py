@@ -35,9 +35,9 @@ def check_test_suite(model_sets=("benchmark-models",)):
         if not any((TEST_SUITE_DIR / model_set).glob("**/*.stan")):
             raise FileNotFoundError(
                 f"No Stan models found in {TEST_SUITE_DIR / model_set}. Fetch the Stan Test "
-                "Suite first (see papers/README.md): git submodule update --init "
+                "Suite first (see comparisons/README.md): git submodule update --init "
                 + ("--recursive " if model_set == "example-models" else "")
-                + "papers/stan_test_suite"
+                + "comparisons/stan_test_suite"
             )
 
 

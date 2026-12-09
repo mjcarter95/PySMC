@@ -66,9 +66,11 @@ class SMCState:
         self.momenta = np.empty((self.num_particles_local, target.dim))
         self.log_pdfs = np.empty(self.num_particles_local)
         self.log_pdf_grads = self._no_gradients()
-        self.log_weights = np.empty(self.num_particles_local)
+        # Equal weights until an initialiser sets them, so that anything reading the weights
+        # before then (such as AdaptiveTempering choosing the first temperature) sees 1/N.
+        self.log_weights = np.full(self.num_particles_local, -np.log(num_particles))
         self.log_normalising_constant = 0.0
-        self.normalised_weights = np.empty(self.num_particles_local)
+        self.normalised_weights = np.full(self.num_particles_local, 1 / num_particles)
 
         # Old state
         self.phi_old = 1.0
